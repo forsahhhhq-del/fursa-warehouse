@@ -1691,7 +1691,7 @@
     mc.innerHTML = `
       <div class="sub-tabs">
         ${canStock ? `<button type="button" class="sub-tab-btn ${reportTab === 'stock' ? 'active' : ''}" data-rep="stock">1- تقرير المخزون</button>` : ''}
-        ${canRecRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'rec_status' ? 'active' : ''}" data-rep="rec_status">2- المستلمة وغير المستلم</button>` : ''}
+        ${canRecRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'rec_status' ? 'active' : ''}" data-rep="rec_status">2- الأصناف المستلمة وغير المستلمة</button>` : ''}
         ${canInvRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'invoices' ? 'active' : ''}" data-rep="invoices">3- الفواتير مع صور الأصناف PDF</button>` : ''}
         ${canRetRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'returns' ? 'active' : ''}" data-rep="returns">4- تقرير المردودات</button>` : ''}
       </div>
