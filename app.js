@@ -1756,35 +1756,34 @@
   }
 
   function renderReportRecStatus(el) {
+    const isItemRec = (i) => (i.receivedQty || 0) > 0 || Boolean(i.supervisorConfirmed);
     let list = state.items;
-    if (recStatusFilter === 'RECEIVED') list = list.filter((i) => (i.receivedQty || 0) > 0);
-    if (recStatusFilter === 'UNRECEIVED') list = list.filter((i) => (i.remainingQty || 0) > 0);
+    if (recStatusFilter === 'RECEIVED') list = list.filter(isItemRec);
+    if (recStatusFilter === 'UNRECEIVED') list = list.filter((i) => !isItemRec(i));
 
-    const recItemsCount = state.items.filter((i) => (i.receivedQty || 0) > 0).length;
-    const unrecItemsCount = state.items.filter((i) => (i.remainingQty || 0) > 0).length;
+    const recItemsCount = state.items.filter(isItemRec).length;
+    const unrecItemsCount = state.items.length - recItemsCount;
 
     el.innerHTML = `
       <div class="toolbar">
         <div class="sub-tabs" style="margin:0">
           <button type="button" class="sub-tab-btn ${recStatusFilter === 'ALL' ? 'active' : ''}" data-sf="ALL">الكل (${state.items.length})</button>
-          <button type="button" class="sub-tab-btn ${recStatusFilter === 'RECEIVED' ? 'active' : ''}" data-sf="RECEIVED">المستلمة من مشرف القسم (${recItemsCount})</button>
-          <button type="button" class="sub-tab-btn ${recStatusFilter === 'UNRECEIVED' ? 'active' : ''}" data-sf="UNRECEIVED">غير المستلم / المتبقي بالمخزن (${unrecItemsCount})</button>
+          <button type="button" class="sub-tab-btn ${recStatusFilter === 'RECEIVED' ? 'active' : ''}" data-sf="RECEIVED">الأصناف المستلمة (${recItemsCount})</button>
+          <button type="button" class="sub-tab-btn ${recStatusFilter === 'UNRECEIVED' ? 'active' : ''}" data-sf="UNRECEIVED">الأصناف غير المستلمة (${unrecItemsCount})</button>
         </div>
         <button type="button" class="btn btn-primary btn-sm" id="rs-rec-pdf">طباعة PDF</button>
       </div>
 
       <div class="panel">
-        <div class="panel-header"><h3 class="panel-title">تقرير الأصناف المستلمة من مشرف القسم وغير المستلم</h3></div>
+        <div class="panel-header"><h3 class="panel-title">تقرير الأصناف المستلمة وغير المستلمة</h3></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>الصنف</th><th>صورة الصنف</th><th>اسم المورد</th><th>الواصل للمخازن</th><th>المستلم من المشرف</th><th>غير المستلم (بالمخزن)</th><th>الحالة</th></tr></thead>
+            <thead><tr><th>الصنف</th><th>صورة الصنف</th><th>اسم المورد</th><th>الواصل للمخازن</th><th>المستلم</th><th>المتبقي بالمخزن</th><th>الحالة</th></tr></thead>
             <tbody>
-              ${list.map((it) => {
-                const st = it.remainingQty <= 0
-                  ? '<span class="badge badge-success">مستلم بالكامل</span>'
-                  : (it.receivedQty || 0) > 0
-                    ? '<span class="badge badge-warning">مستلم جزئياً</span>'
-                    : '<span class="badge badge-red">غير مستلم بعد</span>';
+              ${list.length === 0 ? `<tr><td colspan="7" class="empty-state">لا توجد أصناف في هذا البند.</td></tr>` : list.map((it) => {
+                const st = isItemRec(it)
+                  ? '<span class="badge badge-success">مستلمة</span>'
+                  : '<span class="badge badge-red">غير مستلمة</span>';
                 return `
                   <tr>
                     <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
@@ -1911,12 +1910,13 @@
   }
 
   function printRecStatusPDF(list) {
+    const isItemRec = (i) => (i.receivedQty || 0) > 0 || Boolean(i.supervisorConfirmed);
     printHTML(`
-      ${pdfHead('تقرير الأصناف المستلمة من مشرف القسم وغير المستلم')}
+      ${pdfHead('تقرير الأصناف المستلمة وغير المستلمة')}
       <table class="pdf-tbl">
-        <thead><tr><th>الصنف</th><th>المورد</th><th>الواصل</th><th>المستلم من المشرف</th><th>غير المستلم (بالمخزن)</th><th>الصورة</th></tr></thead>
+        <thead><tr><th>الصنف</th><th>المورد</th><th>الواصل للمخازن</th><th>المستلم</th><th>المتبقي بالمخزن</th><th>الحالة</th><th>الصورة</th></tr></thead>
         <tbody>
-          ${list.map((it) => `<tr><td><strong>${esc(it.name)}</strong></td><td>${esc(it.supplierName)}</td><td>${fmtNum(it.initialQty)}</td><td>${fmtNum(it.receivedQty || 0)}</td><td><strong>${fmtNum(it.remainingQty)}</strong></td><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td></tr>`).join('')}
+          ${list.map((it) => `<tr><td><strong>${esc(it.name)}</strong></td><td>${esc(it.supplierName)}</td><td>${fmtNum(it.initialQty)}</td><td>${fmtNum(it.receivedQty || 0)}</td><td><strong>${fmtNum(it.remainingQty)}</strong></td><td><strong>${isItemRec(it) ? 'مستلمة' : 'غير مستلمة'}</strong></td><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td></tr>`).join('')}
         </tbody>
       </table>
     `);
