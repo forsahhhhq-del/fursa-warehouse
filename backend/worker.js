@@ -43,11 +43,36 @@ function mergeById(serverArr = [], clientArr = []) {
   return [...map.values()];
 }
 
+function mergeInvoices(serverArr = [], clientArr = []) {
+  const map = new Map();
+  for (const inv of serverArr) {
+    if (inv && inv.id) map.set(inv.id, inv);
+  }
+  for (const inv of clientArr) {
+    if (!inv || !inv.id) continue;
+    const prev = map.get(inv.id);
+    if (!prev) {
+      map.set(inv.id, inv);
+      continue;
+    }
+    const prevStatus = prev.status === 'pending' ? 'pending' : 'received';
+    const nextStatus = inv.status === 'pending' ? 'pending' : 'received';
+    if (nextStatus === 'received' && prevStatus === 'pending') {
+      map.set(inv.id, inv);
+    } else if (nextStatus === prevStatus) {
+      const tPrev = String(prev.updatedAt || prev.receivedAt || prev.createdAt || '');
+      const tNew = String(inv.updatedAt || inv.receivedAt || inv.createdAt || '');
+      if (tNew >= tPrev) map.set(inv.id, inv);
+    }
+  }
+  return [...map.values()];
+}
+
 function mergeSnapshots(serverSnap, clientSnap) {
   if (!serverSnap) return clientSnap;
   if (!clientSnap) return serverSnap;
 
-  const mergedInvoices = mergeById(serverSnap.invoices, clientSnap.invoices)
+  const mergedInvoices = mergeInvoices(serverSnap.invoices, clientSnap.invoices)
     .sort((a, b) => {
       const da = String(a.date || '').slice(0, 10);
       const db = String(b.date || '').slice(0, 10);
