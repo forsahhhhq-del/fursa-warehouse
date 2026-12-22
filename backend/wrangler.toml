@@ -1,0 +1,10 @@
+name = "fursa-warehouse-sync"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# استبدل database_id بالمعرّف الذي يظهر لك بعد تنفيذ:
+# npx wrangler d1 create fursa-warehouse-db
+[[d1_databases]]
+binding = "DB"
+database_name = "fursa-warehouse-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

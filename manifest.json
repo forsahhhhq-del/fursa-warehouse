@@ -1,0 +1,27 @@
+{
+  "name": "مركز فرصة للتخفيضات - إدارة المخازن",
+  "short_name": "مخازن فرصة",
+  "description": "نظام إدارة المخازن وفواتير الموردين واستلام الأقسام لمركز فرصة للتخفيضات — يعمل بدون إنترنت",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#cb0203",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

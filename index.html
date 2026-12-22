@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#cb0203" />
+  <meta name="description" content="مركز فرصة للتخفيضات — نظام إدارة المخازن وفواتير الموردين واستلام الأقسام والمردودات، يعمل بدون إنترنت." />
+  <title>مركز فرصة للتخفيضات — نظام إدارة المخازن</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ===================== شاشة تسجيل الدخول ===================== -->
+  <section id="login-screen" class="login-screen" aria-label="تسجيل الدخول">
+    <div class="login-card">
+      <div class="login-card-accent"></div>
+      <div class="login-card-body">
+        <div class="login-logo-box">
+          <img src="assets/logo.png" alt="شعار مركز فرصة للتخفيضات" class="login-logo" />
+        </div>
+        <h1 class="login-title">مركز فرصة للتخفيضات</h1>
+        <p class="login-subtitle">نظام إدارة المخازن وفواتير الموردين واستلام الأقسام</p>
+
+        <form id="login-form" class="login-form" autocomplete="off">
+          <div class="input-group">
+            <label for="login-userno">رقم المستخدم</label>
+            <input id="login-userno" type="text" class="form-control" placeholder="أدخل رقم المستخدم" required />
+          </div>
+          <div class="input-group">
+            <label for="login-pin">رمز السر</label>
+            <div class="input-wrap">
+              <input id="login-pin" type="password" class="form-control login-input-pw" placeholder="أدخل رمز السر" required />
+              <button type="button" id="toggle-pw-btn" class="pw-toggle" aria-label="إظهار أو إخفاء رمز السر">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="login-error" class="login-error hidden"></div>
+          <button type="submit" id="login-submit-btn" class="btn-login">دخول للنظام</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="login-status-bar">
+      <span class="status-dot" id="login-status-dot"></span>
+      <span id="login-status-text">متصل بالشبكة · العمليات المعلقة: 0</span>
+    </div>
+  </section>
+
+  <!-- ===================== هيكل التطبيق بشريط علوي ===================== -->
+  <div id="app-shell" class="top-shell hidden">
+    <header class="app-header">
+      <div class="header-top-row">
+        <button type="button" id="brand-home-btn" class="header-brand" title="الشاشة الرئيسية">
+          <span class="header-logo-wrap">
+            <img src="assets/logo.png" alt="فرصة" class="header-logo" />
+          </span>
+          <span class="header-brand-text">
+            <strong>مركز فرصة للتخفيضات</strong>
+            <small id="header-user-info">—</small>
+          </span>
+        </button>
+
+        <div class="header-actions">
+          <button type="button" id="sync-status-btn" class="sync-chip" title="حالة المزامنة والعمل بدون إنترنت">
+            <span class="status-dot" id="topbar-status-dot"></span>
+            <span id="topbar-status-text">متصل · 0 معلّق</span>
+          </button>
+          <button type="button" id="logout-btn" class="btn btn-outline btn-sm">خروج</button>
+        </div>
+      </div>
+
+      <!-- الخيارات الرئيسية في أعلى الشاشة -->
+      <nav id="top-nav-tabs" class="top-nav-bar" aria-label="الأقسام الرئيسية"></nav>
+      <div id="ops-submenu" class="ops-submenu hidden" aria-label="قائمة العمليات"></div>
+    </header>
+
+    <main id="main-content" class="top-content"></main>
+  </div>
+
+  <!-- ===================== النوافذ ومعاينة الصور والتنبيهات ===================== -->
+  <div id="modal-root"></div>
+  <div id="lightbox-root"></div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- ===================== قالب طباعة A4 PDF مع صور الأصناف ===================== -->
+  <section id="print-sheet" class="print-sheet"></section>
+
+  <script src="app.js"></script>
+</body>
+</html>
