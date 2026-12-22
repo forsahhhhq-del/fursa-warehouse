@@ -232,31 +232,29 @@ textarea.form-control { height: auto; min-height: 70px; padding: 10px 13px; resi
 }
 .sync-chip.offline { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
 
-/* 4 Main Top Navigation Tabs */
+/* Main Top Navigation Tabs */
 .top-nav-bar {
   background: linear-gradient(90deg, #270c0d 0%, #5e0809 50%, #7d0607 100%);
   padding: 6px 14px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
+  gap: 7px;
 }
-.top-nav-bar::-webkit-scrollbar { display: none; }
 
 .top-nav-btn {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.08);
   color: #fceeee;
-  padding: 9px 18px;
+  padding: 8px 15px;
   border-radius: 10px;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   transition: all 0.15s ease;
 }
 .top-nav-btn:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }

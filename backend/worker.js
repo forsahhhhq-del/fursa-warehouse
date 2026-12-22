@@ -60,9 +60,11 @@ function mergeInvoices(serverArr = [], clientArr = []) {
     if (nextStatus === 'received' && prevStatus === 'pending') {
       map.set(inv.id, inv);
     } else if (nextStatus === prevStatus) {
-      const tPrev = String(prev.updatedAt || prev.receivedAt || prev.createdAt || '');
-      const tNew = String(inv.updatedAt || inv.receivedAt || inv.createdAt || '');
-      if (tNew >= tPrev) map.set(inv.id, inv);
+      const tPrev = String(prev.updatedAt || prev.entryDoneAt || prev.receivedAt || prev.createdAt || '');
+      const tNew = String(inv.updatedAt || inv.entryDoneAt || inv.receivedAt || inv.createdAt || '');
+      if (tNew > tPrev || (tNew === tPrev && inv.entryStatus === 'done' && prev.entryStatus !== 'done')) {
+        map.set(inv.id, inv);
+      }
     }
   }
   return [...map.values()];

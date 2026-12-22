@@ -23,6 +23,7 @@
     { key: 'add_invoice', label: 'إضافة فاتورة جديدة' },
     { key: 'keeper_receive', label: 'استلام أمين مخزن' },
     { key: 'section_receive', label: 'استلام مشرف قسم' },
+    { key: 'data_entry', label: 'قسم الإدخال' },
     { key: 'add_return', label: 'إضافة أصناف مردودة' },
     { key: 'invoice_photo', label: 'صورة فاتورة', sensitive: true },
     { key: 'view_cost', label: 'عرض التكلفة' },
@@ -176,6 +177,7 @@
   }
 
   const invStatus = (inv) => (inv && inv.status === 'pending' ? 'pending' : 'received');
+  const invEntryStatus = (inv) => (inv && inv.entryStatus === 'done' ? 'done' : 'pending');
   const isOnline = () => navigator.onLine && !simOffline;
   const getRole = (id) => state.roles.find((r) => r.id === id) || { id: '', name: 'غير محدد', permissions: [] };
   const getUserPerms = (u) => Array.isArray(u?.permissions) ? u.permissions : getRole(u?.roleId).permissions;
@@ -183,6 +185,7 @@
     if (!currentUser) return false;
     const perms = getUserPerms(currentUser);
     if (k === 'report_receipts') return perms.includes('report_stock') || perms.includes('report_receipts');
+    if (k === 'data_entry') return perms.includes('data_entry') || perms.includes('manage_users');
     return perms.includes(k);
   };
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
@@ -226,9 +229,11 @@
       if (ns === 'received' && ps === 'pending') {
         map.set(inv.id, inv);
       } else if (ns === ps) {
-        const tp = String(prev.updatedAt || prev.receivedAt || prev.createdAt || '');
-        const tn = String(inv.updatedAt || inv.receivedAt || inv.createdAt || '');
-        if (tn >= tp) map.set(inv.id, inv);
+        const tp = String(prev.updatedAt || prev.entryDoneAt || prev.receivedAt || prev.createdAt || '');
+        const tn = String(inv.updatedAt || inv.entryDoneAt || inv.receivedAt || inv.createdAt || '');
+        if (tn > tp || (tn === tp && invEntryStatus(inv) === 'done' && invEntryStatus(prev) !== 'done')) {
+          map.set(inv.id, inv);
+        }
       }
     }
     return [...map.values()].sort((x, y) => {
@@ -416,11 +421,12 @@
           serverSnap = data && data.snapshot ? data.snapshot : null;
         }
         if (serverSnap) {
-          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, i: state.invoices.length, it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
+          const invSig = () => state.invoices.map((x) => `${x.id}:${invStatus(x)}:${invEntryStatus(x)}:${x.updatedAt || ''}`).join('|');
+          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
           applyMergedSnapshot(merged);
           await persistState();
-          const afterStr = JSON.stringify({ u: state.users, r: state.roles, i: state.invoices.length, it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
+          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
           if (currentUser && (forceRender || (beforeStr !== afterStr && !isEditingForm()))) {
             renderTopNav();
             renderMain();
@@ -536,12 +542,15 @@
     invoice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>',
     ret: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>',
     receive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><polyline points="9 12 11 14 15 10"/></svg>',
+    entry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
   };
 
   let usersPermsTab = 'users'; // users | permissions
   let opsMenuOpen = false;
+  const dataEntryState = { statusTab: 'pending', supplier: '', date: '', openedId: null };
+  let entryReportFilter = 'ALL'; // ALL | DONE | PENDING
 
   /* ---------- Top Bar Navigation (العمليات dropdown + main sections) ---------- */
   function renderTopNav() {
@@ -551,6 +560,7 @@
     const tabs = [];
     if (hasOps) tabs.push({ id: 'ops-toggle', label: 'العمليات ▾', icon: OPS_ICONS.invoice, active: opsActive });
     if (hasPerm('section_receive')) tabs.push({ id: 'receive', label: 'الاستلام للمشرفين', icon: OPS_ICONS.receive, active: activeView === 'receive' });
+    if (hasPerm('data_entry')) tabs.push({ id: 'data-entry', label: 'الإدخال', icon: OPS_ICONS.entry, active: activeView === 'data-entry' });
     if (hasPerm('manage_users')) tabs.push({ id: 'users-perms', label: 'المستخدمين والصلاحيات', icon: OPS_ICONS.users, active: activeView === 'users-perms' });
     if (canViewReports()) tabs.push({ id: 'reports', label: 'التقارير', icon: OPS_ICONS.reports, active: activeView === 'reports' });
 
@@ -619,6 +629,7 @@
     if (activeView === 'today-invoices') return renderTodayInvoices(mc);
     if (activeView === 'add-invoice') return renderAddInvoice(mc);
     if (activeView === 'receive-invoice') return renderReceiveInvoiceDetails(mc);
+    if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
       return renderAddReturn(mc);
@@ -1444,6 +1455,7 @@
       if (draftInv.items.length === 0) return toast('أضف صنفاً واحداً على الأقل', 'warning');
       const now = new Date().toISOString();
       inv.status = 'received';
+      if (!inv.entryStatus) inv.entryStatus = 'pending';
       inv.photo = draftInv.photo || inv.photo || '';
       inv.receivedAt = now;
       inv.receivedByName = currentUser.name;
@@ -1458,13 +1470,246 @@
       queueOp(`استلام فاتورة ${inv.invoiceNo} — ${inv.supplierName} (${posted.length} أصناف)`);
       await persistState();
       resetDraftInv();
-      toast(`تم استلام الفاتورة ${inv.invoiceNo} وترحيل ${posted.length} أصناف إلى «فواتير مستلمة في المخازن»`, 'success');
+      toast(`تم استلام الفاتورة ${inv.invoiceNo} وترحيلها إلى «فواتير مستلمة في المخازن» وتبويب «الإدخال»`, 'success');
       mainFoldersState.statusTab = 'received';
       mainFoldersState.openedId = null;
       go('today-invoices');
     };
 
     bindZoom(mc);
+  }
+
+  /* ---------- تبويب الإدخال: الفواتير المستلمة (غير مشتغلة / فواتير مشتغلة) ---------- */
+  function renderDataEntry(mc) {
+    if (!hasPerm('data_entry')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية قسم الإدخال.</div>`; return; }
+
+    const receivedInvoices = sortInvoicesNewestFirst(state.invoices.filter((i) => invStatus(i) === 'received'));
+
+    // Opened invoice detail inside الإدخال
+    if (dataEntryState.openedId) {
+      const inv = receivedInvoices.find((i) => i.id === dataEntryState.openedId);
+      if (!inv) { dataEntryState.openedId = null; return renderDataEntry(mc); }
+      const rows = state.items.filter((i) => i.invoiceId === inv.id);
+      const canPhoto = hasPerm('invoice_photo');
+      const isDone = invEntryStatus(inv) === 'done';
+
+      mc.innerHTML = `
+        <div class="panel">
+          <div class="panel-header">
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+              <strong style="font-size:16px;color:var(--brand-red-dark)">${esc(inv.invoiceNo)}</strong>
+              <span style="font-weight:800">${esc(inv.supplierName)}</span>
+              <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
+              ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
+              <span class="badge badge-orange tabular">${rows.length} أصناف</span>
+              <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغلة' : 'غير مشتغلة'}</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              ${isDone
+                ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-undo">إرجاع إلى غير مشتغل</button>`
+                : `<button type="button" class="btn btn-orange btn-sm" id="de-det-done">غير مشتغل — اضغط لجعله مشتغل</button>`}
+              <button type="button" class="btn btn-primary btn-sm" id="de-det-pdf">طباعة PDF</button>
+              <button type="button" class="btn btn-outline btn-sm" id="de-back-btn">← العودة إلى الإدخال</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            ${(inv.entryDoneByName && isDone) ? `<div class="muted" style="font-size:12px;margin-bottom:10px">تمت المعالجة بواسطة: <strong>${esc(inv.entryDoneByName)}</strong>${inv.entryDoneAt ? ` · ${fmtDT(inv.entryDoneAt)}` : ''}</div>` : ''}
+            ${canPhoto
+              ? (inv.photo
+                  ? `<div class="invoice-photo-strip"><img src="${esc(inv.photo)}" class="invoice-photo-thumb" data-zoom="${esc(inv.photo)}" data-cap="فاتورة ${esc(inv.invoiceNo)} — ${esc(inv.supplierName)}" /><div><strong>صورة الفاتورة الأصلية</strong><div class="muted" style="font-size:11.5px">اضغط على الصورة للتكبير</div></div></div>`
+                  : `<div class="muted" style="font-size:12px;margin-bottom:12px">لم تُرفق صورة للفاتورة.</div>`)
+              : `<div class="notice-box" style="margin-bottom:12px">صورة الفاتورة مخفية عن هذا الحساب حسب الصلاحيات</div>`}
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th><th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
+                <tbody>
+                  ${rows.map((it) => `
+                    <tr>
+                      <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
+                      <td>${esc(inv.supplierName)}</td>
+                      <td class="tabular"><strong>${fmtNum(it.initialQty)}</strong></td>
+                      <td class="tabular">${fmtNum(it.receivedQty || 0)}</td>
+                      <td class="tabular">${fmtNum(it.returnedQty || 0)}</td>
+                      <td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(it.remainingQty)}</strong></td>
+                      <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+      mc.querySelector('#de-back-btn').onclick = () => { dataEntryState.openedId = null; renderDataEntry(mc); };
+      mc.querySelector('#de-det-pdf').onclick = () => printInvoicePDF(inv.id);
+      const doneBtn = mc.querySelector('#de-det-done');
+      if (doneBtn) doneBtn.onclick = async () => {
+        const now = new Date().toISOString();
+        inv.entryStatus = 'done';
+        inv.entryDoneAt = now;
+        inv.entryDoneByName = currentUser.name;
+        inv.updatedAt = now;
+        await persistState();
+        queueOp(`تحويل فاتورة ${inv.invoiceNo} إلى مشتغلة`);
+        toast(`تم تحويل الفاتورة ${inv.invoiceNo} إلى «مشتغل» ونقلها إلى مجلد فواتير مشتغلة`, 'success');
+        dataEntryState.statusTab = 'done';
+        dataEntryState.openedId = null;
+        renderDataEntry(mc);
+      };
+      const undoBtn = mc.querySelector('#de-det-undo');
+      if (undoBtn) undoBtn.onclick = async () => {
+        const now = new Date().toISOString();
+        inv.entryStatus = 'pending';
+        inv.entryDoneAt = '';
+        inv.entryDoneByName = '';
+        inv.updatedAt = now;
+        await persistState();
+        queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى غير مشتغلة`);
+        toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «غير مشتغلة»`, 'warning');
+        dataEntryState.statusTab = 'pending';
+        dataEntryState.openedId = null;
+        renderDataEntry(mc);
+      };
+      bindZoom(mc);
+      return;
+    }
+
+    const pendingTotal = receivedInvoices.filter((i) => invEntryStatus(i) === 'pending').length;
+    const doneTotal = receivedInvoices.length - pendingTotal;
+
+    mc.innerHTML = `
+      <div class="inv-status-tabs">
+        <button type="button" class="inv-status-tab ${dataEntryState.statusTab === 'pending' ? 'active-pending' : ''}" data-de-tab="pending">
+          <span>غير مشتغلة</span>
+          <span class="inv-status-count tabular">${fmtNum(pendingTotal)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${dataEntryState.statusTab === 'done' ? 'active-received' : ''}" data-de-tab="done" style="${dataEntryState.statusTab === 'done' ? 'background:linear-gradient(135deg,#059669,#047857);' : ''}">
+          <span>فواتير مشتغلة</span>
+          <span class="inv-status-count tabular">${fmtNum(doneTotal)}</span>
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">الإدخال — ${dataEntryState.statusTab === 'pending' ? 'فواتير غير مشتغلة' : 'فواتير مشتغلة'} (<span id="de-cnt">0</span>)</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="de-home-btn">← الرئيسية</button>
+        </div>
+        <div class="panel-body">
+          <div class="folder-search-bar">
+            <div class="input-group">
+              <label>البحث باسم المورد (أو رقم الفاتورة)</label>
+              <input type="search" class="form-control" id="de-sup" placeholder="اكتب اسم المورد..." value="${esc(dataEntryState.supplier)}" />
+            </div>
+            <div class="input-group">
+              <label>البحث بالتاريخ</label>
+              <input type="date" class="form-control" id="de-date" value="${esc(dataEntryState.date)}" />
+            </div>
+            <button type="button" class="btn btn-outline" id="de-clear" style="height:44px">عرض الكل</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="de-grid-host"></div>
+    `;
+
+    const drawGrid = () => {
+      let list = receivedInvoices.filter((i) => invEntryStatus(i) === dataEntryState.statusTab);
+      const q = (dataEntryState.supplier || '').trim().toLowerCase();
+      if (q) list = list.filter((i) => (i.supplierName || '').toLowerCase().includes(q) || (i.invoiceNo || '').toLowerCase().includes(q));
+      if (dataEntryState.date) list = list.filter((i) => (i.date || '').slice(0, 10) === dataEntryState.date);
+
+      const cntEl = mc.querySelector('#de-cnt');
+      if (cntEl) cntEl.textContent = list.length;
+
+      const host = mc.querySelector('#de-grid-host');
+      if (!list.length) {
+        host.innerHTML = `<div class="panel"><div class="empty-state">${dataEntryState.statusTab === 'pending' ? 'لا توجد فواتير غير مشتغلة حالياً — أي فاتورة تُستلم في المخازن تنتقل هنا تلقائياً.' : 'لا توجد فواتير مشتغلة بعد.'}</div></div>`;
+        return;
+      }
+
+      host.innerHTML = `
+        <div class="inv-folders-grid">
+          ${list.map((inv) => {
+            const itemsCount = state.items.filter((x) => x.invoiceId === inv.id).length;
+            const isDone = invEntryStatus(inv) === 'done';
+            return `
+              <div class="inv-folder-card ${isDone ? '' : 'pending-card'}" style="${isDone ? 'border-color:var(--success-border);background:linear-gradient(180deg,#fff 0%,#f0fdf4 100%);cursor:default;' : ''}">
+                <span class="inv-folder-icon ${isDone ? '' : 'pending-icon'}" style="${isDone ? 'background:var(--success-bg);border-color:var(--success-border);color:var(--success);' : ''}">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                </span>
+                <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
+                  <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
+                  <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغل' : 'غير مشتغل'}</span>
+                </div>
+                <span class="inv-folder-supplier">${esc(inv.supplierName)}</span>
+                <span class="inv-folder-meta">
+                  <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
+                  ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
+                  <span class="badge badge-orange tabular">${itemsCount} أصناف</span>
+                </span>
+                ${isDone && inv.entryDoneByName ? `<div class="muted" style="font-size:11px">بواسطة: <strong>${esc(inv.entryDoneByName)}</strong>${inv.entryDoneAt ? ` · ${fmtDT(inv.entryDoneAt)}` : ''}</div>` : ''}
+                <div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:6px">
+                  ${isDone
+                    ? `<button type="button" class="btn btn-outline btn-sm" style="flex:1;color:var(--success);border-color:var(--success-border);background:var(--success-bg);" data-de-undo="${inv.id}">✓ مشتغل (تراجع)</button>`
+                    : `<button type="button" class="btn btn-orange btn-sm" style="flex:1;" data-de-done="${inv.id}">غير مشتغل</button>`}
+                  <button type="button" class="btn btn-outline btn-sm" data-de-open="${inv.id}">عرض</button>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`;
+
+      host.querySelectorAll('[data-de-open]').forEach((btn) => {
+        btn.onclick = () => {
+          dataEntryState.openedId = btn.dataset.deOpen;
+          renderDataEntry(mc);
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        };
+      });
+      host.querySelectorAll('[data-de-done]').forEach((btn) => {
+        btn.onclick = async () => {
+          const inv = state.invoices.find((x) => x.id === btn.dataset.deDone);
+          if (!inv) return;
+          const now = new Date().toISOString();
+          inv.entryStatus = 'done';
+          inv.entryDoneAt = now;
+          inv.entryDoneByName = currentUser.name;
+          inv.updatedAt = now;
+          await persistState();
+          queueOp(`تحويل فاتورة ${inv.invoiceNo} إلى مشتغلة`);
+          toast(`تم تغيير الفاتورة ${inv.invoiceNo} إلى «مشتغل» ونقلها لمجلد فواتير مشتغلة`, 'success');
+          renderDataEntry(mc);
+        };
+      });
+      host.querySelectorAll('[data-de-undo]').forEach((btn) => {
+        btn.onclick = async () => {
+          const inv = state.invoices.find((x) => x.id === btn.dataset.deUndo);
+          if (!inv) return;
+          const now = new Date().toISOString();
+          inv.entryStatus = 'pending';
+          inv.entryDoneAt = '';
+          inv.entryDoneByName = '';
+          inv.updatedAt = now;
+          await persistState();
+          queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى غير مشتغلة`);
+          toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «غير مشتغلة»`, 'warning');
+          renderDataEntry(mc);
+        };
+      });
+    };
+
+    mc.querySelectorAll('[data-de-tab]').forEach((b) => {
+      b.onclick = () => { dataEntryState.statusTab = b.dataset.deTab; renderDataEntry(mc); };
+    });
+    mc.querySelector('#de-sup').oninput = (e) => { dataEntryState.supplier = e.target.value; drawGrid(); };
+    mc.querySelector('#de-date').onchange = (e) => { dataEntryState.date = e.target.value; drawGrid(); };
+    mc.querySelector('#de-clear').onclick = () => {
+      dataEntryState.supplier = ''; dataEntryState.date = '';
+      mc.querySelector('#de-sup').value = '';
+      mc.querySelector('#de-date').value = '';
+      drawGrid();
+    };
+    mc.querySelector('#de-home-btn').onclick = () => go('home');
+
+    drawGrid();
   }
 
   /* ---------- TOP OPTION 1: استلام الأقسام + إضافة أصناف مردودة ---------- */
@@ -1945,12 +2190,13 @@
     };
   }
 
-  /* ---------- TOP OPTION 4: التقارير (Exact 4 Sub-Tabs) ---------- */
+  /* ---------- TOP OPTION 4: التقارير (5 Sub-Tabs) ---------- */
   function renderReports(mc) {
     const canStock = hasPerm('report_stock') || hasPerm('add_invoice');
     const canRecRep = hasPerm('report_receipts');
     const canInvRep = hasPerm('report_stock') || hasPerm('invoice_photo') || hasPerm('add_invoice');
     const canRetRep = hasPerm('add_return') || hasPerm('report_stock') || hasPerm('report_receipts');
+    const canEntryRep = hasPerm('data_entry') || hasPerm('report_stock');
 
     mc.innerHTML = `
       <div class="sub-tabs">
@@ -1958,6 +2204,7 @@
         ${canRecRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'rec_status' ? 'active' : ''}" data-rep="rec_status">2- الأصناف المستلمة وغير المستلمة</button>` : ''}
         ${canInvRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'invoices' ? 'active' : ''}" data-rep="invoices">3- الفواتير مع صور الأصناف PDF</button>` : ''}
         ${canRetRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'returns' ? 'active' : ''}" data-rep="returns">4- تقرير المردودات</button>` : ''}
+        ${canEntryRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'entry_status' ? 'active' : ''}" data-rep="entry_status">5- الفواتير المشتغلة وغير المشتغلة</button>` : ''}
       </div>
       <div id="rep-body"></div>
     `;
@@ -1969,6 +2216,7 @@
     if (reportTab === 'stock') renderReportStock(rb);
     else if (reportTab === 'rec_status') renderReportRecStatus(rb);
     else if (reportTab === 'invoices') renderReportInvoices(rb);
+    else if (reportTab === 'entry_status') renderReportEntryStatus(rb);
     else renderReportReturns(rb);
   }
 
@@ -2130,6 +2378,66 @@
     bindZoom(el);
   }
 
+  function renderReportEntryStatus(el) {
+    const received = sortInvoicesNewestFirst(state.invoices.filter((i) => invStatus(i) === 'received'));
+    const doneCount = received.filter((i) => invEntryStatus(i) === 'done').length;
+    const pendingCount = received.length - doneCount;
+
+    let list = received;
+    if (entryReportFilter === 'DONE') list = received.filter((i) => invEntryStatus(i) === 'done');
+    if (entryReportFilter === 'PENDING') list = received.filter((i) => invEntryStatus(i) === 'pending');
+
+    el.innerHTML = `
+      <div class="toolbar">
+        <div class="sub-tabs" style="margin:0">
+          <button type="button" class="sub-tab-btn ${entryReportFilter === 'ALL' ? 'active' : ''}" data-ef="ALL">الكل (${fmtNum(received.length)})</button>
+          <button type="button" class="sub-tab-btn ${entryReportFilter === 'DONE' ? 'active' : ''}" data-ef="DONE">الفواتير المشتغلة (${fmtNum(doneCount)})</button>
+          <button type="button" class="sub-tab-btn ${entryReportFilter === 'PENDING' ? 'active' : ''}" data-ef="PENDING">الفواتير غير المشتغلة (${fmtNum(pendingCount)})</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="es-pdf-btn">طباعة PDF</button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h3 class="panel-title">تقرير الفواتير المشتغلة وغير المشتغلة (${fmtNum(list.length)})</h3></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>رقم الفاتورة</th><th>اسم المورد</th><th>التاريخ</th><th>الكراتين</th><th>الأصناف</th><th>الحالة</th><th>الموظف / الوقت</th><th>عرض</th></tr></thead>
+            <tbody>
+              ${list.length === 0 ? `<tr><td colspan="8" class="empty-state">لا توجد فواتير في هذا البند.</td></tr>` : list.map((inv) => {
+                const isDone = invEntryStatus(inv) === 'done';
+                const itemsCount = state.items.filter((x) => x.invoiceId === inv.id).length;
+                return `
+                  <tr>
+                    <td class="tabular"><strong>${esc(inv.invoiceNo)}</strong></td>
+                    <td>${esc(inv.supplierName)}</td>
+                    <td class="tabular">${esc(inv.date)}</td>
+                    <td class="tabular">${fmtNum(inv.cartons || 0)}</td>
+                    <td class="tabular">${fmtNum(itemsCount)}</td>
+                    <td>${isDone ? '<span class="badge badge-success">✓ مشتغلة</span>' : '<span class="badge badge-warning">غير مشتغلة</span>'}</td>
+                    <td style="font-size:12px">${isDone && inv.entryDoneByName ? `${esc(inv.entryDoneByName)}${inv.entryDoneAt ? `<div class="muted">${fmtDT(inv.entryDoneAt)}</div>` : ''}` : '—'}</td>
+                    <td><button type="button" class="btn btn-outline btn-xs" data-es-open="${inv.id}">فتح</button></td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    el.querySelectorAll('[data-ef]').forEach((b) => {
+      b.onclick = () => { entryReportFilter = b.dataset.ef; renderReportEntryStatus(el); };
+    });
+    el.querySelectorAll('[data-es-open]').forEach((b) => {
+      b.onclick = () => {
+        reportFoldersState.statusTab = 'received';
+        reportFoldersState.openedId = b.dataset.esOpen;
+        reportTab = 'invoices';
+        renderReports(document.getElementById('main-content'));
+      };
+    });
+    el.querySelector('#es-pdf-btn').onclick = () => printEntryStatusPDF(list);
+  }
+
   /* ---------- A4 PDF Print Helpers ---------- */
   async function printHTML(html) {
     const sh = document.getElementById('print-sheet');
@@ -2193,6 +2501,22 @@
         <thead><tr><th>الصنف</th><th>المورد</th><th>الكمية</th><th>أسباب المرتجع</th><th>الصورة</th><th>التاريخ</th></tr></thead>
         <tbody>
           ${state.returns.map((r) => `<tr><td><strong>${esc(r.itemName)}</strong></td><td>${esc(r.supplierName)}</td><td>${fmtNum(r.qty)}</td><td>${esc(r.reason)} ${esc(r.details || '')}</td><td>${r.itemPhoto ? `<img src="${esc(r.itemPhoto)}" class="pdf-img"/>` : '—'}</td><td>${fmtDT(r.createdAt)}</td></tr>`).join('')}
+        </tbody>
+      </table>
+    `);
+  }
+
+  function printEntryStatusPDF(list) {
+    printHTML(`
+      ${pdfHead('تقرير الفواتير المشتغلة وغير المشتغلة')}
+      <table class="pdf-tbl">
+        <thead><tr><th>رقم الفاتورة</th><th>اسم المورد</th><th>التاريخ</th><th>الكراتين</th><th>الأصناف</th><th>الحالة</th><th>الموظف / الوقت</th></tr></thead>
+        <tbody>
+          ${list.map((inv) => {
+            const isDone = invEntryStatus(inv) === 'done';
+            const itemsCount = state.items.filter((x) => x.invoiceId === inv.id).length;
+            return `<tr><td><strong>${esc(inv.invoiceNo)}</strong></td><td>${esc(inv.supplierName)}</td><td>${esc(inv.date)}</td><td>${fmtNum(inv.cartons || 0)}</td><td>${fmtNum(itemsCount)}</td><td><strong>${isDone ? 'مشتغلة' : 'غير مشتغلة'}</strong></td><td>${isDone && inv.entryDoneByName ? `${esc(inv.entryDoneByName)}${inv.entryDoneAt ? ` - ${fmtDT(inv.entryDoneAt)}` : ''}` : '—'}</td></tr>`;
+          }).join('')}
         </tbody>
       </table>
     `);
