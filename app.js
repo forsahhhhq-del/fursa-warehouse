@@ -56,68 +56,23 @@
   }
 
   function createSeedState() {
-    const dt = todayISO();
-    const yest = new Date(Date.now() - 86400e3).toISOString().slice(0, 10);
-    const img1 = sampleItemImg('طقم قدور جرانيت', '#fff1f1', '#fdd5c3', '<ellipse cx="0" cy="-16" rx="56" ry="12" fill="#cb0203"/><path d="M-52 -14 v48 c0 13 104 13 104 0 v-48 z" fill="#3a2325"/><rect x="-68" y="-6" width="17" height="11" rx="5" fill="#fd661a"/><rect x="51" y="-6" width="17" height="11" rx="5" fill="#fd661a"/>');
-    const img2 = sampleItemImg('خلاط كهربائي', '#fff4ed', '#ffe1d0', '<path d="M-30 -44 h60 l-8 58 h-44 z" fill="#fff" stroke="#cb0203" stroke-width="4"/><rect x="-36" y="14" width="72" height="36" rx="10" fill="#cb0203"/><circle cx="0" cy="32" r="9" fill="#fd661a"/>');
-    const img3 = sampleItemImg('سائل غسيل أطباق', '#fff8ed', '#fde0c2', '<rect x="-28" y="-34" width="56" height="86" rx="15" fill="#fd661a"/><rect x="-15" y="-52" width="30" height="20" rx="5" fill="#cb0203"/><rect x="-20" y="-10" width="40" height="36" rx="6" fill="#fff"/>');
-    const img4 = sampleItemImg('مسحوق غسيل 3ك', '#fef2f2', '#fcd5d5', '<rect x="-46" y="-44" width="92" height="94" rx="12" fill="#cb0203"/><circle cx="0" cy="-2" r="24" fill="#fff"/><circle cx="0" cy="-2" r="13" fill="#fd661a"/>');
-
+    const now = new Date().toISOString();
     return {
       roles: [
-        { id: 'r_admin', name: 'مدير النظام', permissions: PERMISSIONS.map((p) => p.key) },
-        { id: 'r_keeper', name: 'أمين مخزن', permissions: ['add_invoice', 'keeper_receive', 'add_return', 'invoice_photo', 'report_stock', 'export_pdf'] },
-        { id: 'r_sup', name: 'مشرف قسم', permissions: ['section_receive', 'add_return', 'report_stock'] },
-        { id: 'r_gen', name: 'مشرف عام', permissions: ['section_receive', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'] },
-        { id: 'r_aud', name: 'مراجع', permissions: ['invoice_photo', 'view_cost', 'report_stock', 'export_pdf'] },
+        { id: 'r_admin', name: 'مدير النظام', permissions: PERMISSIONS.map((p) => p.key), updatedAt: now },
+        { id: 'r_keeper', name: 'أمين مخزن', permissions: ['add_invoice', 'keeper_receive', 'add_return', 'invoice_photo', 'report_stock', 'export_pdf'], updatedAt: now },
+        { id: 'r_sup', name: 'مشرف قسم', permissions: ['section_receive', 'add_return', 'report_stock'], updatedAt: now },
+        { id: 'r_gen', name: 'مشرف عام', permissions: ['section_receive', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
+        { id: 'r_aud', name: 'مراجع', permissions: ['invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
       ],
       users: [
-        { id: 'u_100', name: 'مدير النظام', roleId: 'r_admin', userNo: '100', pin: '1234', section: 'الإدارة', permissions: PERMISSIONS.map((p) => p.key), active: true },
-        { id: 'u_101', name: 'أحمد صالح', roleId: 'r_keeper', userNo: '101', pin: '1234', section: '', permissions: ['add_invoice', 'keeper_receive', 'add_return', 'invoice_photo', 'report_stock', 'export_pdf'], active: true },
-        { id: 'u_102', name: 'خالد المنصوري', roleId: 'r_sup', userNo: '102', pin: '1234', section: '', permissions: ['section_receive', 'add_return', 'report_stock'], active: true },
-        { id: 'u_103', name: 'سالم الحميدي', roleId: 'r_aud', userNo: '103', pin: '1234', section: '', permissions: ['invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], active: true },
+        { id: 'u_100', name: 'مدير النظام', roleId: 'r_admin', userNo: '100', pin: '1234', section: 'الإدارة', permissions: PERMISSIONS.map((p) => p.key), active: true, updatedAt: now },
       ],
-      invoices: [
-        {
-          id: 'iv_3', invoiceNo: 'INV-1003', supplierName: 'شركة الخليج للأدوات المنزلية',
-          cartons: 8, status: 'pending',
-          date: dt, createdByName: 'أحمد صالح',
-          photo: '',
-          createdAt: new Date(Date.now() - 1800e3).toISOString(),
-          updatedAt: new Date(Date.now() - 1800e3).toISOString(),
-        },
-        {
-          id: 'iv_2', invoiceNo: 'INV-1002', supplierName: 'شركة الصفوة للمنظفات',
-          cartons: 10, status: 'received',
-          date: dt, createdByName: 'أحمد صالح', receivedByName: 'أحمد صالح',
-          receivedAt: new Date(Date.now() - 3600e3 * 1).toISOString(),
-          photo: sampleInvoiceImg('INV-1002', 'شركة الصفوة للمنظفات', dt),
-          createdAt: new Date(Date.now() - 3600e3 * 1).toISOString(),
-          updatedAt: new Date(Date.now() - 3600e3 * 1).toISOString(),
-        },
-        {
-          id: 'iv_1', invoiceNo: 'INV-1001', supplierName: 'مؤسسة النور للتجارة',
-          cartons: 6, status: 'received',
-          date: yest, createdByName: 'أحمد صالح', receivedByName: 'أحمد صالح',
-          receivedAt: new Date(Date.now() - 86400e3).toISOString(),
-          photo: sampleInvoiceImg('INV-1001', 'مؤسسة النور للتجارة', yest),
-          createdAt: new Date(Date.now() - 86400e3).toISOString(),
-          updatedAt: new Date(Date.now() - 86400e3).toISOString(),
-        },
-      ],
-      items: [
-        { id: 'it_1', invoiceId: 'iv_1', invoiceNo: 'INV-1001', supplierName: 'مؤسسة النور للتجارة', itemNo: '1', name: 'طقم قدور جرانيت 10 قطع', initialQty: 40, receivedQty: 12, returnedQty: 0, remainingQty: 28, photo: img1, createdAt: new Date(Date.now() - 3600e3 * 3).toISOString() },
-        { id: 'it_2', invoiceId: 'iv_1', invoiceNo: 'INV-1001', supplierName: 'مؤسسة النور للتجارة', itemNo: '2', name: 'خلاط كهربائي متعدد الاستخدام', initialQty: 25, receivedQty: 0, returnedQty: 0, remainingQty: 25, photo: img2, createdAt: new Date(Date.now() - 3600e3 * 3).toISOString() },
-        { id: 'it_3', invoiceId: 'iv_2', invoiceNo: 'INV-1002', supplierName: 'شركة الصفوة للمنظفات', itemNo: '1', name: 'سائل غسيل أطباق 1 لتر', initialQty: 120, receivedQty: 30, returnedQty: 5, remainingQty: 85, photo: img3, createdAt: new Date(Date.now() - 3600e3 * 1).toISOString() },
-        { id: 'it_4', invoiceId: 'iv_2', invoiceNo: 'INV-1002', supplierName: 'شركة الصفوة للمنظفات', itemNo: '2', name: 'مسحوق غسيل أوتوماتيك 3 كيلو', initialQty: 80, receivedQty: 0, returnedQty: 0, remainingQty: 80, photo: img4, createdAt: new Date(Date.now() - 3600e3 * 1).toISOString() },
-      ],
-      receipts: [
-        { id: 'rc_1', itemId: 'it_1', itemNo: '1', itemName: 'طقم قدور جرانيت 10 قطع', itemPhoto: img1, supplierName: 'مؤسسة النور للتجارة', invoiceNo: 'INV-1001', qty: 12, remainingAfter: 28, byName: 'خالد المنصوري', createdAt: new Date(Date.now() - 1800e3).toISOString() },
-        { id: 'rc_2', itemId: 'it_3', itemNo: '1', itemName: 'سائل غسيل أطباق 1 لتر', itemPhoto: img3, supplierName: 'شركة الصفوة للمنظفات', invoiceNo: 'INV-1002', qty: 30, remainingAfter: 90, byName: 'خالد المنصوري', createdAt: new Date(Date.now() - 900e3).toISOString() },
-      ],
-      returns: [
-        { id: 'rt_1', itemId: 'it_3', itemNo: '1', itemName: 'سائل غسيل أطباق 1 لتر', itemPhoto: img3, supplierName: 'شركة الصفوة للمنظفات', invoiceNo: 'INV-1002', qty: 5, reason: 'تالف / مكسور عند الاستلام', details: '5 عبوات متضررة أثناء التفريغ', deductedFromStock: true, byName: 'خالد المنصوري', createdAt: new Date(Date.now() - 600e3).toISOString() },
-      ],
+      invoices: [],
+      items: [],
+      receipts: [],
+      returns: [],
+      syncUrl: '',
       syncQueue: [],
     };
   }
@@ -234,11 +189,71 @@
     return [...s].sort((a, b) => a.localeCompare(b, 'ar'));
   }
 
+  function applyMergedSnapshot(snap) {
+    if (!snap || !Array.isArray(snap.invoices)) return;
+    if (Array.isArray(snap.roles)) state.roles = snap.roles;
+    if (Array.isArray(snap.users)) state.users = snap.users;
+    state.invoices = snap.invoices;
+    if (Array.isArray(snap.items)) state.items = snap.items;
+    if (Array.isArray(snap.receipts)) state.receipts = snap.receipts;
+    if (Array.isArray(snap.returns)) state.returns = snap.returns;
+    if (currentUser) {
+      const updated = state.users.find((x) => x.id === currentUser.id);
+      if (updated) {
+        currentUser = updated;
+        const infoEl = document.getElementById('header-user-info');
+        if (infoEl) infoEl.textContent = `${currentUser.name} — ${getRole(currentUser.roleId).name} (${currentUser.userNo})`;
+      }
+    }
+  }
+
+  let syncInFlight = false;
+  async function pushSyncToServer(silent = true) {
+    const url = (state.syncUrl || '').trim();
+    if (!url || !isOnline() || syncInFlight) return false;
+    syncInFlight = true;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          updatedAt: new Date().toISOString(),
+          queue: state.syncQueue,
+          snapshot: {
+            roles: state.roles,
+            users: state.users,
+            invoices: state.invoices,
+            items: state.items,
+            receipts: state.receipts,
+            returns: state.returns,
+          },
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json().catch(() => null);
+      if (data && data.snapshot) applyMergedSnapshot(data.snapshot);
+      state.syncQueue = [];
+      await persistState();
+      updateNetUI();
+      if (!silent) toast('تمت المزامنة بنجاح مع جميع الأجهزة', 'success');
+      return true;
+    } catch (err) {
+      if (!silent) toast(`تعذر الاتصال بخادم المزامنة (${err.message}) — العمليات محفوظة محلياً`, 'error');
+      return false;
+    } finally {
+      syncInFlight = false;
+    }
+  }
+
   function queueOp(txt) {
-    if (!isOnline()) {
+    const url = (state.syncUrl || '').trim();
+    if (!isOnline() || url) {
       state.syncQueue.push({ id: uid('op'), txt, by: currentUser?.name || '', at: new Date().toISOString() });
     }
     updateNetUI();
+    if (isOnline() && url) {
+      setTimeout(() => { pushSyncToServer(true); }, 180);
+    }
   }
 
   function updateNetUI() {
@@ -470,7 +485,12 @@
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
             <input id="up-sync-url" class="form-control" style="flex:1;min-width:220px;direction:ltr" placeholder="https://your-api.workers.dev/sync" value="${esc(state.syncUrl || '')}" />
             <button type="button" class="btn btn-orange btn-sm" id="up-save-url" style="height:44px">حفظ رابط المزامنة</button>
+            ${state.syncUrl && state.syncUrl.trim() ? `<button type="button" class="btn btn-outline btn-sm" id="up-copy-staff-link" style="height:44px">نسخ رابط الموظفين الجاهز</button>` : ''}
           </div>
+          ${state.users.some((x) => x.userNo === '100' && x.pin === '1234') ? `
+            <div class="notice-box" style="margin-bottom:12px;background:#fef2f2;border-color:#fecaca;color:#991b1b">
+              <strong>تنبيه أمان قبل تسليم التطبيق للموظفين:</strong> حساب المدير (<code>100</code>) ما زال يستخدم كلمة المرور الافتراضية <code>1234</code>. اضغط <strong>«تعديل»</strong> بجانبه بالأعلى وغيّر كلمة المرور الآن.
+            </div>` : ''}
           <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
             <button type="button" class="btn btn-outline btn-sm" id="up-sim-off">${simOffline ? 'العودة للاتصال بالشبكة' : 'تجربة وضع بدون إنترنت'}</button>
             <button type="button" class="btn btn-primary btn-sm" id="up-sync-now">مزامنة الآن (${state.syncQueue.length} معلّق)</button>
@@ -506,6 +526,7 @@
       const dup = state.users.find((x) => x.userNo === userNo && (!editingUser || x.id !== editingUser.id));
       if (dup) return toast('اسم المستخدم مستخدم بالفعل', 'error');
 
+      const now = new Date().toISOString();
       if (editingUser) {
         editingUser.userNo = userNo;
         if (pinInput) editingUser.pin = pinInput;
@@ -513,17 +534,22 @@
         editingUser.roleId = roleId;
         editingUser.section = section;
         editingUser.permissions = permissions;
-        if (currentUser.id === editingUser.id) currentUser = editingUser;
+        editingUser.updatedAt = now;
+        if (currentUser.id === editingUser.id) {
+          currentUser = editingUser;
+          const infoEl = document.getElementById('header-user-info');
+          if (infoEl) infoEl.textContent = `${currentUser.name} — ${getRole(currentUser.roleId).name} (${currentUser.userNo})`;
+        }
         toast('تم تحديث بيانات وصلاحيات المستخدم', 'success');
       } else {
         if (!pinInput) return toast('أدخل كلمة المرور للمستخدم الجديد', 'warning');
-        state.users.push({ id: uid('u'), userNo, pin: pinInput, name, roleId, section, permissions, active: true });
+        state.users.push({ id: uid('u'), userNo, pin: pinInput, name, roleId, section, permissions, active: true, updatedAt: now });
         toast('تم حفظ المستخدم الجديد وصلاحياته بنجاح', 'success');
       }
 
       editingUserId = null;
-      queueOp(`حفظ مستخدم: ${name} (${userNo})`);
       await persistState();
+      queueOp(`حفظ مستخدم: ${name} (${userNo})`);
       renderTopNav();
       renderUsersAndPerms(mc);
     };
@@ -544,6 +570,7 @@
         state.users = state.users.filter((x) => x.id !== u.id);
         if (editingUserId === u.id) editingUserId = null;
         await persistState();
+        queueOp(`حذف مستخدم: ${u.name}`);
         toast('تم حذف المستخدم', 'success');
         renderUsersAndPerms(mc);
       };
@@ -558,8 +585,9 @@
       root.querySelector('#nr-save').onclick = async () => {
         const rname = root.querySelector('#nr-name').value.trim();
         if (!rname) return toast('أدخل اسم الدور', 'warning');
-        state.roles.push({ id: uid('r'), name: rname, permissions: ['report_stock'] });
+        state.roles.push({ id: uid('r'), name: rname, permissions: ['report_stock'], updatedAt: new Date().toISOString() });
         await persistState();
+        queueOp(`إضافة دور: ${rname}`);
         root.innerHTML = '';
         toast(`تمت إضافة الدور «${rname}»`, 'success');
         renderUsersAndPerms(mc);
@@ -570,40 +598,34 @@
       state.syncUrl = mc.querySelector('#up-sync-url').value.trim();
       await persistState();
       toast(state.syncUrl ? 'تم حفظ رابط خادم المزامنة' : 'تم مسح رابط المزامنة (وضع الحفظ المحلي)', 'success');
+      renderUsersAndPerms(mc);
     };
+    const copyLinkBtn = mc.querySelector('#up-copy-staff-link');
+    if (copyLinkBtn) {
+      copyLinkBtn.onclick = async () => {
+        const base = location.origin + location.pathname;
+        const staffUrl = `${base}?sync=${encodeURIComponent(state.syncUrl.trim())}`;
+        try {
+          await navigator.clipboard.writeText(staffUrl);
+          toast('تم نسخ رابط الموظفين الجاهز مع إعداد المزامنة التلقائي', 'success');
+        } catch {
+          prompt('انسخ هذا الرابط وأرسله للموظفين:', staffUrl);
+        }
+      };
+    }
     const performSyncNow = async () => {
       if (!isOnline()) return toast('غير متصل بالإنترنت حالياً — العمليات محفوظة محلياً', 'warning');
       const url = (state.syncUrl || '').trim();
       if (url) {
-        try {
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              updatedAt: new Date().toISOString(),
-              queue: state.syncQueue,
-              snapshot: { roles: state.roles, users: state.users, invoices: state.invoices, items: state.items, receipts: state.receipts, returns: state.returns },
-            }),
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json().catch(() => null);
-          if (data && data.snapshot && Array.isArray(data.snapshot.invoices)) {
-            state.roles = data.snapshot.roles || state.roles;
-            state.users = data.snapshot.users || state.users;
-            state.invoices = data.snapshot.invoices;
-            state.items = data.snapshot.items || state.items;
-            state.receipts = data.snapshot.receipts || state.receipts;
-            state.returns = data.snapshot.returns || state.returns;
-          }
-        } catch (err) {
-          return toast(`تعذر الاتصال بخادم المزامنة (${err.message}) — العمليات ما زالت محفوظة بأمان`, 'error');
-        }
+        const ok = await pushSyncToServer(false);
+        if (ok) renderUsersAndPerms(mc);
+        return;
       }
       const n = state.syncQueue.length;
       state.syncQueue = [];
       await persistState();
       updateNetUI();
-      toast(n > 0 ? `تمت مزامنة ${n} عملية بنجاح` : 'تمت المزامنة — جميع البيانات محدّثة', 'success');
+      toast(n > 0 ? `تم تحديث الحالة المحلية (${n} عملية)` : 'لا يوجد رابط مزامنة مربوط بعد — الحفظ محلي على هذا الجهاز فقط', 'warning');
       renderUsersAndPerms(mc);
     };
     mc.querySelector('#up-sim-off').onclick = () => {
@@ -1949,26 +1971,36 @@
 
   async function init() {
     state = (await loadState()) || createSeedState();
+    // Allow one-tap staff onboarding via ?sync=https://...
+    try {
+      const sp = new URLSearchParams(location.search);
+      const syncParam = (sp.get('sync') || '').trim();
+      if (syncParam && /^https?:\/\//i.test(syncParam)) {
+        state.syncUrl = syncParam;
+        sp.delete('sync');
+        const nextUrl = location.pathname + (sp.toString() ? `?${sp}` : '') + location.hash;
+        history.replaceState(null, '', nextUrl);
+      }
+    } catch {}
     await persistState();
     resetDraftInv();
 
     // Auto-pull latest shared data from cloud sync endpoint when configured and online
-    if (isOnline() && state.syncUrl && state.syncUrl.trim() && state.syncQueue.length === 0) {
-      fetch(state.syncUrl.trim())
-        .then((r) => r.ok ? r.json() : null)
-        .then(async (data) => {
-          if (data && data.snapshot && Array.isArray(data.snapshot.invoices)) {
-            state.roles = data.snapshot.roles || state.roles;
-            state.users = data.snapshot.users || state.users;
-            state.invoices = data.snapshot.invoices;
-            state.items = data.snapshot.items || state.items;
-            state.receipts = data.snapshot.receipts || state.receipts;
-            state.returns = data.snapshot.returns || state.returns;
-            await persistState();
-            if (currentUser) { renderTopNav(); renderMain(); }
-          }
-        })
-        .catch(() => {});
+    if (isOnline() && state.syncUrl && state.syncUrl.trim()) {
+      if (state.syncQueue.length > 0) {
+        pushSyncToServer(true).then(() => { if (currentUser) { renderTopNav(); renderMain(); } });
+      } else {
+        fetch(state.syncUrl.trim())
+          .then((r) => r.ok ? r.json() : null)
+          .then(async (data) => {
+            if (data && data.snapshot) {
+              applyMergedSnapshot(data.snapshot);
+              await persistState();
+              if (currentUser) { renderTopNav(); renderMain(); }
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
@@ -1979,27 +2011,11 @@
       if (!state.syncQueue.length) return;
       const url = (state.syncUrl || '').trim();
       if (url) {
-        try {
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              updatedAt: new Date().toISOString(),
-              queue: state.syncQueue,
-              snapshot: { roles: state.roles, users: state.users, invoices: state.invoices, items: state.items, receipts: state.receipts, returns: state.returns },
-            }),
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        } catch {
-          toast('عاد الإنترنت لكن تعذرت المزامنة مع الخادم — ستبقى العمليات معلّقة بأمان', 'warning');
-          return;
-        }
+        const ok = await pushSyncToServer(false);
+        if (ok && currentUser) { renderTopNav(); renderMain(); }
+        return;
       }
-      const n = state.syncQueue.length;
-      state.syncQueue = [];
-      await persistState();
       updateNetUI();
-      toast(`عاد الاتصال — تمت مزامنة ${n} عملية`, 'success');
     });
     window.addEventListener('offline', updateNetUI);
 
