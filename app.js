@@ -12,6 +12,12 @@
   const SESSION_KEY = 'fursa_wms_v3_session';
   const LS_KEY = 'fursa_wms_v3_fallback';
 
+  // Built-in Supabase Cloud Sync (public publishable key — auto-connects all staff phones)
+  const SUPABASE_URL = 'https://bxcumswinibtcacbjnuy.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Nv97SfaJjhEUdNYbR1W4yA_G5sv9_wU';
+  const SUPABASE_TABLE = 'fursa_state';
+  const SUPABASE_ROW_ID = 'main';
+
   // Permissions matching the reference Users & Permissions screen + photo/returns controls
   const PERMISSIONS = [
     { key: 'add_invoice', label: 'إضافة فاتورة جديدة' },
@@ -189,11 +195,128 @@
     return [...s].sort((a, b) => a.localeCompare(b, 'ar'));
   }
 
+  function getActiveSyncMode() {
+    if (state && state.syncUrl && state.syncUrl.trim()) return 'custom';
+    if (SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY) return 'supabase';
+    return 'none';
+  }
+
+  function mergeById(a = [], b = [], deletedIds = []) {
+    const delSet = new Set(deletedIds || []);
+    const map = new Map();
+    for (const item of [...(a || []), ...(b || [])]) {
+      if (!item || !item.id || delSet.has(item.id)) continue;
+      const prev = map.get(item.id);
+      if (!prev) { map.set(item.id, item); continue; }
+      const tPrev = String(prev.updatedAt || prev.createdAt || '');
+      const tNew = String(item.updatedAt || item.createdAt || '');
+      if (tNew >= tPrev) map.set(item.id, item);
+    }
+    return [...map.values()];
+  }
+
+  function mergeInvoices(a = [], b = []) {
+    const map = new Map();
+    for (const inv of [...(a || []), ...(b || [])]) {
+      if (!inv || !inv.id) continue;
+      const prev = map.get(inv.id);
+      if (!prev) { map.set(inv.id, inv); continue; }
+      const ps = invStatus(prev);
+      const ns = invStatus(inv);
+      if (ns === 'received' && ps === 'pending') {
+        map.set(inv.id, inv);
+      } else if (ns === ps) {
+        const tp = String(prev.updatedAt || prev.receivedAt || prev.createdAt || '');
+        const tn = String(inv.updatedAt || inv.receivedAt || inv.createdAt || '');
+        if (tn >= tp) map.set(inv.id, inv);
+      }
+    }
+    return [...map.values()].sort((x, y) => {
+      const dx = String(x.date || '').slice(0, 10);
+      const dy = String(y.date || '').slice(0, 10);
+      if (dy !== dx) return dy.localeCompare(dx);
+      return String(y.createdAt || '').localeCompare(String(x.createdAt || ''));
+    });
+  }
+
+  function buildSnapshot() {
+    return {
+      roles: state.roles || [],
+      users: state.users || [],
+      deletedRoleIds: state.deletedRoleIds || [],
+      deletedUserIds: state.deletedUserIds || [],
+      cleanStartAt: state.cleanStartAt || '',
+      invoices: state.invoices || [],
+      items: state.items || [],
+      receipts: state.receipts || [],
+      returns: state.returns || [],
+    };
+  }
+
+  function mergeSnapshots(serverSnap, localSnap) {
+    if (!serverSnap) return localSnap;
+    if (!localSnap) return serverSnap;
+
+    const deletedUserIds = [...new Set([...(serverSnap.deletedUserIds || []), ...(localSnap.deletedUserIds || [])])];
+    const deletedRoleIds = [...new Set([...(serverSnap.deletedRoleIds || []), ...(localSnap.deletedRoleIds || [])])];
+    const sClean = String(serverSnap.cleanStartAt || '');
+    const lClean = String(localSnap.cleanStartAt || '');
+    const cleanStartAt = sClean >= lClean ? sClean : lClean;
+    const keepAfterClean = (arr) => cleanStartAt
+      ? (arr || []).filter((x) => String(x.updatedAt || x.receivedAt || x.createdAt || '') > cleanStartAt)
+      : (arr || []);
+
+    const mergedInvoices = mergeInvoices(keepAfterClean(serverSnap.invoices), keepAfterClean(localSnap.invoices));
+    const mergedReceipts = mergeById(keepAfterClean(serverSnap.receipts), keepAfterClean(localSnap.receipts))
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedReturns = mergeById(keepAfterClean(serverSnap.returns), keepAfterClean(localSnap.returns))
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+
+    const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items));
+    const recTotals = new Map();
+    const retTotals = new Map();
+    for (const r of mergedReceipts) {
+      if (r.itemId) recTotals.set(r.itemId, (recTotals.get(r.itemId) || 0) + Number(r.qty || 0));
+    }
+    for (const rt of mergedReturns) {
+      if (rt.itemId && rt.deductedFromStock !== false) {
+        retTotals.set(rt.itemId, (retTotals.get(rt.itemId) || 0) + Number(rt.qty || 0));
+      }
+    }
+    const mergedItems = baseItems.map((it) => {
+      const rec = recTotals.has(it.id) ? recTotals.get(it.id) : Number(it.receivedQty || 0);
+      const ret = retTotals.has(it.id) ? retTotals.get(it.id) : Number(it.returnedQty || 0);
+      const init = Number(it.initialQty || 0);
+      return {
+        ...it,
+        receivedQty: rec,
+        returnedQty: ret,
+        remainingQty: Math.max(0, init - rec - ret),
+        supervisorConfirmed: Boolean(it.supervisorConfirmed || rec > 0),
+      };
+    });
+
+    return {
+      roles: mergeById(serverSnap.roles, localSnap.roles, deletedRoleIds),
+      users: mergeById(serverSnap.users, localSnap.users, deletedUserIds),
+      deletedRoleIds,
+      deletedUserIds,
+      cleanStartAt,
+      invoices: mergedInvoices,
+      items: mergedItems,
+      receipts: mergedReceipts,
+      returns: mergedReturns,
+    };
+  }
+
   function applyMergedSnapshot(snap) {
-    if (!snap || !Array.isArray(snap.invoices)) return;
+    if (!snap || typeof snap !== 'object') return;
     if (Array.isArray(snap.roles)) state.roles = snap.roles;
     if (Array.isArray(snap.users)) state.users = snap.users;
-    state.invoices = snap.invoices;
+    if (Array.isArray(snap.deletedRoleIds)) state.deletedRoleIds = snap.deletedRoleIds;
+    if (Array.isArray(snap.deletedUserIds)) state.deletedUserIds = snap.deletedUserIds;
+    if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
+    if (Array.isArray(snap.invoices)) state.invoices = snap.invoices;
     if (Array.isArray(snap.items)) state.items = snap.items;
     if (Array.isArray(snap.receipts)) state.receipts = snap.receipts;
     if (Array.isArray(snap.returns)) state.returns = snap.returns;
@@ -207,38 +330,128 @@
     }
   }
 
+  function supabaseHeaders(extra = {}) {
+    return {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+      ...extra,
+    };
+  }
+
+  async function fetchSupabaseSnapshot() {
+    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${SUPABASE_ROW_ID}&select=payload,updated_at`;
+    const res = await fetch(endpoint, { headers: supabaseHeaders(), cache: 'no-store' });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error(`HTTP ${res.status}${txt ? `: ${txt.slice(0, 80)}` : ''}`);
+    }
+    const rows = await res.json();
+    return Array.isArray(rows) && rows[0] && rows[0].payload ? rows[0].payload : null;
+  }
+
+  async function upsertSupabaseSnapshot(snapshot) {
+    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?on_conflict=id`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: supabaseHeaders({
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+      }),
+      body: JSON.stringify({
+        id: SUPABASE_ROW_ID,
+        payload: snapshot,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error(`HTTP ${res.status}${txt ? `: ${txt.slice(0, 80)}` : ''}`);
+    }
+  }
+
+  function isEditingForm() {
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
+    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'returns';
+  }
+
   let syncInFlight = false;
-  async function pushSyncToServer(silent = true) {
-    const url = (state.syncUrl || '').trim();
-    if (!url || !isOnline() || syncInFlight) return false;
+  let lastSyncedAt = '';
+
+  async function pullSyncFromServer(forceRender = false) {
+    const mode = getActiveSyncMode();
+    if (mode === 'none' || !isOnline() || syncInFlight) return false;
     syncInFlight = true;
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          updatedAt: new Date().toISOString(),
-          queue: state.syncQueue,
-          snapshot: {
-            roles: state.roles,
-            users: state.users,
-            invoices: state.invoices,
-            items: state.items,
-            receipts: state.receipts,
-            returns: state.returns,
-          },
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json().catch(() => null);
-      if (data && data.snapshot) applyMergedSnapshot(data.snapshot);
+      let serverSnap = null;
+      if (mode === 'supabase') {
+        serverSnap = await fetchSupabaseSnapshot();
+        if (!serverSnap) {
+          // Initialize cloud row once with our current state
+          await upsertSupabaseSnapshot(buildSnapshot());
+          lastSyncedAt = new Date().toISOString();
+          updateNetUI();
+          return true;
+        }
+      } else {
+        const res = await fetch(state.syncUrl.trim(), { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json().catch(() => null);
+        serverSnap = data && data.snapshot ? data.snapshot : null;
+      }
+      if (serverSnap) {
+        const beforeStr = JSON.stringify({ u: state.users, r: state.roles, i: state.invoices.length, it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
+        const merged = mergeSnapshots(serverSnap, buildSnapshot());
+        applyMergedSnapshot(merged);
+        await persistState();
+        const afterStr = JSON.stringify({ u: state.users, r: state.roles, i: state.invoices.length, it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
+        if (currentUser && (forceRender || (beforeStr !== afterStr && !isEditingForm()))) {
+          renderTopNav();
+          renderMain();
+        }
+      }
+      lastSyncedAt = new Date().toISOString();
+      updateNetUI();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      syncInFlight = false;
+    }
+  }
+
+  async function pushSyncToServer(silent = true) {
+    const mode = getActiveSyncMode();
+    if (mode === 'none' || !isOnline() || syncInFlight) return false;
+    syncInFlight = true;
+    try {
+      if (mode === 'supabase') {
+        const serverSnap = await fetchSupabaseSnapshot();
+        const merged = mergeSnapshots(serverSnap, buildSnapshot());
+        await upsertSupabaseSnapshot(merged);
+        applyMergedSnapshot(merged);
+      } else {
+        const res = await fetch(state.syncUrl.trim(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            updatedAt: new Date().toISOString(),
+            queue: state.syncQueue,
+            snapshot: buildSnapshot(),
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json().catch(() => null);
+        if (data && data.snapshot) applyMergedSnapshot(data.snapshot);
+      }
       state.syncQueue = [];
+      lastSyncedAt = new Date().toISOString();
       await persistState();
       updateNetUI();
       if (!silent) toast('تمت المزامنة بنجاح مع جميع الأجهزة', 'success');
       return true;
     } catch (err) {
-      if (!silent) toast(`تعذر الاتصال بخادم المزامنة (${err.message}) — العمليات محفوظة محلياً`, 'error');
+      if (!silent) toast(`تعذر الاتصال بالسحابة (${err.message}) — العمليات محفوظة محلياً`, 'error');
       return false;
     } finally {
       syncInFlight = false;
@@ -246,12 +459,12 @@
   }
 
   function queueOp(txt) {
-    const url = (state.syncUrl || '').trim();
-    if (!isOnline() || url) {
+    const hasSync = getActiveSyncMode() !== 'none';
+    if (!isOnline() || hasSync) {
       state.syncQueue.push({ id: uid('op'), txt, by: currentUser?.name || '', at: new Date().toISOString() });
     }
     updateNetUI();
-    if (isOnline() && url) {
+    if (isOnline() && hasSync) {
       setTimeout(() => { pushSyncToServer(true); }, 180);
     }
   }
@@ -259,8 +472,13 @@
   function updateNetUI() {
     const on = isOnline();
     const cnt = state ? state.syncQueue.length : 0;
-    const full = on ? `متصل بالشبكة · العمليات المعلقة: ${cnt}` : `وضع بدون إنترنت · العمليات المعلقة: ${cnt}`;
-    const short = on ? `متصل · ${cnt} معلّق` : `أوفلاين · ${cnt} معلّق`;
+    const synced = getActiveSyncMode() !== 'none';
+    const full = on
+      ? (cnt > 0 ? `متصل بالسحابة · جاري مزامنة ${cnt} عملية` : (synced ? 'متصل ومتزامن بين جميع الأجهزة' : 'متصل بالشبكة · العمليات المعلقة: 0'))
+      : `وضع بدون إنترنت · العمليات المعلقة: ${cnt}`;
+    const short = on
+      ? (cnt > 0 ? `متصل · ${cnt} معلّق` : (synced ? 'متصل · متزامن' : 'متصل · 0 معلّق'))
+      : `أوفلاين · ${cnt} معلّق`;
     const ld = document.getElementById('login-status-dot');
     const lt = document.getElementById('login-status-text');
     const td = document.getElementById('topbar-status-dot');
@@ -476,16 +694,20 @@
       </div>
 
       <div class="panel">
-        <div class="panel-header"><h3 class="panel-title">العمل بدون إنترنت والمزامنة بين أجهزة الموظفين</h3></div>
+        <div class="panel-header">
+          <h3 class="panel-title">العمل بدون إنترنت والمزامنة بين أجهزة الموظفين</h3>
+          <span class="badge ${getActiveSyncMode() !== 'none' ? 'badge-success' : 'badge-warning'}">${getActiveSyncMode() === 'supabase' ? 'متصل تلقائياً بسحابة مركز فرصة' : (getActiveSyncMode() === 'custom' ? 'خادم مزامنة مخصص' : 'وضع محلي فقط')}</span>
+        </div>
         <div class="panel-body">
-          <div class="notice-box" style="margin-bottom:12px">
-            يعمل التطبيق على <strong>جميع جوالات وأجهزة الموظفين</strong> (Android و iPhone والحاسوب) ويفتح <strong>بدون إنترنت</strong> مع حفظ العمليات والصور محلياً في IndexedDB.
-            لمشاركة نفس البيانات الحية تلقائياً بين جميع الأجهزة عند الاتصال، أضف <strong>رابط خادم المزامنة</strong> أدناه (مثل Cloudflare Worker أو Supabase).
+          <div class="notice-box" style="margin-bottom:12px;${getActiveSyncMode() === 'supabase' ? 'background:#ecfdf5;border-color:#a7f3d0;color:#065f46;' : ''}">
+            ${getActiveSyncMode() === 'supabase'
+              ? 'جميع جوالات وأجهزة الموظفين مربوطة <strong>تلقائياً</strong> بنفس قاعدة البيانات السحابية. يعمل التطبيق أيضاً <strong>بدون إنترنت</strong> ويرفع التعديلات فور عودة الشبكة.'
+              : 'يعمل التطبيق على <strong>جميع جوالات وأجهزة الموظفين</strong> (Android و iPhone والحاسوب) ويفتح <strong>بدون إنترنت</strong> مع حفظ العمليات والصور محلياً في IndexedDB.'}
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-            <input id="up-sync-url" class="form-control" style="flex:1;min-width:220px;direction:ltr" placeholder="https://your-api.workers.dev/sync" value="${esc(state.syncUrl || '')}" />
-            <button type="button" class="btn btn-orange btn-sm" id="up-save-url" style="height:44px">حفظ رابط المزامنة</button>
-            ${state.syncUrl && state.syncUrl.trim() ? `<button type="button" class="btn btn-outline btn-sm" id="up-copy-staff-link" style="height:44px">نسخ رابط الموظفين الجاهز</button>` : ''}
+            <input id="up-sync-url" class="form-control" style="flex:1;min-width:220px;direction:ltr" placeholder="اتركه فارغاً لاستخدام السحابة المدمجة تلقائياً" value="${esc(state.syncUrl || '')}" />
+            <button type="button" class="btn btn-orange btn-sm" id="up-save-url" style="height:44px">حفظ الرابط</button>
+            <button type="button" class="btn btn-outline btn-sm" id="up-copy-staff-link" style="height:44px">نسخ رابط الموظفين</button>
           </div>
           ${state.users.some((x) => x.userNo === '100' && x.pin === '1234') ? `
             <div class="notice-box" style="margin-bottom:12px;background:#fef2f2;border-color:#fecaca;color:#991b1b">
@@ -567,6 +789,7 @@
         const u = state.users.find((x) => x.id === b.dataset.upDel);
         if (!u) return;
         if (!confirm(`هل تريد حذف المستخدم «${u.name}»؟`)) return;
+        state.deletedUserIds = [...new Set([...(state.deletedUserIds || []), u.id])];
         state.users = state.users.filter((x) => x.id !== u.id);
         if (editingUserId === u.id) editingUserId = null;
         await persistState();
@@ -597,17 +820,20 @@
     mc.querySelector('#up-save-url').onclick = async () => {
       state.syncUrl = mc.querySelector('#up-sync-url').value.trim();
       await persistState();
-      toast(state.syncUrl ? 'تم حفظ رابط خادم المزامنة' : 'تم مسح رابط المزامنة (وضع الحفظ المحلي)', 'success');
+      toast(state.syncUrl ? 'تم حفظ رابط خادم المزامنة المخصص' : 'تم الرجوع تلقائياً إلى سحابة مركز فرصة المدمجة', 'success');
+      updateNetUI();
       renderUsersAndPerms(mc);
     };
     const copyLinkBtn = mc.querySelector('#up-copy-staff-link');
     if (copyLinkBtn) {
       copyLinkBtn.onclick = async () => {
         const base = location.origin + location.pathname;
-        const staffUrl = `${base}?sync=${encodeURIComponent(state.syncUrl.trim())}`;
+        const staffUrl = state.syncUrl && state.syncUrl.trim()
+          ? `${base}?sync=${encodeURIComponent(state.syncUrl.trim())}`
+          : base;
         try {
           await navigator.clipboard.writeText(staffUrl);
-          toast('تم نسخ رابط الموظفين الجاهز مع إعداد المزامنة التلقائي', 'success');
+          toast('تم نسخ رابط الموظفين الجاهز — أرسله لهم عبر واتساب', 'success');
         } catch {
           prompt('انسخ هذا الرابط وأرسله للموظفين:', staffUrl);
         }
@@ -615,18 +841,13 @@
     }
     const performSyncNow = async () => {
       if (!isOnline()) return toast('غير متصل بالإنترنت حالياً — العمليات محفوظة محلياً', 'warning');
-      const url = (state.syncUrl || '').trim();
-      if (url) {
+      if (getActiveSyncMode() !== 'none') {
         const ok = await pushSyncToServer(false);
         if (ok) renderUsersAndPerms(mc);
         return;
       }
-      const n = state.syncQueue.length;
-      state.syncQueue = [];
-      await persistState();
       updateNetUI();
-      toast(n > 0 ? `تم تحديث الحالة المحلية (${n} عملية)` : 'لا يوجد رابط مزامنة مربوط بعد — الحفظ محلي على هذا الجهاز فقط', 'warning');
-      renderUsersAndPerms(mc);
+      toast('لا يوجد خادم مزامنة مفعّل', 'warning');
     };
     mc.querySelector('#up-sim-off').onclick = () => {
       simOffline = !simOffline;
@@ -649,19 +870,21 @@
       try {
         const parsed = JSON.parse(await f.text());
         if (!parsed.roles || !parsed.users || !parsed.items) throw new Error('ملف غير صالح');
-        state = parsed; await persistState(); toast('تمت استعادة البيانات', 'success'); renderUsersAndPerms(mc);
+        state = parsed; await persistState(); queueOp('استعادة نسخة احتياطية'); toast('تمت استعادة البيانات', 'success'); renderUsersAndPerms(mc);
       } catch (err) { toast(err.message, 'error'); }
     };
     mc.querySelector('#up-clean-start').onclick = async () => {
-      if (!confirm('سيتم مسح جميع الفواتير والأصناف والاستلامات والمردودات التجريبية للبدء بالعمل الفعلي (مع الإبقاء على المستخدمين والأدوار). هل تريد المتابعة؟')) return;
+      if (!confirm('سيتم مسح جميع الفواتير والأصناف والاستلامات والمردودات للبدء بالعمل الفعلي على جميع الأجهزة (مع الإبقاء على المستخدمين والأدوار). هل تريد المتابعة؟')) return;
+      state.cleanStartAt = new Date().toISOString();
       state.invoices = [];
       state.items = [];
       state.receipts = [];
       state.returns = [];
       state.syncQueue = [];
       await persistState();
+      queueOp('تصفير البيانات التجريبية');
       updateNetUI();
-      toast('تم تصفير البيانات التجريبية — التطبيق جاهز الآن للعمل الفعلي', 'success');
+      toast('تم تصفير البيانات — التطبيق جاهز الآن للعمل الفعلي على جميع الأجهزة', 'success');
       renderUsersAndPerms(mc);
     };
   }
@@ -1985,48 +2208,58 @@
     await persistState();
     resetDraftInv();
 
-    // Auto-pull latest shared data from cloud sync endpoint when configured and online
-    if (isOnline() && state.syncUrl && state.syncUrl.trim()) {
+    // Auto-pull latest shared data from Supabase (or custom syncUrl) when online
+    if (isOnline() && getActiveSyncMode() !== 'none') {
       if (state.syncQueue.length > 0) {
-        pushSyncToServer(true).then(() => { if (currentUser) { renderTopNav(); renderMain(); } });
+        pushSyncToServer(true).then(() => { if (currentUser && !isEditingForm()) { renderTopNav(); renderMain(); } });
       } else {
-        fetch(state.syncUrl.trim())
-          .then((r) => r.ok ? r.json() : null)
-          .then(async (data) => {
-            if (data && data.snapshot) {
-              applyMergedSnapshot(data.snapshot);
-              await persistState();
-              if (currentUser) { renderTopNav(); renderMain(); }
-            }
-          })
-          .catch(() => {});
+        pullSyncFromServer(false);
       }
     }
+
+    // Keep phones automatically in sync when app returns to foreground or every 25 seconds
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && isOnline() && getActiveSyncMode() !== 'none') {
+        if (state.syncQueue.length > 0) pushSyncToServer(true);
+        else pullSyncFromServer(false);
+      }
+    });
+    setInterval(() => {
+      if (document.visibilityState === 'visible' && isOnline() && getActiveSyncMode() !== 'none' && !syncInFlight) {
+        if (state.syncQueue.length > 0) pushSyncToServer(true);
+        else pullSyncFromServer(false);
+      }
+    }, 25000);
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
     window.addEventListener('online', async () => {
       updateNetUI();
-      if (!state.syncQueue.length) return;
-      const url = (state.syncUrl || '').trim();
-      if (url) {
-        const ok = await pushSyncToServer(false);
-        if (ok && currentUser) { renderTopNav(); renderMain(); }
-        return;
+      if (getActiveSyncMode() !== 'none') {
+        if (state.syncQueue.length > 0) {
+          const ok = await pushSyncToServer(false);
+          if (ok && currentUser && !isEditingForm()) { renderTopNav(); renderMain(); }
+        } else {
+          await pullSyncFromServer(false);
+        }
       }
-      updateNetUI();
     });
     window.addEventListener('offline', updateNetUI);
 
     const pinInp = document.getElementById('login-pin');
     document.getElementById('toggle-pw-btn').onclick = () => { pinInp.type = pinInp.type === 'password' ? 'text' : 'password'; };
 
-    document.getElementById('login-form').onsubmit = (e) => {
+    document.getElementById('login-form').onsubmit = async (e) => {
       e.preventDefault();
       const no = document.getElementById('login-userno').value.trim();
       const pin = pinInp.value.trim();
-      const u = state.users.find((x) => x.userNo === no && x.pin === pin);
+      let u = state.users.find((x) => x.userNo === no && x.pin === pin && x.active !== false);
+      if (!u && isOnline() && getActiveSyncMode() !== 'none') {
+        // Pull once in case the manager just created or edited this user on another phone
+        await pullSyncFromServer(false);
+        u = state.users.find((x) => x.userNo === no && x.pin === pin && x.active !== false);
+      }
       const err = document.getElementById('login-error');
       if (!u) { err.textContent = 'رقم المستخدم أو رمز السر غير صحيح'; err.classList.remove('hidden'); return; }
       err.classList.add('hidden');
