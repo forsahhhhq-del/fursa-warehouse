@@ -376,48 +376,67 @@
   }
 
   let syncInFlight = false;
+  let activeSyncPromise = null;
   let lastSyncedAt = '';
+
+  const normDigits = (s) => String(s ?? '')
+    .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .trim();
+  const normUserKey = (s) => normDigits(s)
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
 
   async function pullSyncFromServer(forceRender = false) {
     const mode = getActiveSyncMode();
-    if (mode === 'none' || !isOnline() || syncInFlight) return false;
-    syncInFlight = true;
-    try {
-      let serverSnap = null;
-      if (mode === 'supabase') {
-        serverSnap = await fetchSupabaseSnapshot();
-        if (!serverSnap) {
-          // Initialize cloud row once with our current state
-          await upsertSupabaseSnapshot(buildSnapshot());
-          lastSyncedAt = new Date().toISOString();
-          updateNetUI();
-          return true;
-        }
-      } else {
-        const res = await fetch(state.syncUrl.trim(), { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json().catch(() => null);
-        serverSnap = data && data.snapshot ? data.snapshot : null;
-      }
-      if (serverSnap) {
-        const beforeStr = JSON.stringify({ u: state.users, r: state.roles, i: state.invoices.length, it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
-        const merged = mergeSnapshots(serverSnap, buildSnapshot());
-        applyMergedSnapshot(merged);
-        await persistState();
-        const afterStr = JSON.stringify({ u: state.users, r: state.roles, i: state.invoices.length, it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
-        if (currentUser && (forceRender || (beforeStr !== afterStr && !isEditingForm()))) {
-          renderTopNav();
-          renderMain();
-        }
-      }
-      lastSyncedAt = new Date().toISOString();
-      updateNetUI();
+    if (mode === 'none' || !isOnline()) return false;
+    if (syncInFlight && activeSyncPromise) {
+      await activeSyncPromise;
       return true;
-    } catch {
-      return false;
-    } finally {
-      syncInFlight = false;
     }
+    syncInFlight = true;
+    activeSyncPromise = (async () => {
+      try {
+        let serverSnap = null;
+        if (mode === 'supabase') {
+          serverSnap = await fetchSupabaseSnapshot();
+          if (!serverSnap) {
+            await upsertSupabaseSnapshot(buildSnapshot());
+            lastSyncedAt = new Date().toISOString();
+            updateNetUI();
+            return true;
+          }
+        } else {
+          const res = await fetch(state.syncUrl.trim(), { cache: 'no-store' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json().catch(() => null);
+          serverSnap = data && data.snapshot ? data.snapshot : null;
+        }
+        if (serverSnap) {
+          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, i: state.invoices.length, it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
+          const merged = mergeSnapshots(serverSnap, buildSnapshot());
+          applyMergedSnapshot(merged);
+          await persistState();
+          const afterStr = JSON.stringify({ u: state.users, r: state.roles, i: state.invoices.length, it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
+          if (currentUser && (forceRender || (beforeStr !== afterStr && !isEditingForm()))) {
+            renderTopNav();
+            renderMain();
+          }
+        }
+        lastSyncedAt = new Date().toISOString();
+        updateNetUI();
+        return true;
+      } catch {
+        return false;
+      } finally {
+        syncInFlight = false;
+        activeSyncPromise = null;
+      }
+    })();
+    return activeSyncPromise;
   }
 
   async function pushSyncToServer(silent = true) {
@@ -2252,13 +2271,23 @@
 
     document.getElementById('login-form').onsubmit = async (e) => {
       e.preventDefault();
-      const no = document.getElementById('login-userno').value.trim();
-      const pin = pinInp.value.trim();
-      let u = state.users.find((x) => x.userNo === no && x.pin === pin && x.active !== false);
+      const rawNo = document.getElementById('login-userno').value.trim();
+      const rawPin = pinInp.value.trim();
+      const noKey = normUserKey(rawNo);
+      const pinKey = normDigits(rawPin);
+      const findUser = () => state.users.find((x) =>
+        x.active !== false &&
+        (x.userNo === rawNo || normUserKey(x.userNo) === noKey) &&
+        (x.pin === rawPin || normDigits(x.pin) === pinKey)
+      );
+      let u = findUser();
       if (!u && isOnline() && getActiveSyncMode() !== 'none') {
-        // Pull once in case the manager just created or edited this user on another phone
+        const btn = document.getElementById('login-submit-btn');
+        const oldTxt = btn ? btn.textContent : '';
+        if (btn) { btn.disabled = true; btn.textContent = 'جارٍ التحقق...'; }
         await pullSyncFromServer(false);
-        u = state.users.find((x) => x.userNo === no && x.pin === pin && x.active !== false);
+        if (btn) { btn.disabled = false; btn.textContent = oldTxt; }
+        u = findUser();
       }
       const err = document.getElementById('login-error');
       if (!u) { err.textContent = 'رقم المستخدم أو رمز السر غير صحيح'; err.classList.remove('hidden'); return; }
