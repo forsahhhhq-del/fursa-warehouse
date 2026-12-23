@@ -760,6 +760,7 @@
   function go(view) {
     activeView = view;
     opsMenuOpen = false;
+    document.title = APP_DEFAULT_TITLE;
     if (view === 'add-invoice' && (!draftInv || draftInv.receivingInvoiceId)) resetDraftInv();
     if (view === 'users' || view === 'permissions') { activeView = 'users-perms'; }
     renderTopNav();
@@ -1193,7 +1194,8 @@
 
     if (stateObj.openedId) {
       const inv = state.invoices.find((i) => i.id === stateObj.openedId);
-      if (!inv) { stateObj.openedId = null; return rerender(); }
+      if (!inv) { stateObj.openedId = null; setDocTitleForInvoice(null); return rerender(); }
+      setDocTitleForInvoice(inv);
       const rows = state.items.filter((i) => i.invoiceId === inv.id);
       const canPhoto = hasPerm('invoice_photo');
       const canCost = hasPerm('view_cost');
@@ -1223,7 +1225,7 @@
         </div>
       `;
 
-      host.querySelector('#back-to-folders').onclick = () => { stateObj.openedId = null; rerender(); };
+      host.querySelector('#back-to-folders').onclick = () => { stateObj.openedId = null; setDocTitleForInvoice(null); rerender(); };
       host.querySelector('#inv-det-pdf').onclick = () => printInvoicePDF(inv.id);
       bindInvoiceDetailControls(host, inv, rerender);
       return;
@@ -1716,7 +1718,8 @@
     // Opened invoice detail inside الإدخال
     if (dataEntryState.openedId) {
       const inv = receivedInvoices.find((i) => i.id === dataEntryState.openedId);
-      if (!inv) { dataEntryState.openedId = null; return renderDataEntry(mc); }
+      if (!inv) { dataEntryState.openedId = null; setDocTitleForInvoice(null); return renderDataEntry(mc); }
+      setDocTitleForInvoice(inv);
       const rows = state.items.filter((i) => i.invoiceId === inv.id);
       const canPhoto = hasPerm('invoice_photo');
       const canCost = hasPerm('view_cost');
@@ -1749,7 +1752,7 @@
           </div>
         </div>
       `;
-      mc.querySelector('#de-back-btn').onclick = () => { dataEntryState.openedId = null; renderDataEntry(mc); };
+      mc.querySelector('#de-back-btn').onclick = () => { dataEntryState.openedId = null; setDocTitleForInvoice(null); renderDataEntry(mc); };
       mc.querySelector('#de-det-pdf').onclick = () => printInvoicePDF(inv.id);
       const doneBtn = mc.querySelector('#de-det-done');
       if (doneBtn) doneBtn.onclick = async () => {
@@ -2668,6 +2671,7 @@
   }
 
   /* ---------- A4 PDF Print Helpers ---------- */
+  const APP_DEFAULT_TITLE = 'مركز فرصة للتخفيضات — نظام إدارة المخازن';
   function sanitizePdfName(s) {
     return String(s || '')
       .replace(/[\\/:*?"<>|]/g, '-')
@@ -2676,23 +2680,29 @@
       .slice(0, 80);
   }
 
+  let activePdfTitleRestoreTimer = null;
+  function setDocTitleForInvoice(inv) {
+    if (!inv) { document.title = APP_DEFAULT_TITLE; return; }
+    const name = sanitizePdfName(`${inv.supplierName || ''} - ${inv.invoiceNo || ''}`);
+    document.title = name || APP_DEFAULT_TITLE;
+  }
+
   async function printHTML(html, pdfTitle = '') {
+    const safeTitle = sanitizePdfName(pdfTitle);
+    // Set title immediately so iOS Safari Print Preview & Share Sheet always pick it up
+    if (safeTitle) {
+      if (activePdfTitleRestoreTimer) { clearTimeout(activePdfTitleRestoreTimer); activePdfTitleRestoreTimer = null; }
+      document.title = safeTitle;
+    }
+
     const sh = document.getElementById('print-sheet');
     sh.innerHTML = html;
     const imgs = [...sh.querySelectorAll('img')];
     await Promise.all(imgs.map((i) => i.complete ? Promise.resolve() : new Promise((res) => { i.onload = res; i.onerror = res; })));
 
-    const prevTitle = document.title;
-    const safeTitle = sanitizePdfName(pdfTitle);
-    const restore = () => { document.title = prevTitle; window.removeEventListener('afterprint', restore); };
-    if (safeTitle) {
-      document.title = safeTitle;
-      window.addEventListener('afterprint', restore, { once: true });
-    }
     setTimeout(() => {
       window.print();
-      if (safeTitle) setTimeout(restore, 1500);
-    }, 120);
+    }, 150);
   }
 
   function pdfHead(sub) {
@@ -2707,7 +2717,7 @@
     const totalInvCost = rows.reduce((s, it) => s + ((invCostVal(it) || 0) * Number(it.initialQty || 0)), 0);
     const cartonsTxt = inv.cartons ? ` | عدد الكراتين: ${fmtNum(inv.cartons)}` : '';
     const costTxt = (canCost && totalInvCost > 0) ? ` | إجمالي التكلفة: ${fmtCost(totalInvCost)}` : '';
-    const pdfName = `فاتورة - ${inv.supplierName} - رقم ${inv.invoiceNo}`;
+    const pdfName = `${inv.supplierName} - ${inv.invoiceNo}`;
     printHTML(`
       ${pdfHead(`تقرير فاتورة مورد: ${inv.invoiceNo} — ${inv.supplierName} (${inv.date})${cartonsTxt}${costTxt}`)}
       <table class="pdf-tbl">
