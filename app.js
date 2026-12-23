@@ -20,6 +20,7 @@
 
   // Permissions matching the reference Users & Permissions screen + photo/returns controls
   const PERMISSIONS = [
+    { key: 'view_invoices', label: 'شاشة فواتير المخازن' },
     { key: 'add_invoice', label: 'إضافة فاتورة جديدة' },
     { key: 'keeper_receive', label: 'استلام أمين مخزن' },
     { key: 'section_receive', label: 'استلام مشرف قسم' },
@@ -67,10 +68,10 @@
     return {
       roles: [
         { id: 'r_admin', name: 'مدير النظام', permissions: PERMISSIONS.map((p) => p.key), updatedAt: now },
-        { id: 'r_keeper', name: 'أمين مخزن', permissions: ['add_invoice', 'keeper_receive', 'add_return', 'invoice_photo', 'report_stock', 'export_pdf'], updatedAt: now },
-        { id: 'r_sup', name: 'مشرف قسم', permissions: ['section_receive', 'add_return', 'report_stock'], updatedAt: now },
-        { id: 'r_gen', name: 'مشرف عام', permissions: ['section_receive', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
-        { id: 'r_aud', name: 'مراجع', permissions: ['invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
+        { id: 'r_keeper', name: 'أمين مخزن', permissions: ['view_invoices', 'add_invoice', 'keeper_receive', 'add_return', 'invoice_photo', 'report_stock', 'export_pdf'], updatedAt: now },
+        { id: 'r_sup', name: 'مشرف قسم', permissions: ['section_receive'], updatedAt: now },
+        { id: 'r_gen', name: 'مشرف عام', permissions: ['view_invoices', 'section_receive', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
+        { id: 'r_aud', name: 'مراجع', permissions: ['view_invoices', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
       ],
       users: [
         { id: 'u_100', name: 'مدير النظام', roleId: 'r_admin', userNo: '100', pin: '1234', section: 'الإدارة', permissions: PERMISSIONS.map((p) => p.key), active: true, updatedAt: now },
@@ -188,15 +189,30 @@
   const isOnline = () => navigator.onLine && !simOffline;
   const getRole = (id) => state.roles.find((r) => r.id === id) || { id: '', name: 'غير محدد', permissions: [] };
   const getUserPerms = (u) => Array.isArray(u?.permissions) ? u.permissions : getRole(u?.roleId).permissions;
+  const userHasViewInvoices = (u, perms) => {
+    if (perms.includes('view_invoices')) return true;
+    if (u && u.viewInvoicesExplicit) return false;
+    return perms.includes('manage_users') || perms.includes('add_invoice') || perms.includes('invoice_photo');
+  };
   const hasPerm = (k) => {
     if (!currentUser) return false;
     const perms = getUserPerms(currentUser);
+    if (k === 'view_invoices') return userHasViewInvoices(currentUser, perms);
     if (k === 'report_receipts') return perms.includes('report_stock') || perms.includes('report_receipts');
     if (k === 'data_entry') return perms.includes('data_entry') || perms.includes('manage_users');
     return perms.includes(k);
   };
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
   const canViewReports = () => hasPerm('report_stock') || hasPerm('export_pdf') || hasPerm('invoice_photo') || hasPerm('add_invoice') || hasPerm('add_return');
+  const getDefaultLandingView = () => {
+    if (hasPerm('view_invoices')) return 'home';
+    if (hasPerm('section_receive')) return 'receive';
+    if (hasPerm('data_entry')) return 'data-entry';
+    if (hasPerm('add_return')) return 'returns';
+    if (canViewReports()) return 'reports';
+    if (hasPerm('manage_users')) return 'users-perms';
+    return 'home';
+  };
 
   function getSuppliers() {
     const s = new Set();
@@ -709,6 +725,7 @@
     if (canViewReports()) tabs.push({ id: 'reports', label: 'التقارير', icon: OPS_ICONS.reports, active: activeView === 'reports' });
 
     const nav = document.getElementById('top-nav-tabs');
+    nav.classList.toggle('hidden', tabs.length === 0);
     nav.innerHTML = tabs.map((t) => `
       <button type="button" class="top-nav-btn ${t.active ? 'active' : ''}" data-tview="${t.id}">
         ${t.icon}
@@ -770,6 +787,10 @@
 
   function renderMain() {
     const mc = document.getElementById('main-content');
+    if (activeView === 'home' && !hasPerm('view_invoices')) {
+      const next = getDefaultLandingView();
+      if (next !== 'home') { activeView = next; renderTopNav(); }
+    }
     if (activeView === 'home') return renderHome(mc);
     if (activeView === 'today-invoices') return renderTodayInvoices(mc);
     if (activeView === 'add-invoice') return renderAddInvoice(mc);
@@ -795,7 +816,10 @@
 
     const editingUser = editingUserId ? state.users.find((x) => x.id === editingUserId) : null;
     const defaultRoleId = editingUser ? editingUser.roleId : (state.roles.find((r) => r.id === 'r_keeper')?.id || state.roles[0].id);
-    const activePerms = editingUser ? getUserPerms(editingUser) : [...getRole(defaultRoleId).permissions];
+    const rawPerms = editingUser ? getUserPerms(editingUser) : [...getRole(defaultRoleId).permissions];
+    const activePerms = editingUser && userHasViewInvoices(editingUser, rawPerms) && !rawPerms.includes('view_invoices')
+      ? [...rawPerms, 'view_invoices']
+      : rawPerms;
 
     mc.innerHTML = `
       <div class="panel">
@@ -930,6 +954,7 @@
         editingUser.roleId = roleId;
         editingUser.section = section;
         editingUser.permissions = permissions;
+        editingUser.viewInvoicesExplicit = true;
         editingUser.updatedAt = now;
         if (currentUser.id === editingUser.id) {
           currentUser = editingUser;
@@ -939,7 +964,7 @@
         toast('تم تحديث بيانات وصلاحيات المستخدم', 'success');
       } else {
         if (!pinInput) return toast('أدخل كلمة المرور للمستخدم الجديد', 'warning');
-        state.users.push({ id: uid('u'), userNo, pin: pinInput, name, roleId, section, permissions, active: true, updatedAt: now });
+        state.users.push({ id: uid('u'), userNo, pin: pinInput, name, roleId, section, permissions, viewInvoicesExplicit: true, active: true, updatedAt: now });
         toast('تم حفظ المستخدم الجديد وصلاحياته بنجاح', 'success');
       }
 
@@ -1055,6 +1080,10 @@
 
   /* ---------- FIRST SCREEN AFTER LOGIN: ONLY "فواتير المخازن" Button ---------- */
   function renderHome(mc) {
+    if (!hasPerm('view_invoices')) {
+      mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
+      return;
+    }
     mainFoldersState.openedId = null;
     const pendingCount = state.invoices.filter((i) => invStatus(i) === 'pending').length;
     const receivedCount = state.invoices.length - pendingCount;
@@ -1387,6 +1416,10 @@
 
   /* ---------- فواتير المخازن: مجلدات غير مستلمة + مستلمة مرتبة من الأحدث للأقدم ---------- */
   function renderTodayInvoices(mc) {
+    if (!hasPerm('view_invoices')) {
+      mc.innerHTML = `<div class="panel"><div class="empty-state">ليس لديك صلاحية عرض شاشة فواتير المخازن.</div></div>`;
+      return;
+    }
     renderInvoiceFoldersBrowser(mc, {
       title: 'فواتير المخازن',
       showBackHome: true,
@@ -2801,8 +2834,8 @@
     document.getElementById('app-shell').classList.remove('hidden');
     const role = getRole(currentUser.roleId);
     document.getElementById('header-user-info').textContent = `${currentUser.name} — ${role.name} (${currentUser.userNo})`;
-    // Show the operations icons screen immediately after login!
-    activeView = 'home';
+    // Smart landing view based on user permissions (hides فواتير المخازن if not allowed)
+    activeView = getDefaultLandingView();
     renderTopNav();
     renderMain();
     updateNetUI();
@@ -2906,7 +2939,7 @@
       showApp();
     };
 
-    document.getElementById('brand-home-btn').onclick = () => go('home');
+    document.getElementById('brand-home-btn').onclick = () => go(getDefaultLandingView());
     document.getElementById('logout-btn').onclick = () => {
       currentUser = null; localStorage.removeItem(SESSION_KEY);
       document.getElementById('app-shell').classList.add('hidden');
