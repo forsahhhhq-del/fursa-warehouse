@@ -748,7 +748,6 @@
             <button type="button" class="btn btn-primary btn-sm" id="up-sync-now">مزامنة الآن (${state.syncQueue.length} معلّق)</button>
             <button type="button" class="btn btn-outline btn-sm" id="up-export">تنزيل نسخة احتياطية (JSON)</button>
             <label class="file-btn">استعادة نسخة<input type="file" accept="application/json" id="up-import" /></label>
-            <button type="button" class="btn btn-danger-outline btn-sm" id="up-clean-start">مسح التجربة وبدء العمل الفعلي</button>
           </div>
         </div>
       </div>
@@ -902,20 +901,6 @@
         if (!parsed.roles || !parsed.users || !parsed.items) throw new Error('ملف غير صالح');
         state = parsed; await persistState(); queueOp('استعادة نسخة احتياطية'); toast('تمت استعادة البيانات', 'success'); renderUsersAndPerms(mc);
       } catch (err) { toast(err.message, 'error'); }
-    };
-    mc.querySelector('#up-clean-start').onclick = async () => {
-      if (!confirm('سيتم مسح جميع الفواتير والأصناف والاستلامات والمردودات للبدء بالعمل الفعلي على جميع الأجهزة (مع الإبقاء على المستخدمين والأدوار). هل تريد المتابعة؟')) return;
-      state.cleanStartAt = new Date().toISOString();
-      state.invoices = [];
-      state.items = [];
-      state.receipts = [];
-      state.returns = [];
-      state.syncQueue = [];
-      await persistState();
-      queueOp('تصفير البيانات التجريبية');
-      updateNetUI();
-      toast('تم تصفير البيانات — التطبيق جاهز الآن للعمل الفعلي على جميع الأجهزة', 'success');
-      renderUsersAndPerms(mc);
     };
   }
 
