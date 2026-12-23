@@ -170,11 +170,18 @@
       itemNo: '1',
       itemName: '',
       itemQty: '',
+      itemCost: '',
       itemPhoto: '',
       // Accumulated items list below!
       items: [],
     };
   }
+
+  const fmtCost = (n) => {
+    if (n === null || n === undefined || n === '' || Number.isNaN(Number(n))) return '—';
+    return Number(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  };
+  const invCostVal = (it) => (it && it.unitCost !== null && it.unitCost !== undefined && it.unitCost !== '' ? Number(it.unitCost) : null);
 
   const invStatus = (inv) => (inv && inv.status === 'pending' ? 'pending' : 'received');
   const invEntryStatus = (inv) => (inv && inv.entryStatus === 'done' ? 'done' : 'pending');
@@ -958,6 +965,8 @@
       if (!inv) { stateObj.openedId = null; return rerender(); }
       const rows = state.items.filter((i) => i.invoiceId === inv.id);
       const canPhoto = hasPerm('invoice_photo');
+      const canCost = hasPerm('view_cost');
+      const totalInvCost = rows.reduce((s, it) => s + ((invCostVal(it) || 0) * Number(it.initialQty || 0)), 0);
 
       host.innerHTML = `
         <div class="panel">
@@ -968,6 +977,7 @@
               <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
               ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
               <span class="badge badge-orange tabular">${rows.length} أصناف</span>
+              ${canCost && totalInvCost > 0 ? `<span class="badge badge-red tabular">إجمالي التكلفة: ${fmtCost(totalInvCost)}</span>` : ''}
               <span class="badge badge-success">مستلمة في المخازن</span>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
@@ -986,18 +996,23 @@
 
             <div class="table-wrap">
               <table>
-                <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th><th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
+                <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th>${canCost ? '<th>التكلفة</th><th>إجمالي التكلفة</th>' : ''}<th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
                 <tbody>
-                  ${rows.map((it) => `
+                  ${rows.map((it) => {
+                    const c = invCostVal(it);
+                    const sub = c !== null ? c * Number(it.initialQty || 0) : null;
+                    return `
                     <tr>
                       <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
                       <td>${esc(inv.supplierName)}</td>
                       <td class="tabular"><strong>${fmtNum(it.initialQty)}</strong></td>
+                      ${canCost ? `<td class="tabular">${fmtCost(c)}</td><td class="tabular"><strong>${fmtCost(sub)}</strong></td>` : ''}
                       <td class="tabular">${fmtNum(it.receivedQty || 0)}</td>
                       <td class="tabular">${fmtNum(it.returnedQty || 0)}</td>
                       <td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(it.remainingQty)}</strong></td>
                       <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
-                    </tr>`).join('')}
+                    </tr>`;
+                  }).join('')}
                 </tbody>
               </table>
             </div>
@@ -1320,7 +1335,7 @@
           <span class="badge badge-orange">اضغط «إضافة الصنف» ليظهر مباشرة بالأسفل</span>
         </div>
         <div class="panel-body">
-          <div class="form-grid-3">
+          <div class="form-grid-4">
             <div class="input-group">
               <label for="f-itemno">رقم الصنف في الفاتورة *</label>
               <input id="f-itemno" class="form-control tabular" placeholder="1" value="${esc(draftInv.itemNo)}" />
@@ -1332,6 +1347,10 @@
             <div class="input-group">
               <label for="f-itemqty">الكمية الواصلة *</label>
               <input id="f-itemqty" type="number" min="1" step="1" class="form-control tabular" placeholder="أدخل الكمية" value="${esc(draftInv.itemQty)}" />
+            </div>
+            <div class="input-group">
+              <label for="f-itemcost">تكلفة الصنف (سعر الوحدة)</label>
+              <input id="f-itemcost" type="number" min="0" step="any" inputmode="decimal" class="form-control tabular" placeholder="أدخل التكلفة" value="${esc(draftInv.itemCost)}" />
             </div>
             <div class="input-group form-full">
               <label>صورة الصنف</label>
@@ -1347,10 +1366,16 @@
         </div>
       </div>
 
-      <!-- الشاشة أسفل: تجمع الأصناف المضافة بترتيب: الصنف | اسم المورد | الكمية | صورة الصنف -->
+      <!-- الشاشة أسفل: تجمع الأصناف المضافة بترتيب: الصنف | اسم المورد | الكمية | التكلفة | الإجمالي | صورة الصنف -->
+      ${(() => {
+        const draftTotalCost = draftInv.items.reduce((s, it) => s + ((it.cost !== null && it.cost !== undefined && it.cost !== '' ? Number(it.cost) : 0) * Number(it.qty || 0)), 0);
+        return `
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title"><span class="step-badge">2</span> الأصناف المضافة للفاتورة (${draftInv.items.length})</h3>
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+            <h3 class="panel-title"><span class="step-badge">2</span> الأصناف المضافة للفاتورة (${draftInv.items.length})</h3>
+            ${draftTotalCost > 0 ? `<span class="badge badge-red tabular">إجمالي التكلفة: ${fmtCost(draftTotalCost)}</span>` : ''}
+          </div>
           <button type="button" id="save-invoice-final-btn" class="btn btn-primary" ${draftInv.items.length === 0 ? 'disabled' : ''}>
             حفظ الفاتورة وترحيل الكميات للمخزون
           </button>
@@ -1362,25 +1387,34 @@
                 <th>الصنف</th>
                 <th>اسم المورد</th>
                 <th>الكمية</th>
+                <th>التكلفة</th>
+                <th>إجمالي التكلفة</th>
                 <th>صورة الصنف</th>
                 <th style="width:76px">إزالة</th>
               </tr>
             </thead>
             <tbody>
               ${draftInv.items.length === 0
-                ? `<tr><td colspan="5" class="empty-state">لم تُضف أصناف بعد — املأ الحقول بالأعلى ثم اضغط «إضافة الصنف» ليظهر هنا.</td></tr>`
-                : draftInv.items.map((it) => `
+                ? `<tr><td colspan="7" class="empty-state">لم تُضف أصناف بعد — املأ الحقول بالأعلى ثم اضغط «إضافة الصنف» ليظهر هنا.</td></tr>`
+                : draftInv.items.map((it) => {
+                  const hasC = it.cost !== null && it.cost !== undefined && it.cost !== '';
+                  const sub = hasC ? Number(it.cost) * Number(it.qty || 0) : null;
+                  return `
                   <tr>
                     <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
                     <td>${esc(inv.supplierName)}</td>
                     <td class="tabular"><strong style="color:var(--brand-red-dark);font-size:15px">${fmtNum(it.qty)}</strong></td>
+                    <td class="tabular">${fmtCost(hasC ? it.cost : null)}</td>
+                    <td class="tabular"><strong>${fmtCost(sub)}</strong></td>
                     <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
                     <td><button type="button" class="btn btn-danger-outline btn-xs" data-rm-draft="${it.key}">حذف</button></td>
-                  </tr>`).join('')}
+                  </tr>`;
+                }).join('')}
             </tbody>
           </table>
         </div>
-      </div>
+      </div>`;
+      })()}
     `;
 
     mc.querySelector('#back-pending-btn').onclick = () => {
@@ -1392,6 +1426,7 @@
     mc.querySelector('#f-itemno').oninput = (e) => { draftInv.itemNo = e.target.value; };
     mc.querySelector('#f-itemname').oninput = (e) => { draftInv.itemName = e.target.value; };
     mc.querySelector('#f-itemqty').oninput = (e) => { draftInv.itemQty = e.target.value; };
+    mc.querySelector('#f-itemcost').oninput = (e) => { draftInv.itemCost = e.target.value; };
 
     const handleInvPhoto = async (e) => {
       const f = e.target.files?.[0]; if (!f) return;
@@ -1412,16 +1447,20 @@
     const itDel = mc.querySelector('#f-item-del'); if (itDel) itDel.onclick = () => { draftInv.itemPhoto = ''; renderReceiveInvoiceDetails(mc); };
 
     mc.querySelector('#add-item-to-list-btn').onclick = () => {
-      const itemNo = draftInv.itemNo.trim() || String(draftInv.items.length + 1);
+      const itemNo = normDigits(draftInv.itemNo) || String(draftInv.items.length + 1);
       const name = draftInv.itemName.trim();
-      const qty = Math.floor(Number(draftInv.itemQty));
+      const qty = Math.floor(Number(normDigits(draftInv.itemQty)));
+      const rawCost = normDigits(draftInv.itemCost).replace(/,/g, '');
+      const cost = rawCost === '' ? null : Number(rawCost);
       if (!name) { toast('أدخل اسم الصنف', 'warning'); return mc.querySelector('#f-itemname').focus(); }
       if (!qty || qty <= 0) { toast('أدخل الكمية الواصلة', 'warning'); return mc.querySelector('#f-itemqty').focus(); }
+      if (cost !== null && (Number.isNaN(cost) || cost < 0)) { toast('أدخل التكلفة بشكل صحيح', 'warning'); return mc.querySelector('#f-itemcost').focus(); }
 
-      draftInv.items.push({ key: uid('d'), itemNo, name, supplierName: inv.supplierName, qty, photo: draftInv.itemPhoto });
+      draftInv.items.push({ key: uid('d'), itemNo, name, supplierName: inv.supplierName, qty, cost, photo: draftInv.itemPhoto });
       draftInv.itemNo = String(draftInv.items.length + 1);
       draftInv.itemName = '';
       draftInv.itemQty = '';
+      draftInv.itemCost = '';
       draftInv.itemPhoto = '';
       renderReceiveInvoiceDetails(mc);
       toast(`تمت إضافة «${name}» للقائمة بالأسفل`, 'success');
@@ -1449,7 +1488,8 @@
       const posted = draftInv.items.map((x) => ({
         id: uid('it'), invoiceId: inv.id, invoiceNo: inv.invoiceNo, supplierName: inv.supplierName,
         itemNo: x.itemNo, name: x.name, initialQty: x.qty, receivedQty: 0, returnedQty: 0,
-        remainingQty: x.qty, photo: x.photo || '', createdAt: now,
+        remainingQty: x.qty, unitCost: (x.cost !== null && x.cost !== undefined && x.cost !== '') ? Number(x.cost) : null,
+        photo: x.photo || '', createdAt: now,
       }));
       state.items.unshift(...posted);
       queueOp(`استلام فاتورة ${inv.invoiceNo} — ${inv.supplierName} (${posted.length} أصناف)`);
@@ -1476,6 +1516,8 @@
       if (!inv) { dataEntryState.openedId = null; return renderDataEntry(mc); }
       const rows = state.items.filter((i) => i.invoiceId === inv.id);
       const canPhoto = hasPerm('invoice_photo');
+      const canCost = hasPerm('view_cost');
+      const totalInvCost = rows.reduce((s, it) => s + ((invCostVal(it) || 0) * Number(it.initialQty || 0)), 0);
       const isDone = invEntryStatus(inv) === 'done';
 
       mc.innerHTML = `
@@ -1487,6 +1529,7 @@
               <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
               ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
               <span class="badge badge-orange tabular">${rows.length} أصناف</span>
+              ${canCost && totalInvCost > 0 ? `<span class="badge badge-red tabular">إجمالي التكلفة: ${fmtCost(totalInvCost)}</span>` : ''}
               <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغلة' : 'غير مشتغلة'}</span>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
@@ -1506,18 +1549,23 @@
               : `<div class="notice-box" style="margin-bottom:12px">صورة الفاتورة مخفية عن هذا الحساب حسب الصلاحيات</div>`}
             <div class="table-wrap">
               <table>
-                <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th><th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
+                <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th>${canCost ? '<th>التكلفة</th><th>إجمالي التكلفة</th>' : ''}<th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
                 <tbody>
-                  ${rows.map((it) => `
+                  ${rows.map((it) => {
+                    const c = invCostVal(it);
+                    const sub = c !== null ? c * Number(it.initialQty || 0) : null;
+                    return `
                     <tr>
                       <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
                       <td>${esc(inv.supplierName)}</td>
                       <td class="tabular"><strong>${fmtNum(it.initialQty)}</strong></td>
+                      ${canCost ? `<td class="tabular">${fmtCost(c)}</td><td class="tabular"><strong>${fmtCost(sub)}</strong></td>` : ''}
                       <td class="tabular">${fmtNum(it.receivedQty || 0)}</td>
                       <td class="tabular">${fmtNum(it.returnedQty || 0)}</td>
                       <td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(it.remainingQty)}</strong></td>
                       <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
-                    </tr>`).join('')}
+                    </tr>`;
+                  }).join('')}
                 </tbody>
               </table>
             </div>
@@ -2211,6 +2259,8 @@
       const q = stockSearch.trim().toLowerCase();
       list = list.filter((i) => i.name.toLowerCase().includes(q) || i.supplierName.toLowerCase().includes(q) || String(i.itemNo).includes(q));
     }
+    const canCost = hasPerm('view_cost');
+    const totalStockValue = list.reduce((s, i) => s + ((invCostVal(i) || 0) * Number(i.remainingQty || 0)), 0);
     el.innerHTML = `
       <div class="toolbar">
         <input id="rs-q" type="search" class="form-control search-input" placeholder="ابحث بالصنف أو اسم المورد..." value="${esc(stockSearch)}" />
@@ -2220,13 +2270,19 @@
       <div class="panel">
         <div class="panel-header">
           <h3 class="panel-title">تقرير المخزون (${list.length} صنف)</h3>
-          <span class="badge badge-red tabular">المتبقي بالمخازن: ${fmtNum(list.reduce((s, i) => s + i.remainingQty, 0))}</span>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            ${canCost && totalStockValue > 0 ? `<span class="badge badge-orange tabular">قيمة المتبقي: ${fmtCost(totalStockValue)}</span>` : ''}
+            <span class="badge badge-red tabular">المتبقي بالمخازن: ${fmtNum(list.reduce((s, i) => s + i.remainingQty, 0))}</span>
+          </div>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الواصل</th><th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
+            <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الواصل</th><th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th>${canCost ? '<th>التكلفة</th><th>قيمة المتبقي</th>' : ''}<th>صورة الصنف</th></tr></thead>
             <tbody>
-              ${list.map((it) => `
+              ${list.map((it) => {
+                const c = invCostVal(it);
+                const val = c !== null ? c * Number(it.remainingQty || 0) : null;
+                return `
                 <tr>
                   <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong><div class="muted" style="font-size:11px">${esc(it.invoiceNo)}</div></td>
                   <td>${esc(it.supplierName)}</td>
@@ -2234,8 +2290,10 @@
                   <td class="tabular">${fmtNum(it.receivedQty || 0)}</td>
                   <td class="tabular">${fmtNum(it.returnedQty || 0)}</td>
                   <td class="tabular"><strong style="color:var(--brand-red-dark);font-size:15px">${fmtNum(it.remainingQty)}</strong></td>
+                  ${canCost ? `<td class="tabular">${fmtCost(c)}</td><td class="tabular"><strong>${fmtCost(val)}</strong></td>` : ''}
                   <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
-                </tr>`).join('')}
+                </tr>`;
+              }).join('')}
             </tbody>
           </table>
         </div>
@@ -2243,8 +2301,17 @@
     el.querySelector('#rs-q').oninput = (e) => { stockSearch = e.target.value; renderReportStock(el); };
     el.querySelector('#rs-pdf').onclick = () => printStockPDF(list);
     el.querySelector('#rs-csv').onclick = () => {
-      const rows = [['رقم الصنف', 'اسم الصنف', 'اسم المورد', 'الفاتورة', 'الواصل', 'المستلم', 'المردود', 'المتبقي']];
-      list.forEach((i) => rows.push([i.itemNo, i.name, i.supplierName, i.invoiceNo, i.initialQty, i.receivedQty || 0, i.returnedQty || 0, i.remainingQty]));
+      const headers = ['رقم الصنف', 'اسم الصنف', 'اسم المورد', 'الفاتورة', 'الواصل', 'المستلم', 'المردود', 'المتبقي'];
+      if (canCost) headers.push('التكلفة', 'قيمة المتبقي');
+      const rows = [headers];
+      list.forEach((i) => {
+        const row = [i.itemNo, i.name, i.supplierName, i.invoiceNo, i.initialQty, i.receivedQty || 0, i.returnedQty || 0, i.remainingQty];
+        if (canCost) {
+          const c = invCostVal(i);
+          row.push(c ?? '', c !== null ? c * Number(i.remainingQty || 0) : '');
+        }
+        rows.push(row);
+      });
       const csv = '\uFEFF' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
       a.download = `fursa-stock-${todayISO()}.csv`; a.click(); toast('تم تصدير Excel CSV', 'success');
@@ -2440,13 +2507,20 @@
     const inv = state.invoices.find((i) => i.id === invId); if (!inv) return;
     const rows = state.items.filter((i) => i.invoiceId === invId);
     const showInvPhoto = hasPerm('invoice_photo') && inv.photo;
+    const canCost = hasPerm('view_cost');
+    const totalInvCost = rows.reduce((s, it) => s + ((invCostVal(it) || 0) * Number(it.initialQty || 0)), 0);
     const cartonsTxt = inv.cartons ? ` | عدد الكراتين: ${fmtNum(inv.cartons)}` : '';
+    const costTxt = (canCost && totalInvCost > 0) ? ` | إجمالي التكلفة: ${fmtCost(totalInvCost)}` : '';
     printHTML(`
-      ${pdfHead(`تقرير فاتورة مورد: ${inv.invoiceNo} — ${inv.supplierName} (${inv.date})${cartonsTxt}`)}
+      ${pdfHead(`تقرير فاتورة مورد: ${inv.invoiceNo} — ${inv.supplierName} (${inv.date})${cartonsTxt}${costTxt}`)}
       <table class="pdf-tbl">
-        <thead><tr><th>رقم الصنف</th><th>اسم الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th><th>المتبقي</th><th>صورة الصنف</th></tr></thead>
+        <thead><tr><th>رقم الصنف</th><th>اسم الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th>${canCost ? '<th>التكلفة</th><th>إجمالي التكلفة</th>' : ''}<th>المتبقي</th><th>صورة الصنف</th></tr></thead>
         <tbody>
-          ${rows.map((it) => `<tr><td>${esc(it.itemNo)}</td><td><strong>${esc(it.name)}</strong></td><td>${esc(inv.supplierName)}</td><td>${fmtNum(it.initialQty)}</td><td><strong>${fmtNum(it.remainingQty)}</strong></td><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td></tr>`).join('')}
+          ${rows.map((it) => {
+            const c = invCostVal(it);
+            const sub = c !== null ? c * Number(it.initialQty || 0) : null;
+            return `<tr><td>${esc(it.itemNo)}</td><td><strong>${esc(it.name)}</strong></td><td>${esc(inv.supplierName)}</td><td>${fmtNum(it.initialQty)}</td>${canCost ? `<td>${fmtCost(c)}</td><td><strong>${fmtCost(sub)}</strong></td>` : ''}<td><strong>${fmtNum(it.remainingQty)}</strong></td><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td></tr>`;
+          }).join('')}
         </tbody>
       </table>
       <div class="pdf-footer"><span>أمين المخازن: ______________</span><span>المراجع: ______________</span><span>المدير: ______________</span></div>
@@ -2455,12 +2529,19 @@
   }
 
   function printStockPDF(list) {
+    const canCost = hasPerm('view_cost');
+    const totalVal = list.reduce((s, it) => s + ((invCostVal(it) || 0) * Number(it.remainingQty || 0)), 0);
+    const valTxt = (canCost && totalVal > 0) ? ` | قيمة المتبقي: ${fmtCost(totalVal)}` : '';
     printHTML(`
-      ${pdfHead('تقرير المخزون والكميات المتبقية مع صور الأصناف')}
+      ${pdfHead(`تقرير المخزون والكميات المتبقية مع صور الأصناف${valTxt}`)}
       <table class="pdf-tbl">
-        <thead><tr><th>رقم الصنف</th><th>اسم الصنف</th><th>اسم المورد</th><th>الواصل</th><th>المستلم</th><th>المردود</th><th>المتبقي</th><th>الصورة</th></tr></thead>
+        <thead><tr><th>رقم الصنف</th><th>اسم الصنف</th><th>اسم المورد</th><th>الواصل</th><th>المستلم</th><th>المردود</th><th>المتبقي</th>${canCost ? '<th>التكلفة</th><th>قيمة المتبقي</th>' : ''}<th>الصورة</th></tr></thead>
         <tbody>
-          ${list.map((it) => `<tr><td>${esc(it.itemNo)}</td><td><strong>${esc(it.name)}</strong></td><td>${esc(it.supplierName)}</td><td>${fmtNum(it.initialQty)}</td><td>${fmtNum(it.receivedQty || 0)}</td><td>${fmtNum(it.returnedQty || 0)}</td><td><strong>${fmtNum(it.remainingQty)}</strong></td><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td></tr>`).join('')}
+          ${list.map((it) => {
+            const c = invCostVal(it);
+            const val = c !== null ? c * Number(it.remainingQty || 0) : null;
+            return `<tr><td>${esc(it.itemNo)}</td><td><strong>${esc(it.name)}</strong></td><td>${esc(it.supplierName)}</td><td>${fmtNum(it.initialQty)}</td><td>${fmtNum(it.receivedQty || 0)}</td><td>${fmtNum(it.returnedQty || 0)}</td><td><strong>${fmtNum(it.remainingQty)}</strong></td>${canCost ? `<td>${fmtCost(c)}</td><td><strong>${fmtCost(val)}</strong></td>` : ''}<td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td></tr>`;
+          }).join('')}
         </tbody>
       </table>
     `);
