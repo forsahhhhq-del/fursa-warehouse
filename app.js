@@ -531,17 +531,154 @@
     setTimeout(() => el.remove(), 3300);
   }
 
-  function zoom(src, cap = '') {
-    if (!src) return;
+  let invoiceDetailMode = 'gallery'; // 'gallery' | 'table'
+
+  function zoom(src, cap = '', gallery = null, startIdx = 0) {
+    const items = (Array.isArray(gallery) && gallery.length)
+      ? gallery
+      : (src ? [{ src, cap }] : []);
+    if (!items.length) return;
+    let idx = Math.max(0, Math.min(startIdx, items.length - 1));
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    let dragging = false;
+    let sx = 0, sy = 0;
+    let lastTap = 0;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+
     const r = document.getElementById('lightbox-root');
-    r.innerHTML = `<div class="lightbox" id="lb-bg"><img src="${esc(src)}" alt="${esc(cap)}"/><div class="lightbox-caption">${esc(cap)}</div><button type="button" class="btn btn-outline btn-sm" id="lb-cl">إغلاق</button></div>`;
+    r.innerHTML = `
+      <div class="lightbox" id="lb-bg">
+        <div class="lightbox-caption" id="lb-cap"></div>
+        <div class="lightbox-stage" id="lb-stage">
+          <img id="lb-img" alt="" />
+        </div>
+        <div class="lightbox-controls">
+          ${items.length > 1 ? `<button type="button" class="lb-btn" id="lb-prev" aria-label="السابق">→ السابق</button>` : ''}
+          <button type="button" class="lb-btn" id="lb-out" aria-label="تصغير">− تصغير</button>
+          <span class="lb-zoom-readout tabular" id="lb-pct">100%</span>
+          <button type="button" class="lb-btn" id="lb-in" aria-label="تكبير">+ تكبير</button>
+          <button type="button" class="lb-btn" id="lb-reset">إعادة الحجم</button>
+          ${items.length > 1 ? `<button type="button" class="lb-btn" id="lb-next" aria-label="التالي">التالي ←</button>` : ''}
+          <button type="button" class="lb-btn lb-close" id="lb-cl">إغلاق</button>
+        </div>
+      </div>`;
+
+    const imgEl = r.querySelector('#lb-img');
+    const capEl = r.querySelector('#lb-cap');
+    const pctEl = r.querySelector('#lb-pct');
+    const stageEl = r.querySelector('#lb-stage');
+
+    const applyTransform = () => {
+      scale = Math.max(0.5, Math.min(5, scale));
+      if (scale <= 1) { tx = 0; ty = 0; }
+      imgEl.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+      pctEl.textContent = `${Math.round(scale * 100)}%`;
+    };
+    const showSlide = (i) => {
+      idx = (i + items.length) % items.length;
+      const cur = items[idx];
+      imgEl.src = cur.src;
+      imgEl.alt = cur.cap || '';
+      capEl.textContent = items.length > 1
+        ? `${cur.cap || ''} (${idx + 1} / ${items.length})`
+        : (cur.cap || '');
+      scale = 1; tx = 0; ty = 0;
+      applyTransform();
+    };
+    showSlide(idx);
+
+    r.querySelector('#lb-in').onclick = () => { scale += 0.5; applyTransform(); };
+    r.querySelector('#lb-out').onclick = () => { scale -= 0.5; applyTransform(); };
+    r.querySelector('#lb-reset').onclick = () => { scale = 1; tx = 0; ty = 0; applyTransform(); };
     r.querySelector('#lb-cl').onclick = () => { r.innerHTML = ''; };
-    r.querySelector('#lb-bg').onclick = (e) => { if (e.target.id === 'lb-bg') r.innerHTML = ''; };
+    stageEl.onclick = (e) => { if (e.target === stageEl) r.innerHTML = ''; };
+    const prevBtn = r.querySelector('#lb-prev');
+    const nextBtn = r.querySelector('#lb-next');
+    if (prevBtn) prevBtn.onclick = () => showSlide(idx - 1);
+    if (nextBtn) nextBtn.onclick = () => showSlide(idx + 1);
+
+    stageEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      scale += e.deltaY < 0 ? 0.25 : -0.25;
+      applyTransform();
+    }, { passive: false });
+
+    // Double-tap / double-click to toggle zoom
+    imgEl.addEventListener('dblclick', () => {
+      scale = scale > 1.2 ? 1 : 2.5;
+      tx = 0; ty = 0;
+      applyTransform();
+    });
+
+    // Pointer drag pan (desktop)
+    imgEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' || scale <= 1) return;
+      dragging = true;
+      sx = e.clientX - tx;
+      sy = e.clientY - ty;
+      imgEl.classList.add('dragging');
+      imgEl.setPointerCapture(e.pointerId);
+    });
+    imgEl.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      tx = e.clientX - sx;
+      ty = e.clientY - sy;
+      applyTransform();
+    });
+    imgEl.addEventListener('pointerup', () => { dragging = false; imgEl.classList.remove('dragging'); });
+
+    // Touch pinch-to-zoom + 1-finger pan + double-tap
+    const getDist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    stageEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        pinchStartDist = getDist(e.touches);
+        pinchStartScale = scale;
+        imgEl.classList.add('dragging');
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (now - lastTap < 280) {
+          scale = scale > 1.2 ? 1 : 2.5;
+          tx = 0; ty = 0;
+          applyTransform();
+          lastTap = 0;
+          return;
+        }
+        lastTap = now;
+        if (scale > 1) {
+          dragging = true;
+          sx = e.touches[0].clientX - tx;
+          sy = e.touches[0].clientY - ty;
+          imgEl.classList.add('dragging');
+        }
+      }
+    }, { passive: true });
+    stageEl.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        scale = pinchStartScale * (getDist(e.touches) / pinchStartDist);
+        applyTransform();
+      } else if (e.touches.length === 1 && dragging && scale > 1) {
+        e.preventDefault();
+        tx = e.touches[0].clientX - sx;
+        ty = e.touches[0].clientY - sy;
+        applyTransform();
+      }
+    }, { passive: false });
+    stageEl.addEventListener('touchend', () => {
+      pinchStartDist = 0;
+      dragging = false;
+      imgEl.classList.remove('dragging');
+    });
   }
 
   function bindZoom(root) {
-    root.querySelectorAll('[data-zoom]').forEach((img) => {
-      img.onclick = () => zoom(img.dataset.zoom, img.dataset.cap || '');
+    const imgs = [...root.querySelectorAll('[data-zoom]')];
+    const gallery = imgs.map((el) => ({ src: el.dataset.zoom, cap: el.dataset.cap || '' }));
+    imgs.forEach((img, idx) => {
+      img.onclick = () => zoom(img.dataset.zoom, img.dataset.cap || '', gallery.length > 1 ? gallery : null, idx);
     });
   }
 
@@ -950,6 +1087,100 @@
     });
   }
 
+  function renderInvoiceDetailBody(inv, rows, canPhoto, canCost) {
+    const photoBanner = canPhoto
+      ? (inv.photo
+          ? `<div class="inv-photo-banner">
+              <img src="${esc(inv.photo)}" data-zoom="${esc(inv.photo)}" data-cap="فاتورة ${esc(inv.invoiceNo)} — ${esc(inv.supplierName)}" />
+              <div style="flex:1;min-width:170px">
+                <strong style="font-size:14.5px">صورة الفاتورة الأصلية</strong>
+                <div class="muted" style="font-size:12px;margin:3px 0 8px">اضغط على الصورة لتكبيرها وتصغيرها وتحريكها بحرية</div>
+                <button type="button" class="btn btn-outline btn-sm" data-open-inv-photo="${esc(inv.id)}">تكبير صورة الفاتورة</button>
+              </div>
+            </div>`
+          : `<div class="muted" style="font-size:12px;margin-bottom:12px">لم تُرفق صورة للفاتورة.</div>`)
+      : `<div class="notice-box" style="margin-bottom:12px">صورة الفاتورة مخفية عن هذا الحساب حسب الصلاحيات</div>`;
+
+    const modeBar = `
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        <strong style="font-size:13.5px;color:var(--ink-900)">الأصناف (${rows.length})</strong>
+        <div class="inv-view-toggle">
+          <button type="button" class="${invoiceDetailMode === 'gallery' ? 'active' : ''}" data-inv-mode="gallery">صور كبيرة</button>
+          <button type="button" class="${invoiceDetailMode === 'table' ? 'active' : ''}" data-inv-mode="table">جدول</button>
+        </div>
+      </div>`;
+
+    if (invoiceDetailMode === 'gallery') {
+      return `
+        ${photoBanner}
+        ${modeBar}
+        ${rows.length === 0
+          ? `<div class="empty-state">لا توجد أصناف مسجلة في هذه الفاتورة.</div>`
+          : `<div class="inv-gallery-grid">
+              ${rows.map((it) => {
+                const c = invCostVal(it);
+                const sub = c !== null ? c * Number(it.initialQty || 0) : null;
+                return `
+                  <div class="inv-gallery-card">
+                    <div class="inv-gallery-img-wrap">
+                      ${it.photo
+                        ? `<img src="${esc(it.photo)}" class="inv-gallery-img" data-zoom="${esc(it.photo)}" data-cap="#${esc(it.itemNo)} ${esc(it.name)} — ${esc(inv.supplierName)} (الكمية: ${fmtNum(it.initialQty)})" /><span class="inv-gallery-zoom-hint">اضغط للتكبير</span>`
+                        : `<div class="muted" style="font-size:13px;font-weight:700">بدون صورة</div>`}
+                    </div>
+                    <div class="inv-gallery-body">
+                      <div class="inv-gallery-title"><span class="badge badge-neutral">#${esc(it.itemNo)}</span> ${esc(it.name)}</div>
+                      <div class="muted" style="font-size:12px">${esc(inv.supplierName)}</div>
+                      <div class="inv-gallery-meta">
+                        <span class="badge badge-orange tabular">الواصل: ${fmtNum(it.initialQty)}</span>
+                        <span class="badge badge-red tabular">المتبقي: ${fmtNum(it.remainingQty)}</span>
+                        ${canCost && c !== null ? `<span class="badge badge-neutral tabular">التكلفة: ${fmtCost(c)}</span>` : ''}
+                        ${canCost && sub !== null ? `<span class="badge badge-success tabular">الإجمالي: ${fmtCost(sub)}</span>` : ''}
+                      </div>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>`}
+      `;
+    }
+
+    return `
+      ${photoBanner}
+      ${modeBar}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th>${canCost ? '<th>التكلفة</th><th>إجمالي التكلفة</th>' : ''}<th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
+          <tbody>
+            ${rows.map((it) => {
+              const c = invCostVal(it);
+              const sub = c !== null ? c * Number(it.initialQty || 0) : null;
+              return `
+              <tr>
+                <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
+                <td>${esc(inv.supplierName)}</td>
+                <td class="tabular"><strong>${fmtNum(it.initialQty)}</strong></td>
+                ${canCost ? `<td class="tabular">${fmtCost(c)}</td><td class="tabular"><strong>${fmtCost(sub)}</strong></td>` : ''}
+                <td class="tabular">${fmtNum(it.receivedQty || 0)}</td>
+                <td class="tabular">${fmtNum(it.returnedQty || 0)}</td>
+                <td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(it.remainingQty)}</strong></td>
+                <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="#${esc(it.itemNo)} ${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  }
+
+  function bindInvoiceDetailControls(root, inv, rerender) {
+    root.querySelectorAll('[data-inv-mode]').forEach((b) => {
+      b.onclick = () => { invoiceDetailMode = b.dataset.invMode; rerender(); };
+    });
+    const invPhotoBtn = root.querySelector('[data-open-inv-photo]');
+    if (invPhotoBtn && inv.photo) {
+      invPhotoBtn.onclick = () => zoom(inv.photo, `فاتورة ${inv.invoiceNo} — ${inv.supplierName}`);
+    }
+    bindZoom(root);
+  }
+
   function renderInvoiceFoldersBrowser(host, opts) {
     const {
       title = 'فواتير المخازن',
@@ -981,48 +1212,20 @@
               <span class="badge badge-success">مستلمة في المخازن</span>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
-              <button type="button" class="btn btn-primary btn-sm" id="inv-det-pdf">طباعة PDF مع صور الأصناف</button>
+              <button type="button" class="btn btn-primary btn-sm" id="inv-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="back-to-folders">← العودة إلى المجلدات</button>
             </div>
           </div>
           <div class="panel-body">
             ${(inv.createdByName || inv.receivedByName) ? `<div class="muted" style="font-size:12px;margin-bottom:12px">${inv.createdByName ? `أُضيفت بواسطة: <strong>${esc(inv.createdByName)}</strong>` : ''}${inv.receivedByName ? ` · استُلمت بواسطة: <strong>${esc(inv.receivedByName)}</strong>` : ''}</div>` : ''}
-
-            ${canPhoto
-              ? (inv.photo
-                  ? `<div class="invoice-photo-strip"><img src="${esc(inv.photo)}" class="invoice-photo-thumb" data-zoom="${esc(inv.photo)}" data-cap="فاتورة ${esc(inv.invoiceNo)} — ${esc(inv.supplierName)}" /><div><strong>صورة الفاتورة الأصلية</strong><div class="muted" style="font-size:11.5px">اضغط على الصورة للتكبير</div></div></div>`
-                  : `<div class="muted" style="font-size:12px;margin-bottom:12px">لم تُرفق صورة للفاتورة.</div>`)
-              : `<div class="notice-box" style="margin-bottom:12px">صورة الفاتورة مخفية عن هذا الحساب حسب الصلاحيات</div>`}
-
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th>${canCost ? '<th>التكلفة</th><th>إجمالي التكلفة</th>' : ''}<th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
-                <tbody>
-                  ${rows.map((it) => {
-                    const c = invCostVal(it);
-                    const sub = c !== null ? c * Number(it.initialQty || 0) : null;
-                    return `
-                    <tr>
-                      <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
-                      <td>${esc(inv.supplierName)}</td>
-                      <td class="tabular"><strong>${fmtNum(it.initialQty)}</strong></td>
-                      ${canCost ? `<td class="tabular">${fmtCost(c)}</td><td class="tabular"><strong>${fmtCost(sub)}</strong></td>` : ''}
-                      <td class="tabular">${fmtNum(it.receivedQty || 0)}</td>
-                      <td class="tabular">${fmtNum(it.returnedQty || 0)}</td>
-                      <td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(it.remainingQty)}</strong></td>
-                      <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
-                    </tr>`;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>
+            ${renderInvoiceDetailBody(inv, rows, canPhoto, canCost)}
           </div>
         </div>
       `;
 
       host.querySelector('#back-to-folders').onclick = () => { stateObj.openedId = null; rerender(); };
       host.querySelector('#inv-det-pdf').onclick = () => printInvoicePDF(inv.id);
-      bindZoom(host);
+      bindInvoiceDetailControls(host, inv, rerender);
       return;
     }
 
@@ -1536,39 +1739,13 @@
               ${isDone
                 ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-undo">إرجاع إلى غير مشتغل</button>`
                 : `<button type="button" class="btn btn-orange btn-sm" id="de-det-done">غير مشتغل — اضغط لجعله مشتغل</button>`}
-              <button type="button" class="btn btn-primary btn-sm" id="de-det-pdf">طباعة PDF</button>
+              <button type="button" class="btn btn-primary btn-sm" id="de-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="de-back-btn">← العودة إلى الإدخال</button>
             </div>
           </div>
           <div class="panel-body">
             ${(inv.entryDoneByName && isDone) ? `<div class="muted" style="font-size:12px;margin-bottom:10px">تمت المعالجة بواسطة: <strong>${esc(inv.entryDoneByName)}</strong>${inv.entryDoneAt ? ` · ${fmtDT(inv.entryDoneAt)}` : ''}</div>` : ''}
-            ${canPhoto
-              ? (inv.photo
-                  ? `<div class="invoice-photo-strip"><img src="${esc(inv.photo)}" class="invoice-photo-thumb" data-zoom="${esc(inv.photo)}" data-cap="فاتورة ${esc(inv.invoiceNo)} — ${esc(inv.supplierName)}" /><div><strong>صورة الفاتورة الأصلية</strong><div class="muted" style="font-size:11.5px">اضغط على الصورة للتكبير</div></div></div>`
-                  : `<div class="muted" style="font-size:12px;margin-bottom:12px">لم تُرفق صورة للفاتورة.</div>`)
-              : `<div class="notice-box" style="margin-bottom:12px">صورة الفاتورة مخفية عن هذا الحساب حسب الصلاحيات</div>`}
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th>${canCost ? '<th>التكلفة</th><th>إجمالي التكلفة</th>' : ''}<th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
-                <tbody>
-                  ${rows.map((it) => {
-                    const c = invCostVal(it);
-                    const sub = c !== null ? c * Number(it.initialQty || 0) : null;
-                    return `
-                    <tr>
-                      <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
-                      <td>${esc(inv.supplierName)}</td>
-                      <td class="tabular"><strong>${fmtNum(it.initialQty)}</strong></td>
-                      ${canCost ? `<td class="tabular">${fmtCost(c)}</td><td class="tabular"><strong>${fmtCost(sub)}</strong></td>` : ''}
-                      <td class="tabular">${fmtNum(it.receivedQty || 0)}</td>
-                      <td class="tabular">${fmtNum(it.returnedQty || 0)}</td>
-                      <td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(it.remainingQty)}</strong></td>
-                      <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
-                    </tr>`;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>
+            ${renderInvoiceDetailBody(inv, rows, canPhoto, canCost)}
           </div>
         </div>
       `;
@@ -1602,7 +1779,7 @@
         dataEntryState.openedId = null;
         renderDataEntry(mc);
       };
-      bindZoom(mc);
+      bindInvoiceDetailControls(mc, inv, () => renderDataEntry(mc));
       return;
     }
 
@@ -2491,12 +2668,31 @@
   }
 
   /* ---------- A4 PDF Print Helpers ---------- */
-  async function printHTML(html) {
+  function sanitizePdfName(s) {
+    return String(s || '')
+      .replace(/[\\/:*?"<>|]/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+  }
+
+  async function printHTML(html, pdfTitle = '') {
     const sh = document.getElementById('print-sheet');
     sh.innerHTML = html;
     const imgs = [...sh.querySelectorAll('img')];
     await Promise.all(imgs.map((i) => i.complete ? Promise.resolve() : new Promise((res) => { i.onload = res; i.onerror = res; })));
-    setTimeout(() => window.print(), 120);
+
+    const prevTitle = document.title;
+    const safeTitle = sanitizePdfName(pdfTitle);
+    const restore = () => { document.title = prevTitle; window.removeEventListener('afterprint', restore); };
+    if (safeTitle) {
+      document.title = safeTitle;
+      window.addEventListener('afterprint', restore, { once: true });
+    }
+    setTimeout(() => {
+      window.print();
+      if (safeTitle) setTimeout(restore, 1500);
+    }, 120);
   }
 
   function pdfHead(sub) {
@@ -2511,6 +2707,7 @@
     const totalInvCost = rows.reduce((s, it) => s + ((invCostVal(it) || 0) * Number(it.initialQty || 0)), 0);
     const cartonsTxt = inv.cartons ? ` | عدد الكراتين: ${fmtNum(inv.cartons)}` : '';
     const costTxt = (canCost && totalInvCost > 0) ? ` | إجمالي التكلفة: ${fmtCost(totalInvCost)}` : '';
+    const pdfName = `فاتورة - ${inv.supplierName} - رقم ${inv.invoiceNo}`;
     printHTML(`
       ${pdfHead(`تقرير فاتورة مورد: ${inv.invoiceNo} — ${inv.supplierName} (${inv.date})${cartonsTxt}${costTxt}`)}
       <table class="pdf-tbl">
@@ -2524,8 +2721,8 @@
         </tbody>
       </table>
       <div class="pdf-footer"><span>أمين المخازن: ______________</span><span>المراجع: ______________</span><span>المدير: ______________</span></div>
-      ${showInvPhoto ? `<div class="pdf-p2"><h2 style="color:#cb0203">مرفق: صورة الفاتورة الأصلية (${esc(inv.invoiceNo)})</h2><img src="${esc(inv.photo)}"/></div>` : ''}
-    `);
+      ${showInvPhoto ? `<div class="pdf-p2"><h2 style="color:#cb0203">مرفق: صورة الفاتورة الأصلية (${esc(inv.supplierName)} — ${esc(inv.invoiceNo)})</h2><img src="${esc(inv.photo)}"/></div>` : ''}
+    `, pdfName);
   }
 
   function printStockPDF(list) {
@@ -2544,7 +2741,7 @@
           }).join('')}
         </tbody>
       </table>
-    `);
+    `, `تقرير المخزون - ${todayISO()}`);
   }
 
   function printRecStatusPDF(list) {
@@ -2557,7 +2754,7 @@
           ${list.map((it) => `<tr><td><strong>${esc(it.name)}</strong></td><td>${esc(it.supplierName)}</td><td>${fmtNum(it.initialQty)}</td><td>${fmtNum(it.receivedQty || 0)}</td><td><strong>${fmtNum(it.remainingQty)}</strong></td><td><strong>${isItemRec(it) ? 'مستلمة' : 'غير مستلمة'}</strong></td><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td></tr>`).join('')}
         </tbody>
       </table>
-    `);
+    `, `الأصناف المستلمة وغير المستلمة - ${todayISO()}`);
   }
 
   function printReturnsPDF() {
@@ -2569,7 +2766,7 @@
           ${state.returns.map((r) => `<tr><td><strong>${esc(r.itemName)}</strong></td><td>${esc(r.supplierName)}</td><td>${fmtNum(r.qty)}</td><td>${esc(r.reason)} ${esc(r.details || '')}</td><td>${r.itemPhoto ? `<img src="${esc(r.itemPhoto)}" class="pdf-img"/>` : '—'}</td><td>${fmtDT(r.createdAt)}</td></tr>`).join('')}
         </tbody>
       </table>
-    `);
+    `, `تقرير المردودات - ${todayISO()}`);
   }
 
   function printEntryStatusPDF(list) {
@@ -2585,7 +2782,7 @@
           }).join('')}
         </tbody>
       </table>
-    `);
+    `, `الفواتير المشتغلة وغير المشتغلة - ${todayISO()}`);
   }
 
   /* ---------- Auth & Bootstrap ---------- */
@@ -2641,7 +2838,19 @@
     }, 25000);
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      let swReloading = false;
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || swReloading) return;
+        swReloading = true;
+        location.reload();
+      });
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+        reg.update().catch(() => {});
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible' && navigator.onLine) reg.update().catch(() => {});
+        });
+      }).catch(() => {});
     }
     window.addEventListener('online', async () => {
       updateNetUI();

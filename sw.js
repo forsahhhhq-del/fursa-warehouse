@@ -1,22 +1,55 @@
-const CACHE_NAME = 'forsah-wms-v19';
+const CACHE_NAME = 'forsah-wms-v20';
 const CORE_ASSETS = [
-  './', './index.html', './style.css', './app.js', './manifest.json',
+  './', './index.html', './style.css?v=20', './app.js?v=20', './manifest.json',
   './assets/logo.png', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon.png'
 ];
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(CORE_ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((c) => c.addAll(CORE_ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
+
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(
+    caches.keys()
+      .then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
+
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
-  if (new URL(e.request.url).origin === location.origin) {
-    e.respondWith(caches.match(e.request).then((c) => c || fetch(e.request).then((r) => {
+  const url = new URL(e.request.url);
+  if (url.origin !== location.origin) return;
+
+  // Network-first for HTML/JS/CSS/JSON so phones never get stuck on old versions
+  const isCodeOrNav = e.request.mode === 'navigate' || /\.(html|js|css|json)$/i.test(url.pathname) || url.pathname.endsWith('/');
+  if (isCodeOrNav) {
+    e.respondWith(
+      fetch(e.request, { cache: 'no-store' })
+        .then((res) => {
+          if (res && res.status === 200 && res.type === 'basic') {
+            const cp = res.clone();
+            caches.open(CACHE_NAME).then((ca) => ca.put(e.request, cp));
+          }
+          return res;
+        })
+        .catch(() => caches.match(e.request).then((c) => c || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  // Cache-first for static logo/icons
+  e.respondWith(
+    caches.match(e.request).then((c) => c || fetch(e.request).then((r) => {
       if (r && r.status === 200 && r.type === 'basic') {
-        const cp = r.clone(); caches.open(CACHE_NAME).then((ca) => ca.put(e.request, cp));
+        const cp = r.clone();
+        caches.open(CACHE_NAME).then((ca) => ca.put(e.request, cp));
       }
       return r;
-    }).catch(() => caches.match('./index.html'))));
-  }
+    }).catch(() => caches.match('./index.html')))
+  );
 });
