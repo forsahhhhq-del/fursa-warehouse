@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 40;
+  const APP_VERSION = 41;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -36,7 +36,7 @@
     { key: 'report_stock', label: 'عرض التقارير' },
     { key: 'export_pdf', label: 'تصدير PDF / Excel' },
     { key: 'admin_messages', label: 'رسائل الإدارة (إرسال ومتابعة)' },
-    { key: 'eval_supervise', label: 'تقييم الأداء (مشرف قسم)' },
+    { key: 'eval_supervise', label: 'تقييم الأداء وإضافة موظفي القسم (مشرف)' },
     { key: 'eval_admin', label: 'لوحة تحكم تقييم الأداء' },
     { key: 'delete_records', label: 'حذف الفواتير والمردودات والسجلات', sensitive: true },
     { key: 'manage_users', label: 'إدارة المستخدمين' },
@@ -88,8 +88,8 @@
       roles: [
         { id: 'r_admin', name: 'مدير النظام', permissions: PERMISSIONS.map((p) => p.key), updatedAt: now },
         { id: 'r_keeper', name: 'أمين مخزن', permissions: ['view_invoices', 'add_invoice', 'keeper_receive', 'add_return', 'invoice_photo', 'report_stock', 'export_pdf'], updatedAt: now },
-        { id: 'r_sup', name: 'مشرف قسم', permissions: ['section_receive', 'requested_items', 'barcode_print'], updatedAt: now },
-        { id: 'r_gen', name: 'مشرف عام', permissions: ['view_invoices', 'section_receive', 'requested_items', 'barcode_print', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
+        { id: 'r_sup', name: 'مشرف قسم', permissions: ['section_receive', 'requested_items', 'barcode_print', 'eval_supervise'], updatedAt: now },
+        { id: 'r_gen', name: 'مشرف عام', permissions: ['view_invoices', 'section_receive', 'requested_items', 'barcode_print', 'eval_supervise', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
         { id: 'r_aud', name: 'مراجع', permissions: ['view_invoices', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
       ],
       users: [
@@ -475,6 +475,13 @@
     if (u && u.viewInvoicesExplicit) return false;
     return perms.includes('manage_users') || perms.includes('add_invoice') || perms.includes('invoice_photo');
   };
+  const userHasEvalSupervise = (u, perms) => {
+    if (perms.includes('eval_supervise') || perms.includes('eval_admin') || perms.includes('manage_users')) return true;
+    if (u && u.evalPermExplicit) return false;
+    if (u && (u.roleId === 'r_sup' || u.roleId === 'r_gen')) return true;
+    if (u && Array.isArray(state?.evalSupervisors) && state.evalSupervisors.some((s) => s.active !== false && s.userId === u.id)) return true;
+    return false;
+  };
   const hasPerm = (k) => {
     if (!currentUser) return false;
     const perms = getUserPerms(currentUser);
@@ -486,7 +493,7 @@
     if (k === 'print_approval') return perms.includes('print_approval') || perms.includes('manage_users');
     if (k === 'offer_sheets') return perms.includes('offer_sheets') || perms.includes('manage_users');
     if (k === 'admin_messages') return perms.includes('admin_messages') || perms.includes('manage_users');
-    if (k === 'eval_supervise') return perms.includes('eval_supervise') || perms.includes('eval_admin') || perms.includes('manage_users');
+    if (k === 'eval_supervise') return userHasEvalSupervise(currentUser, perms);
     if (k === 'eval_admin') return perms.includes('eval_admin') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
@@ -1879,9 +1886,12 @@
     const editingUser = editingUserId ? state.users.find((x) => x.id === editingUserId) : null;
     const defaultRoleId = editingUser ? editingUser.roleId : (state.roles.find((r) => r.id === 'r_keeper')?.id || state.roles[0].id);
     const rawPerms = editingUser ? getUserPerms(editingUser) : [...getRole(defaultRoleId).permissions];
-    const activePerms = editingUser && userHasViewInvoices(editingUser, rawPerms) && !rawPerms.includes('view_invoices')
+    let activePerms = editingUser && userHasViewInvoices(editingUser, rawPerms) && !rawPerms.includes('view_invoices')
       ? [...rawPerms, 'view_invoices']
-      : rawPerms;
+      : [...rawPerms];
+    if (editingUser && userHasEvalSupervise(editingUser, rawPerms) && !activePerms.includes('eval_supervise')) {
+      activePerms.push('eval_supervise');
+    }
 
     mc.innerHTML = `
       <div class="panel">
@@ -2042,6 +2052,7 @@
         editingUser.permissions = permissions;
         editingUser.allowedGroups = allowedGroups;
         editingUser.viewInvoicesExplicit = true;
+        editingUser.evalPermExplicit = true;
         editingUser.updatedAt = now;
         if (currentUser.id === editingUser.id) {
           currentUser = editingUser;
@@ -2051,7 +2062,7 @@
         toast('تم تحديث بيانات وصلاحيات المستخدم', 'success');
       } else {
         if (!pinInput) return toast('أدخل كلمة المرور للمستخدم الجديد', 'warning');
-        state.users.push({ id: uid('u'), userNo, pin: pinInput, name, roleId, section, allowedGroups, permissions, viewInvoicesExplicit: true, active: true, updatedAt: now });
+        state.users.push({ id: uid('u'), userNo, pin: pinInput, name, roleId, section, allowedGroups, permissions, viewInvoicesExplicit: true, evalPermExplicit: true, active: true, updatedAt: now });
         toast('تم حفظ المستخدم الجديد وصلاحياته بنجاح', 'success');
       }
 
@@ -7525,6 +7536,7 @@
     const canAdmin = hasPerm('eval_admin');
     if (evalState.tab === 'panel' && !canAdmin) evalState.tab = 'rate';
     const win = getEvalPeriodWindow();
+    const myEmpCount = getVisibleEvalEmployees('all', true).length;
 
     mc.innerHTML = `
       <div class="panel" style="margin-bottom:14px">
@@ -7542,8 +7554,9 @@
         <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
           <div class="sub-tabs" style="margin:0">
             <button type="button" class="sub-tab-btn ${evalState.tab === 'rate' ? 'active' : ''}" data-ev-tab="rate">تقييم موظف</button>
+            <button type="button" class="sub-tab-btn ${evalState.tab === 'employees' ? 'active' : ''}" data-ev-tab="employees">موظفو القسم (+ إضافة) (${fmtNum(myEmpCount)})</button>
             <button type="button" class="sub-tab-btn ${evalState.tab === 'log' ? 'active' : ''}" data-ev-tab="log">سجل التقييمات (${fmtNum(state.evaluations.length)})</button>
-            ${canAdmin ? `<button type="button" class="sub-tab-btn ${evalState.tab === 'panel' ? 'active' : ''}" data-ev-tab="panel">لوحة التحكم (المشرفين / الموظفين / المعايير)</button>` : ''}
+            ${canAdmin ? `<button type="button" class="sub-tab-btn ${evalState.tab === 'panel' ? 'active' : ''}" data-ev-tab="panel">لوحة التحكم (المشرفين / المعايير / المدة)</button>` : ''}
           </div>
         </div>
       </div>
@@ -7563,8 +7576,103 @@
 
     const body = mc.querySelector('#ev-body');
     if (evalState.tab === 'rate') renderEvalRateTab(body, mc);
+    else if (evalState.tab === 'employees') renderEvalEmployeesTab(body, mc);
     else if (evalState.tab === 'log') renderEvalLogTab(body, mc);
     else if (evalState.tab === 'panel' && canAdmin) renderEvalControlPanel(body, mc);
+  }
+
+  function renderEvalEmployeesTab(body, hubMc) {
+    ensureEvalState();
+    const canAdmin = hasPerm('eval_admin');
+    const scope = getSupervisorGroupsForUser();
+    const availGroups = getGroups().filter((g) => scope === null || scope.includes(g.id));
+    const emps = getVisibleEvalEmployees('all', true);
+    const mySupRec = state.evalSupervisors.find((s) => s.active !== false && s.userId === currentUser?.id);
+    if (!Array.isArray(state.deletedEvalEmpIds)) state.deletedEvalEmpIds = [];
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">موظفو القسم للتقييم (${fmtNum(emps.length)})</h3>
+            <div class="muted" style="font-size:12px">${scope === null ? 'عرض وإدارة موظفي جميع الأقسام' : 'تظهر لك هنا فقط أقسامك المسموح لك الإشراف عليها'}</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="ee-goto-rate">الانتقال لتقييم موظف ←</button>
+        </div>
+        <div class="panel-body">
+          ${availGroups.length === 0 ? `<div class="empty-state">لا توجد أقسام مخصصة لحسابك بعد — تواصل مع الإدارة لتحديد القسم.</div>` : `
+            <div class="form-grid-4" style="margin-bottom:14px">
+              <div class="input-group"><label>اسم الموظف *</label><input id="es-emp-name" class="form-control" placeholder="اكتب اسم الموظف الكامل" /></div>
+              <div class="input-group"><label>القسم / المجموعة *</label><select id="es-emp-grp" class="form-control">${availGroups.map((g) => `<option value="${esc(g.id)}">${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
+              ${canAdmin
+                ? `<div class="input-group"><label>مشرف القسم (اختياري)</label><select id="es-emp-sup" class="form-control"><option value="">— تلقائي حسب القسم —</option>${state.evalSupervisors.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.groupName || '')})</option>`).join('')}</select></div>`
+                : `<div class="input-group"><label>المشرف المسؤول</label><input class="form-control" value="${esc(mySupRec ? mySupRec.name : (currentUser?.name || ''))}" readonly /></div>`}
+              <div class="input-group" style="justify-content:flex-end"><button type="button" class="btn btn-success" id="es-emp-add" style="height:44px">+ إضافة موظف</button></div>
+            </div>
+          `}
+          ${emps.length === 0 ? `<div class="empty-state" style="padding:18px">لا يوجد موظفون مضافون في قسمك بعد — أضف أول موظف من الأعلى ليظهر في شاشة التقييم ومتميزين فرصة!</div>` : `
+            <div class="table-wrap"><table>
+              <thead><tr><th>اسم الموظف</th><th>القسم</th><th>المشرف</th><th>حذف</th></tr></thead>
+              <tbody>${emps.map((e) => {
+                const sp = e.supervisorId ? state.evalSupervisors.find((x) => x.id === e.supervisorId) : null;
+                return `<tr>
+                  <td><strong>${esc(e.name)}</strong></td>
+                  <td><span class="group-badge">${esc(getGroupLabel(e))}</span></td>
+                  <td>${sp ? esc(sp.name) : '—'}</td>
+                  <td><button type="button" class="btn btn-danger-outline btn-xs" data-es-edel="${esc(e.id)}">🗑 حذف</button></td>
+                </tr>`;
+              }).join('')}</tbody>
+            </table></div>`}
+        </div>
+      </div>
+    `;
+
+    const gr = body.querySelector('#ee-goto-rate');
+    if (gr) gr.onclick = () => { evalState.tab = 'rate'; renderEvalHub(hubMc); };
+
+    const addBtn = body.querySelector('#es-emp-add');
+    if (addBtn) addBtn.onclick = async () => {
+      const name = body.querySelector('#es-emp-name').value.trim();
+      const grpId = body.querySelector('#es-emp-grp').value;
+      const grp = getGroupById(grpId);
+      if (!name || !grp) return toast('أدخل اسم الموظف والقسم', 'warning');
+      if (scope !== null && !scope.includes(grp.id)) return toast('لا يمكنك إضافة موظف خارج قسمك', 'error');
+      const supSel = body.querySelector('#es-emp-sup');
+      const supervisorId = supSel ? (supSel.value || '') : (mySupRec ? mySupRec.id : '');
+      const now = new Date().toISOString();
+      state.evalEmployees.push({
+        id: uid('ee'),
+        name,
+        groupId: grp.id,
+        groupName: grp.name,
+        supervisorId,
+        addedById: currentUser?.id || '',
+        addedByName: currentUser?.name || '',
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+      queueOp(`إضافة موظف للتقييم: ${name} (${grp.name})`);
+      await persistState();
+      toast(`تمت إضافة الموظف «${name}» لقسم ${grp.name} بنجاح ✓`, 'success');
+      renderEvalHub(hubMc);
+    };
+
+    body.querySelectorAll('[data-es-edel]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.esEdel;
+        const emp = state.evalEmployees.find((x) => x.id === id);
+        if (!emp) return;
+        if (scope !== null && !scope.includes(emp.groupId)) return toast('لا يمكنك حذف موظف خارج قسمك', 'error');
+        if (!confirm(`هل تريد حذف الموظف «${emp.name}» من قائمة التقييم؟`)) return;
+        state.evalEmployees = state.evalEmployees.filter((x) => x.id !== id);
+        if (!state.deletedEvalEmpIds.includes(id)) state.deletedEvalEmpIds.push(id);
+        queueOp(`حذف موظف من التقييم: ${emp.name}`);
+        await persistState();
+        toast(`تم حذف الموظف «${emp.name}»`, 'warning');
+        renderEvalHub(hubMc);
+      };
+    });
   }
 
   function renderEvalRateTab(body, hubMc) {
@@ -7574,12 +7682,18 @@
     const allEmps = getVisibleEvalEmployees(evalState.groupFilter, true);
     const availGroups = getGroups().filter((g) => scope === null || scope.includes(g.id));
 
-    if (!criteria.length || !getVisibleEvalEmployees('all', true).length) {
+    const hasMyEmps = getVisibleEvalEmployees('all', true).length > 0;
+    if (!criteria.length || !hasMyEmps) {
       body.innerHTML = `<div class="panel"><div class="empty-state">
         ${!criteria.length ? 'لم تُضف معايير التقييم بعد. ' : ''}
-        ${!getVisibleEvalEmployees('all', true).length ? 'لم يُضف موظفون في هذا القسم بعد. ' : ''}
-        ${hasPerm('eval_admin') ? `<div style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" id="ev-goto-panel">الانتقال إلى لوحة التحكم للإعداد</button></div>` : ''}
+        ${!hasMyEmps ? 'لم يُضف موظفون في هذا القسم بعد. ' : ''}
+        <div style="display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin-top:12px">
+          ${!hasMyEmps ? `<button type="button" class="btn btn-success btn-sm" id="ev-goto-emps">+ إضافة موظف في قسمي الآن</button>` : ''}
+          ${hasPerm('eval_admin') && !criteria.length ? `<button type="button" class="btn btn-primary btn-sm" id="ev-goto-panel">إضافة معايير التقييم من لوحة التحكم</button>` : ''}
+        </div>
       </div></div>`;
+      const ge = body.querySelector('#ev-goto-emps');
+      if (ge) ge.onclick = () => { evalState.tab = 'employees'; renderEvalHub(hubMc); };
       const gp = body.querySelector('#ev-goto-panel');
       if (gp) gp.onclick = () => { evalState.tab = 'panel'; renderEvalHub(hubMc); };
       return;
