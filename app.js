@@ -86,8 +86,10 @@
       returns: [],
       requestedItems: [],
       barcodeQueue: [],
+      offerTemplates: [],
       deletedRequestedIds: [],
       deletedBarcodeIds: [],
+      deletedOfferTemplateIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -291,6 +293,7 @@
       deletedUserIds: state.deletedUserIds || [],
       deletedRequestedIds: state.deletedRequestedIds || [],
       deletedBarcodeIds: state.deletedBarcodeIds || [],
+      deletedOfferTemplateIds: state.deletedOfferTemplateIds || [],
       cleanStartAt: state.cleanStartAt || '',
       invoices: state.invoices || [],
       items: state.items || [],
@@ -298,6 +301,7 @@
       returns: state.returns || [],
       requestedItems: state.requestedItems || [],
       barcodeQueue: state.barcodeQueue || [],
+      offerTemplates: state.offerTemplates || [],
     };
   }
 
@@ -309,6 +313,7 @@
     const deletedRoleIds = [...new Set([...(serverSnap.deletedRoleIds || []), ...(localSnap.deletedRoleIds || [])])];
     const deletedRequestedIds = [...new Set([...(serverSnap.deletedRequestedIds || []), ...(localSnap.deletedRequestedIds || [])])];
     const deletedBarcodeIds = [...new Set([...(serverSnap.deletedBarcodeIds || []), ...(localSnap.deletedBarcodeIds || [])])];
+    const deletedOfferTemplateIds = [...new Set([...(serverSnap.deletedOfferTemplateIds || []), ...(localSnap.deletedOfferTemplateIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -324,6 +329,8 @@
     const mergedRequestedItems = mergeById(serverSnap.requestedItems, localSnap.requestedItems, deletedRequestedIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedBarcodeQueue = mergeById(serverSnap.barcodeQueue, localSnap.barcodeQueue, deletedBarcodeIds)
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedOfferTemplates = mergeById(serverSnap.offerTemplates, localSnap.offerTemplates, deletedOfferTemplateIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items));
@@ -357,6 +364,7 @@
       deletedUserIds,
       deletedRequestedIds,
       deletedBarcodeIds,
+      deletedOfferTemplateIds,
       cleanStartAt,
       invoices: mergedInvoices,
       items: mergedItems,
@@ -364,6 +372,7 @@
       returns: mergedReturns,
       requestedItems: mergedRequestedItems,
       barcodeQueue: mergedBarcodeQueue,
+      offerTemplates: mergedOfferTemplates,
     };
   }
 
@@ -375,6 +384,7 @@
     if (Array.isArray(snap.deletedUserIds)) state.deletedUserIds = snap.deletedUserIds;
     if (Array.isArray(snap.deletedRequestedIds)) state.deletedRequestedIds = snap.deletedRequestedIds;
     if (Array.isArray(snap.deletedBarcodeIds)) state.deletedBarcodeIds = snap.deletedBarcodeIds;
+    if (Array.isArray(snap.deletedOfferTemplateIds)) state.deletedOfferTemplateIds = snap.deletedOfferTemplateIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (Array.isArray(snap.invoices)) state.invoices = snap.invoices;
     if (Array.isArray(snap.items)) state.items = snap.items;
@@ -382,6 +392,7 @@
     if (Array.isArray(snap.returns)) state.returns = snap.returns;
     if (Array.isArray(snap.requestedItems)) state.requestedItems = snap.requestedItems;
     if (Array.isArray(snap.barcodeQueue)) state.barcodeQueue = snap.barcodeQueue;
+    if (Array.isArray(snap.offerTemplates)) state.offerTemplates = snap.offerTemplates;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -481,11 +492,12 @@
           const invSig = () => state.invoices.map((x) => `${x.id}:${invStatus(x)}:${invEntryStatus(x)}:${x.updatedAt || ''}`).join('|');
           const reqSig = () => (state.requestedItems || []).map((x) => `${x.id}:${x.status || ''}:${x.updatedAt || ''}`).join('|');
           const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.rejectNote || ''}:${x.updatedAt || ''}`).join('|');
-          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, rq: reqSig(), bc: bcSig(), c: state.cleanStartAt || '' });
+          const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
+          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, rq: reqSig(), bc: bcSig(), ot: otSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
           applyMergedSnapshot(merged);
           await persistState();
-          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, rq: reqSig(), bc: bcSig(), c: state.cleanStartAt || '' });
+          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, rq: reqSig(), bc: bcSig(), ot: otSig(), c: state.cleanStartAt || '' });
           if (currentUser && (forceRender || (beforeStr !== afterStr && !isEditingForm()))) {
             renderTopNav();
             renderMain();
@@ -757,6 +769,7 @@
   const pqState = { tab: 'pending', q: '' };
   const bcDraft = { barcode: '', name: '', price: '', copies: '1', photo: '' };
   const offerDraft = {
+    templateId: 'classic-red',
     price: '1900',
     price2: '',
     headline: 'تخفيضات',
@@ -764,6 +777,11 @@
     itemNote: '',
     size: 'a4', // a4 | a5 | 2up
     copies: '1',
+    customY: 78,
+    customSize: 60,
+    customColor: '#ffffff',
+    customBg: 'red', // none | red | white | gold | dark
+    customWidth: 74,
   };
   const THERMAL_SIZES = [
     { key: '40x25', w: 40, h: 25, label: '40 × 25 مم' },
@@ -3374,18 +3392,196 @@
 
   /* ---------- شاشة: طباعة أوراق العرض (A4 / نصف A4) بنفس تصميم مركز فرصة ---------- */
   let offerSvgSeq = 0;
-  function buildOfferSheetSVG({ price = '1900', headline = 'تخفيضات', sublabel = 'فقط بـ', itemNote = '' } = {}) {
+  const BUILTIN_OFFER_TEMPLATES = [
+    { id: 'classic-red', name: 'فرصة أحمر وذهبي', badge: 'أساسي' },
+    { id: 'mega-burst', name: 'عرض ناري برتقالي', badge: 'جديد' },
+    { id: 'royal-dark', name: 'فاخر أسود وذهبي', badge: 'مميز' },
+    { id: 'fresh-green', name: 'سعر خاص أخضر', badge: 'توفير حبر' },
+  ];
+
+  function getSelectedOfferTemplate() {
+    const built = BUILTIN_OFFER_TEMPLATES.find((t) => t.id === offerDraft.templateId);
+    if (built) return { type: 'builtin', ...built };
+    const custom = (state.offerTemplates || []).find((t) => t.id === offerDraft.templateId);
+    if (custom) return { type: 'custom', ...custom };
+    offerDraft.templateId = 'classic-red';
+    return { type: 'builtin', ...BUILTIN_OFFER_TEMPLATES[0] };
+  }
+
+  function loadCustomOverlayIntoDraft(tpl) {
+    if (!tpl || tpl.type !== 'custom') return;
+    offerDraft.customY = Number.isFinite(Number(tpl.priceY)) ? Number(tpl.priceY) : 78;
+    offerDraft.customSize = Number.isFinite(Number(tpl.priceSize)) ? Number(tpl.priceSize) : 60;
+    offerDraft.customColor = tpl.priceColor || '#ffffff';
+    offerDraft.customBg = tpl.priceBg || 'red';
+    offerDraft.customWidth = Number.isFinite(Number(tpl.priceWidth)) ? Number(tpl.priceWidth) : 74;
+  }
+
+  function buildOfferSheetSVG(opts = {}) {
+    const {
+      templateId = offerDraft.templateId || 'classic-red',
+      price = '1900',
+      headline = 'تخفيضات',
+      sublabel = 'فقط بـ',
+      itemNote = '',
+      customY = offerDraft.customY,
+      customSize = offerDraft.customSize,
+      customColor = offerDraft.customColor,
+      customBg = offerDraft.customBg,
+      customWidth = offerDraft.customWidth,
+    } = opts;
+
     const uidG = `ofs${++offerSvgSeq}`;
     const cleanPrice = String(normDigits(price || '')).trim() || '0';
     const hl = String(headline || 'تخفيضات').trim();
     const sl = String(sublabel || 'فقط بـ').trim();
     const note = String(itemNote || '').trim();
     const plen = cleanPrice.length;
-    const priceSize = plen <= 2 ? 84 : (plen === 3 ? 72 : (plen === 4 ? 60 : (plen === 5 ? 50 : (plen === 6 ? 42 : 34))));
-    const hlSize = hl.length <= 7 ? 45 : (hl.length <= 11 ? 35 : 27);
-    const slSize = sl.length <= 7 ? 38 : (sl.length <= 12 ? 30 : 23);
-    const noteSize = note.length <= 22 ? 13 : (note.length <= 34 ? 10.5 : 8.8);
+    const priceSize = plen <= 2 ? 78 : (plen === 3 ? 66 : (plen === 4 ? 54 : (plen === 5 ? 44 : (plen === 6 ? 37 : 30))));
+    // Conservative font sizes so Arabic headlines stay cleanly INSIDE the ribbon frame on every phone/printer
+    const hlSize = hl.length <= 7 ? 29 : (hl.length <= 10 ? 24 : (hl.length <= 14 ? 19.5 : 16));
+    const slSize = sl.length <= 7 ? 27 : (sl.length <= 11 ? 22 : (sl.length <= 15 ? 18 : 15));
+    const noteSize = note.length <= 22 ? 12 : (note.length <= 34 ? 9.8 : 8.2);
 
+    // Custom uploaded image template
+    const customTpl = (state.offerTemplates || []).find((t) => t.id === templateId);
+    if (customTpl && customTpl.dataUrl) {
+      const yPct = Math.min(89, Math.max(12, Number(customY) || 78));
+      const cy = (yPct / 100) * 297;
+      const boxW = Math.min(198, Math.max(76, (Math.min(96, Math.max(38, Number(customWidth) || 74)) / 100) * 210));
+      const baseSz = Math.min(92, Math.max(24, Number(customSize) || 60));
+      const effSz = plen <= 4 ? baseSz : Math.max(22, Math.round(baseSz * (4 / plen) * 1.12));
+      const boxH = effSz * 1.28 + (note ? 16 : 8);
+      const bx = (210 - boxW) / 2;
+      const by = Math.max(4, Math.min(293 - boxH, cy - boxH / 2));
+      const textY = by + (note ? boxH * 0.78 : boxH * 0.72);
+      const bgMap = {
+        none: { fill: 'none', stroke: 'none' },
+        red: { fill: '#dc050f', stroke: '#fde047' },
+        white: { fill: '#ffffff', stroke: '#dc050f' },
+        gold: { fill: '#facc15', stroke: '#92400e' },
+        dark: { fill: '#111827', stroke: '#facc15' },
+      };
+      const bgStyle = bgMap[customBg] || bgMap.red;
+      const fg = customColor || '#ffffff';
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" class="offer-poster-svg" preserveAspectRatio="xMidYMid meet">
+        <rect width="210" height="297" fill="#ffffff"/>
+        <image href="${esc(customTpl.dataUrl)}" x="0" y="0" width="210" height="297" preserveAspectRatio="xMidYMid slice"/>
+        ${bgStyle.fill !== 'none' ? `<rect x="${bx}" y="${by}" width="${boxW}" height="${boxH}" rx="10" fill="${bgStyle.fill}" stroke="${bgStyle.stroke}" stroke-width="2.2"/>` : ''}
+        ${note ? `<text x="105" y="${by + 14}" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${noteSize}" font-weight="800" fill="${fg}">${esc(note)}</text>` : ''}
+        <text x="105" y="${textY}" text-anchor="middle" direction="ltr" font-family="'Cairo','Arial Black',Impact,Arial,sans-serif" font-size="${effSz}" font-weight="900" fill="${fg}" letter-spacing="0.5">${esc(cleanPrice)}</text>
+      </svg>`;
+    }
+
+    // Template 2: Mega Orange-Red Burst
+    if (templateId === 'mega-burst') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" class="offer-poster-svg" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <linearGradient id="${uidG}-obg" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ff7a00"/>
+            <stop offset="55%" stop-color="#ef4444"/>
+            <stop offset="100%" stop-color="#b91c1c"/>
+          </linearGradient>
+          <linearGradient id="${uidG}-ogold" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fef08a"/>
+            <stop offset="100%" stop-color="#f59e0b"/>
+          </linearGradient>
+          <filter id="${uidG}-osh" x="-12%" y="-12%" width="124%" height="124%">
+            <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#450a0a" flood-opacity="0.35"/>
+          </filter>
+        </defs>
+        <rect width="210" height="297" fill="url(#${uidG}-obg)"/>
+        <!-- Decorative angled white header band -->
+        <rect x="0" y="0" width="210" height="68" fill="#ffffff"/>
+        <polygon points="0,62 210,50 210,70 0,76" fill="#fef08a"/>
+        <image href="assets/logo.png" x="52" y="5" width="106" height="52" preserveAspectRatio="xMidYMid meet"/>
+        <!-- Subtle burst rays -->
+        <g fill="#ffffff" opacity="0.11">
+          <polygon points="105,195 0,90 40,76"/>
+          <polygon points="105,195 85,72 125,72"/>
+          <polygon points="105,195 170,76 210,90"/>
+          <polygon points="105,195 210,160 210,205"/>
+          <polygon points="105,195 210,255 180,297"/>
+          <polygon points="105,195 30,297 0,255"/>
+          <polygon points="105,195 0,205 0,160"/>
+        </g>
+        <!-- Headline pill -->
+        <g filter="url(#${uidG}-osh)">
+          <rect x="20" y="88" width="170" height="44" rx="22" fill="#ffffff" stroke="url(#${uidG}-ogold)" stroke-width="2.6"/>
+          <text x="105" y="119" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${hlSize}" font-weight="900" fill="#dc050f">${esc(hl)}</text>
+        </g>
+        <!-- Sublabel -->
+        <text x="105" y="158" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${slSize}" font-weight="900" fill="#fef08a">${esc(sl)}</text>
+        <!-- Giant white circle price badge -->
+        <g filter="url(#${uidG}-osh)">
+          <circle cx="105" cy="218" r="64" fill="#ffffff" stroke="url(#${uidG}-ogold)" stroke-width="5"/>
+          <circle cx="105" cy="218" r="56.5" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="4 3"/>
+        </g>
+        ${note ? `<text x="105" y="186" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${Math.min(10, noteSize)}" font-weight="800" fill="#b91c1c">${esc(note)}</text>` : ''}
+        <text x="105" y="${note ? 236 : 234}" text-anchor="middle" direction="ltr" font-family="'Cairo','Arial Black',Impact,Arial,sans-serif" font-size="${Math.min(priceSize, plen <= 3 ? 62 : (plen === 4 ? 48 : 38))}" font-weight="900" fill="#dc050f">${esc(cleanPrice)}</text>
+        <!-- Bottom border stripe -->
+        <rect x="0" y="287" width="210" height="10" fill="url(#${uidG}-ogold)"/>
+      </svg>`;
+    }
+
+    // Template 3: Royal Black & Gold Luxury
+    if (templateId === 'royal-dark') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" class="offer-poster-svg" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <linearGradient id="${uidG}-dbg" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#1f2937"/>
+            <stop offset="50%" stop-color="#0f172a"/>
+            <stop offset="100%" stop-color="#030712"/>
+          </linearGradient>
+          <linearGradient id="${uidG}-dgold" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fef08a"/>
+            <stop offset="50%" stop-color="#f59e0b"/>
+            <stop offset="100%" stop-color="#fde047"/>
+          </linearGradient>
+        </defs>
+        <rect width="210" height="297" fill="url(#${uidG}-dbg)"/>
+        <rect x="8" y="8" width="194" height="281" rx="10" fill="none" stroke="url(#${uidG}-dgold)" stroke-width="2.4"/>
+        <rect x="13" y="13" width="184" height="271" rx="7" fill="none" stroke="#fde047" stroke-opacity="0.45" stroke-width="0.9"/>
+        <!-- White logo crest -->
+        <rect x="38" y="24" width="134" height="58" rx="12" fill="#ffffff" stroke="url(#${uidG}-dgold)" stroke-width="1.8"/>
+        <image href="assets/logo.png" x="52" y="28" width="106" height="50" preserveAspectRatio="xMidYMid meet"/>
+        <!-- Divider -->
+        <line x1="28" y1="100" x2="182" y2="100" stroke="url(#${uidG}-dgold)" stroke-width="1.2"/>
+        <text x="105" y="135" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${hlSize}" font-weight="900" fill="url(#${uidG}-dgold)">${esc(hl)}</text>
+        <text x="105" y="170" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${slSize}" font-weight="800" fill="#ffffff">${esc(sl)}</text>
+        <!-- Gold price frame -->
+        <rect x="22" y="190" width="166" height="78" rx="14" fill="#1e293b" stroke="url(#${uidG}-dgold)" stroke-width="2.8"/>
+        ${note ? `<text x="105" y="209" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${noteSize}" font-weight="700" fill="#e2e8f0">${esc(note)}</text>` : ''}
+        <text x="105" y="${note ? 252 : 247}" text-anchor="middle" direction="ltr" font-family="'Cairo','Arial Black',Impact,Arial,sans-serif" font-size="${Math.min(priceSize, plen <= 3 ? 66 : (plen === 4 ? 54 : 42))}" font-weight="900" fill="url(#${uidG}-dgold)">${esc(cleanPrice)}</text>
+        <line x1="48" y1="278" x2="162" y2="278" stroke="url(#${uidG}-dgold)" stroke-width="1"/>
+      </svg>`;
+    }
+
+    // Template 4: Fresh Green & White (Ink-saving crisp retail sign)
+    if (templateId === 'fresh-green') {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" class="offer-poster-svg" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <linearGradient id="${uidG}-grn" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#10b981"/>
+            <stop offset="100%" stop-color="#047857"/>
+          </linearGradient>
+        </defs>
+        <rect width="210" height="297" fill="#ffffff"/>
+        <rect x="8" y="8" width="194" height="281" rx="14" fill="none" stroke="url(#${uidG}-grn)" stroke-width="4.5"/>
+        <image href="assets/logo.png" x="50" y="16" width="110" height="54" preserveAspectRatio="xMidYMid meet"/>
+        <!-- Emerald header ribbon -->
+        <rect x="20" y="80" width="170" height="48" rx="12" fill="url(#${uidG}-grn)"/>
+        <text x="105" y="114" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${hlSize}" font-weight="900" fill="#ffffff">${esc(hl)}</text>
+        <text x="105" y="158" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${slSize}" font-weight="800" fill="#065f46">${esc(sl)}</text>
+        ${note ? `<text x="105" y="182" text-anchor="middle" direction="rtl" font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif" font-size="${noteSize}" font-weight="800" fill="#374151">${esc(note)}</text>` : ''}
+        <!-- Red bold price tag -->
+        <rect x="22" y="194" width="166" height="80" rx="16" fill="#dc050f"/>
+        <rect x="26" y="198" width="158" height="72" rx="13" fill="none" stroke="#fde047" stroke-width="1.6" stroke-dasharray="5 3"/>
+        <text x="105" y="253" text-anchor="middle" direction="ltr" font-family="'Cairo','Arial Black',Impact,Arial,sans-serif" font-size="${Math.min(priceSize, plen <= 3 ? 70 : (plen === 4 ? 56 : 44))}" font-weight="900" fill="#ffffff">${esc(cleanPrice)}</text>
+      </svg>`;
+    }
+
+    // Template 1 (Default): Classic Red & Gold Folsah Ribbon — FIXED margins so Arabic text NEVER overflows!
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" class="offer-poster-svg" preserveAspectRatio="xMidYMid meet">
       <defs>
         <radialGradient id="${uidG}-bg" cx="50%" cy="46%" r="64%">
@@ -3411,32 +3607,29 @@
           <feDropShadow dx="0" dy="3.2" stdDeviation="2.6" flood-color="#5c0000" flood-opacity="0.34"/>
         </filter>
         <filter id="${uidG}-txtsh" x="-15%" y="-15%" width="130%" height="140%">
-          <feDropShadow dx="1.8" dy="3.2" stdDeviation="0.9" flood-color="#520000" flood-opacity="0.92"/>
+          <feDropShadow dx="1.5" dy="2.6" stdDeviation="0.8" flood-color="#520000" flood-opacity="0.9"/>
         </filter>
       </defs>
 
-      <!-- Clean studio white backdrop -->
       <rect width="210" height="297" fill="url(#${uidG}-bg)"/>
-
-      <!-- Official Folsah logo at top -->
-      <image href="assets/logo.png" x="50" y="6" width="110" height="58" preserveAspectRatio="xMidYMid meet"/>
+      <image href="assets/logo.png" x="50" y="6" width="110" height="56" preserveAspectRatio="xMidYMid meet"/>
 
       <!-- Sharp red burst shards left -->
       <g fill="#dc050f">
-        <polygon points="34,92 10,64 16,61"/>
-        <polygon points="38,83 24,62 30,61"/>
-        <polygon points="22,112 3,94 6,89"/>
-        <polygon points="18,136 3,130 5,124"/>
-        <polygon points="16,162 2,163 3,157"/>
-        <polygon points="18,224 4,242 9,246"/>
+        <polygon points="32,89 10,63 16,60"/>
+        <polygon points="37,81 24,61 30,60"/>
+        <polygon points="18,112 3,95 6,90"/>
+        <polygon points="15,137 2,131 4,125"/>
+        <polygon points="14,163 2,164 3,158"/>
+        <polygon points="15,228 4,244 9,248"/>
       </g>
       <!-- Sharp red burst shards right -->
       <g fill="#dc050f">
-        <polygon points="175,86 196,60 201,64"/>
-        <polygon points="181,103 205,86 208,92"/>
-        <polygon points="185,126 207,120 208,126"/>
-        <polygon points="186,154 208,158 206,164"/>
-        <polygon points="186,230 205,252 200,256"/>
+        <polygon points="178,84 196,60 201,64"/>
+        <polygon points="184,102 205,86 208,92"/>
+        <polygon points="188,127 207,121 208,127"/>
+        <polygon points="189,155 208,159 206,165"/>
+        <polygon points="188,231 205,252 200,256"/>
       </g>
 
       <!-- Stacked background tilted tab (top) -->
@@ -3448,56 +3641,54 @@
         <polygon points="43,273 166,262 169,291 45,297" fill="url(#${uidG}-red-dark)" stroke="url(#${uidG}-gold)" stroke-width="1.3"/>
       </g>
 
-      <!-- Main jagged stacked red offer ribbon -->
+      <!-- Main jagged stacked red offer ribbon (widened safe interior x: 30..180) -->
       <g filter="url(#${uidG}-sh)">
-        <polygon points="26,95 194,71 178,194 192,193 179,276 20,287 26,216 9,218"
+        <polygon points="18,93 196,70 183,193 194,192 182,276 16,287 22,216 9,218"
                  fill="url(#${uidG}-red)" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
-        <!-- Outer gold trim -->
-        <polygon points="28,97.5 191,74.2 175.5,196.2 189.2,195.2 176.5,273.8 22.8,284.4 28.6,213.4 11.8,215.2"
+        <polygon points="20.5,95.5 193,73.2 180.4,195.2 191.2,194.2 179.5,273.8 18.8,284.4 24.6,213.4 11.8,215.2"
                  fill="none" stroke="url(#${uidG}-gold)" stroke-width="2.1" stroke-linejoin="round"/>
-        <!-- Inner delicate gold line -->
-        <polygon points="31.5,100.5 187.5,78 172.2,199 185.5,198 173.4,270.8 26.2,281 31.6,210 15.6,211.8"
+        <polygon points="24,98.5 189.5,77 177.2,198 187.5,197 176.4,270.8 22.2,281 27.6,210 15.6,211.8"
                  fill="none" stroke="#fff3a1" stroke-opacity="0.7" stroke-width="0.8" stroke-linejoin="round"/>
       </g>
 
-      <!-- Subtle golden sparkles on corners -->
+      <!-- Corner golden sparkles placed cleanly away from text -->
       <g fill="#fff8c5">
-        <circle cx="144" cy="147" r="2.2" opacity="0.9"/>
-        <circle cx="144" cy="147" r="5" opacity="0.22"/>
-        <circle cx="48" cy="215" r="1.9" opacity="0.85"/>
-        <circle cx="48" cy="215" r="4.5" opacity="0.2"/>
-        <circle cx="164" cy="264" r="1.8" opacity="0.85"/>
+        <circle cx="176" cy="96" r="2.2" opacity="0.9"/>
+        <circle cx="176" cy="96" r="5" opacity="0.22"/>
+        <circle cx="34" cy="212" r="1.9" opacity="0.85"/>
+        <circle cx="34" cy="212" r="4.5" opacity="0.2"/>
+        <circle cx="168" cy="264" r="1.8" opacity="0.85"/>
       </g>
 
-      <!-- Headline: تخفيضات -->
-      <text x="106" y="132" text-anchor="middle" direction="rtl"
+      <!-- Headline: تخفيضات (safely inside ribbon borders!) -->
+      <text x="106" y="131" text-anchor="middle" direction="rtl"
             font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
             font-size="${hlSize}" font-weight="900" fill="#ffffff"
             filter="url(#${uidG}-txtsh)">${esc(hl)}</text>
 
       <!-- Sublabel: فقط بـ -->
-      <text x="102" y="182" text-anchor="middle" direction="rtl"
+      <text x="103" y="176" text-anchor="middle" direction="rtl"
             font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
             font-size="${slSize}" font-weight="800" fill="#ffffff"
             filter="url(#${uidG}-txtsh)">${esc(sl)}</text>
 
       ${note ? `
-      <!-- Optional item note -->
-      <text x="102" y="206" text-anchor="middle" direction="rtl"
+      <text x="103" y="203" text-anchor="middle" direction="rtl"
             font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
             font-size="${noteSize}" font-weight="800" fill="#fff7b2"
             filter="url(#${uidG}-txtsh)">${esc(note)}</text>` : ''}
 
       <!-- MEGA dynamic price -->
-      <text x="102" y="${note ? 262 : 258}" text-anchor="middle" direction="ltr"
+      <text x="102" y="${note ? 259 : 254}" text-anchor="middle" direction="ltr"
             font-family="'Cairo','Arial Black',Impact,Arial,sans-serif"
-            font-size="${priceSize}" font-weight="900" fill="#ffffff" letter-spacing="1"
+            font-size="${priceSize}" font-weight="900" fill="#ffffff" letter-spacing="0.8"
             filter="url(#${uidG}-txtsh)">${esc(cleanPrice)}</text>
     </svg>`;
   }
 
   function printOfferSheets(opts) {
     const {
+      templateId = offerDraft.templateId,
       price = '1900',
       price2 = '',
       headline = 'تخفيضات',
@@ -3505,24 +3696,30 @@
       itemNote = '',
       size = 'a4',
       copies = 1,
+      customY = offerDraft.customY,
+      customSize = offerDraft.customSize,
+      customColor = offerDraft.customColor,
+      customBg = offerDraft.customBg,
+      customWidth = offerDraft.customWidth,
     } = opts || {};
     const count = Math.min(20, Math.max(1, Math.floor(Number(normDigits(copies)) || 1)));
     const p1 = String(normDigits(price || '')).trim();
     const p2 = String(normDigits(price2 || '')).trim() || p1;
     if (!p1) return toast('أدخل السعر أولاً قبل الطباعة', 'warning');
 
+    const shared = { templateId, headline, sublabel, itemNote, customY, customSize, customColor, customBg, customWidth };
     const pages = [];
     for (let i = 0; i < count; i++) {
       if (size === '2up') {
         pages.push(`
           <div class="offer-print-page offer-print-2up">
-            <div class="offer-poster-cell">${buildOfferSheetSVG({ price: p1, headline, sublabel, itemNote })}</div>
-            <div class="offer-poster-cell">${buildOfferSheetSVG({ price: p2, headline, sublabel, itemNote })}</div>
+            <div class="offer-poster-cell">${buildOfferSheetSVG({ ...shared, price: p1 })}</div>
+            <div class="offer-poster-cell">${buildOfferSheetSVG({ ...shared, price: p2 })}</div>
           </div>`);
       } else if (size === 'a5') {
-        pages.push(`<div class="offer-print-page offer-print-a5">${buildOfferSheetSVG({ price: p1, headline, sublabel, itemNote })}</div>`);
+        pages.push(`<div class="offer-print-page offer-print-a5">${buildOfferSheetSVG({ ...shared, price: p1 })}</div>`);
       } else {
-        pages.push(`<div class="offer-print-page offer-print-a4">${buildOfferSheetSVG({ price: p1, headline, sublabel, itemNote })}</div>`);
+        pages.push(`<div class="offer-print-page offer-print-a4">${buildOfferSheetSVG({ ...shared, price: p1 })}</div>`);
       }
     }
 
@@ -3538,26 +3735,132 @@
 
   function renderOfferSheets(mc) {
     if (!hasPerm('offer_sheets')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية طباعة أوراق العرض.</div>`; return; }
+    if (!Array.isArray(state.offerTemplates)) state.offerTemplates = [];
+    if (!Array.isArray(state.deletedOfferTemplateIds)) state.deletedOfferTemplateIds = [];
+
+    const selectedTpl = getSelectedOfferTemplate();
+    const isCustom = selectedTpl.type === 'custom';
+    const allTemplates = [
+      ...BUILTIN_OFFER_TEMPLATES.map((t) => ({ type: 'builtin', ...t })),
+      ...state.offerTemplates.map((t) => ({ type: 'custom', ...t })),
+    ];
 
     mc.innerHTML = `
       <div class="panel">
         <div class="panel-header">
           <h3 class="panel-title">طباعة أوراق العرض (A4 / نصف A4)</h3>
-          <button type="button" class="btn btn-outline btn-sm" id="of-home-btn">← الرئيسية</button>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <label class="btn btn-success btn-sm" style="cursor:pointer">
+              + رفع نموذج جديد (صورة)
+              <input type="file" accept="image/*" id="of-upload-tpl" style="display:none" />
+            </label>
+            <button type="button" class="btn btn-outline btn-sm" id="of-home-btn">← الرئيسية</button>
+          </div>
         </div>
         <div class="panel-body">
+          <!-- Template Gallery -->
+          <div style="margin-bottom:16px">
+            <div style="font-size:12.5px;font-weight:800;color:var(--ink-900);margin-bottom:8px">اختر نموذج ورقة العرض (جاهز أو مرفوع):</div>
+            <div class="offer-tpl-grid">
+              ${allTemplates.map((tpl) => {
+                const active = tpl.id === selectedTpl.id;
+                return `
+                  <button type="button" class="offer-tpl-card ${active ? 'active' : ''}" data-of-tpl="${esc(tpl.id)}">
+                    <span class="offer-tpl-thumb">
+                      ${buildOfferSheetSVG({
+                        templateId: tpl.id,
+                        price: offerDraft.price || '1900',
+                        headline: offerDraft.headline,
+                        sublabel: offerDraft.sublabel,
+                        customY: tpl.type === 'custom' ? (tpl.priceY ?? 78) : 78,
+                        customSize: tpl.type === 'custom' ? (tpl.priceSize ?? 60) : 60,
+                        customColor: tpl.type === 'custom' ? (tpl.priceColor || '#ffffff') : '#ffffff',
+                        customBg: tpl.type === 'custom' ? (tpl.priceBg || 'red') : 'red',
+                        customWidth: tpl.type === 'custom' ? (tpl.priceWidth ?? 74) : 74,
+                      })}
+                    </span>
+                    <span class="offer-tpl-name">${esc(tpl.name)}</span>
+                    ${tpl.type === 'custom' ? '<span class="badge badge-orange" style="font-size:10px">مرفوع</span>' : (tpl.badge ? `<span class="badge badge-neutral" style="font-size:10px">${esc(tpl.badge)}</span>` : '')}
+                  </button>`;
+              }).join('')}
+            </div>
+          </div>
+
           <div class="offer-studio">
             <div class="offer-controls-card">
               <div class="input-group">
                 <label for="of-price">السعر على الورقة * (يتغيّر مباشرة في المعاينة)</label>
-                <input id="of-price" type="text" inputmode="decimal" class="form-control tabular" dir="ltr" style="font-size:24px;font-weight:900;text-align:center;color:var(--brand-red-dark);height:58px" placeholder="1900" value="${esc(offerDraft.price)}" />
+                <input id="of-price" type="text" inputmode="decimal" class="form-control tabular" dir="ltr" style="font-size:24px;font-weight:900;text-align:center;color:var(--brand-red-dark);height:56px" placeholder="1900" value="${esc(offerDraft.price)}" />
               </div>
 
               <div class="offer-quick-prices" aria-label="أسعار سريعة">
                 ${['500', '1000', '1500', '1900', '2000', '2500', '3000', '5000'].map((q) => `<button type="button" class="offer-quick-chip tabular" data-of-q="${q}">${q}</button>`).join('')}
               </div>
 
-              <div class="input-group" style="margin-top:4px">
+              ${isCustom ? `
+                <div class="offer-custom-box">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                    <strong style="font-size:12.5px;color:var(--ink-900)">ضبط مكان السعر على النموذج المرفوع</strong>
+                    <div style="display:flex;gap:4px">
+                      <button type="button" class="btn btn-outline btn-xs" data-of-pos="24">أعلى</button>
+                      <button type="button" class="btn btn-outline btn-xs" data-of-pos="52">وسط</button>
+                      <button type="button" class="btn btn-outline btn-xs" data-of-pos="79">أسفل</button>
+                    </div>
+                  </div>
+                  <div class="input-group">
+                    <label style="font-size:11.5px">الموضع العمودي: <strong id="of-cy-val">${Math.round(offerDraft.customY)}%</strong></label>
+                    <input type="range" id="of-cy" min="12" max="88" step="1" value="${Math.round(offerDraft.customY)}" />
+                  </div>
+                  <div class="form-grid-2">
+                    <div class="input-group">
+                      <label style="font-size:11.5px">حجم رقم السعر: <strong id="of-cs-val">${Math.round(offerDraft.customSize)}</strong></label>
+                      <input type="range" id="of-cs" min="26" max="88" step="2" value="${Math.round(offerDraft.customSize)}" />
+                    </div>
+                    <div class="input-group">
+                      <label style="font-size:11.5px">عرض الشريط: <strong id="of-cw-val">${Math.round(offerDraft.customWidth)}%</strong></label>
+                      <input type="range" id="of-cw" min="38" max="94" step="2" value="${Math.round(offerDraft.customWidth)}" />
+                    </div>
+                  </div>
+                  <div class="form-grid-2">
+                    <div class="input-group">
+                      <label style="font-size:11.5px">خلفية السعر (لتغطية السعر القديم)</label>
+                      <select id="of-cbg" class="form-control" style="height:36px;padding:4px 8px;font-size:12.5px">
+                        <option value="red" ${offerDraft.customBg === 'red' ? 'selected' : ''}>شريط أحمر بإطار ذهبي</option>
+                        <option value="white" ${offerDraft.customBg === 'white' ? 'selected' : ''}>شريط أبيض بإطار أحمر</option>
+                        <option value="gold" ${offerDraft.customBg === 'gold' ? 'selected' : ''}>شريط ذهبي</option>
+                        <option value="dark" ${offerDraft.customBg === 'dark' ? 'selected' : ''}>شريط أسود فاخر</option>
+                        <option value="none" ${offerDraft.customBg === 'none' ? 'selected' : ''}>بدون خلفية</option>
+                      </select>
+                    </div>
+                    <div class="input-group">
+                      <label style="font-size:11.5px">لون رقم السعر</label>
+                      <select id="of-ccol" class="form-control" style="height:36px;padding:4px 8px;font-size:12.5px">
+                        <option value="#ffffff" ${offerDraft.customColor === '#ffffff' ? 'selected' : ''}>أبيض</option>
+                        <option value="#dc050f" ${offerDraft.customColor === '#dc050f' ? 'selected' : ''}>أحمر</option>
+                        <option value="#111827" ${offerDraft.customColor === '#111827' ? 'selected' : ''}>أسود</option>
+                        <option value="#fde047" ${offerDraft.customColor === '#fde047' ? 'selected' : ''}>ذهبي</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                    <button type="button" class="btn btn-success btn-xs" style="flex:1" id="of-save-tpl-pos">حفظ الموضع لهذا النموذج</button>
+                    <button type="button" class="btn btn-danger-outline btn-xs" id="of-del-tpl">حذف النموذج</button>
+                  </div>
+                </div>
+              ` : `
+                <div class="form-grid-2">
+                  <div class="input-group">
+                    <label for="of-headline">العنوان الرئيسي</label>
+                    <input id="of-headline" class="form-control" value="${esc(offerDraft.headline)}" placeholder="تخفيضات" />
+                  </div>
+                  <div class="input-group">
+                    <label for="of-sublabel">العبارة فوق السعر</label>
+                    <input id="of-sublabel" class="form-control" value="${esc(offerDraft.sublabel)}" placeholder="فقط بـ" />
+                  </div>
+                </div>
+              `}
+
+              <div class="input-group">
                 <label>مقاس الورقة للطباعة</label>
                 <div class="offer-size-grid">
                   <button type="button" class="offer-size-btn ${offerDraft.size === 'a4' ? 'active' : ''}" data-of-size="a4">
@@ -3582,19 +3885,8 @@
 
               <div class="form-grid-2">
                 <div class="input-group">
-                  <label for="of-headline">العنوان الرئيسي</label>
-                  <input id="of-headline" class="form-control" value="${esc(offerDraft.headline)}" placeholder="تخفيضات" />
-                </div>
-                <div class="input-group">
-                  <label for="of-sublabel">العبارة فوق السعر</label>
-                  <input id="of-sublabel" class="form-control" value="${esc(offerDraft.sublabel)}" placeholder="فقط بـ" />
-                </div>
-              </div>
-
-              <div class="form-grid-2">
-                <div class="input-group">
                   <label for="of-itemnote">اسم الصنف (اختياري)</label>
-                  <input id="of-itemnote" class="form-control" value="${esc(offerDraft.itemNote)}" placeholder="اختياري — فارغ مثل التصميم" />
+                  <input id="of-itemnote" class="form-control" value="${esc(offerDraft.itemNote)}" placeholder="اختياري" />
                 </div>
                 <div class="input-group">
                   <label for="of-copies">عدد الأوراق / النسخ</label>
@@ -3602,18 +3894,18 @@
                 </div>
               </div>
 
-              <button type="button" id="of-print-btn" class="btn btn-primary btn-lg" style="width:100%;margin-top:6px;min-height:54px;font-size:16px">
+              <button type="button" id="of-print-btn" class="btn btn-primary btn-lg" style="width:100%;margin-top:4px;min-height:54px;font-size:16px">
                 ${OPS_ICONS.printer.replace('<svg ', '<svg width="20" height="20" style="vertical-align:middle;margin-left:6px" ')}
                 <span>طباعة ورقة العرض الآن</span>
               </button>
 
               <div class="notice-box" style="margin:0;font-size:12px">
-                عند الطباعة تأكد من: <strong>الهوامش = بلا (None)</strong> وتفعيل <strong>رسومات الخلفية (Background graphics)</strong> لتظهر الألوان الحمراء والذهبية بوضوح كامل.
+                عند الطباعة: <strong>الهوامش = بلا (None)</strong> وتفعيل <strong>رسومات الخلفية (Background graphics)</strong> لتظهر الألوان بوضوح كامل.
               </div>
             </div>
 
             <div class="offer-preview-stage">
-              <div style="font-size:12.5px;font-weight:800;color:var(--text-secondary)" id="of-preview-caption">معاينة حيّة — ورقة A4 كاملة</div>
+              <div style="font-size:12.5px;font-weight:800;color:var(--text-secondary)" id="of-preview-caption">معاينة حيّة</div>
               <div id="of-preview-host" class="offer-sheet-frame"></div>
             </div>
           </div>
@@ -3630,25 +3922,124 @@
       host.className = 'offer-sheet-frame' + (offerDraft.size === 'a5' ? ' is-a5' : (offerDraft.size === '2up' ? ' is-2up' : ''));
       const p1 = normDigits(offerDraft.price || '') || '0';
       const p2 = normDigits(offerDraft.price2 || '') || p1;
+      const shared = {
+        templateId: selectedTpl.id,
+        headline: offerDraft.headline,
+        sublabel: offerDraft.sublabel,
+        itemNote: offerDraft.itemNote,
+        customY: offerDraft.customY,
+        customSize: offerDraft.customSize,
+        customColor: offerDraft.customColor,
+        customBg: offerDraft.customBg,
+        customWidth: offerDraft.customWidth,
+      };
       if (offerDraft.size === '2up') {
-        if (cap) cap.textContent = 'معاينة حيّة — نصف A4 (ورقتان في صفحة A4 واحدة مع خط قص بالوسط)';
+        if (cap) cap.textContent = `معاينة حيّة (${selectedTpl.name}) — نصف A4 ورقتين بصفحة واحدة`;
         host.innerHTML = `
-          <div class="offer-poster-cell">${buildOfferSheetSVG({ price: p1, headline: offerDraft.headline, sublabel: offerDraft.sublabel, itemNote: offerDraft.itemNote })}</div>
-          <div class="offer-poster-cell">${buildOfferSheetSVG({ price: p2, headline: offerDraft.headline, sublabel: offerDraft.sublabel, itemNote: offerDraft.itemNote })}</div>`;
+          <div class="offer-poster-cell">${buildOfferSheetSVG({ ...shared, price: p1 })}</div>
+          <div class="offer-poster-cell">${buildOfferSheetSVG({ ...shared, price: p2 })}</div>`;
       } else {
-        if (cap) cap.textContent = offerDraft.size === 'a5' ? 'معاينة حيّة — نصف A4 مفردة (A5)' : 'معاينة حيّة — ورقة A4 كاملة';
-        host.innerHTML = buildOfferSheetSVG({ price: p1, headline: offerDraft.headline, sublabel: offerDraft.sublabel, itemNote: offerDraft.itemNote });
+        if (cap) cap.textContent = `معاينة حيّة (${selectedTpl.name}) — ${offerDraft.size === 'a5' ? 'نصف A4 مفردة (A5)' : 'ورقة A4 كاملة'}`;
+        host.innerHTML = buildOfferSheetSVG({ ...shared, price: p1 });
       }
     };
 
     mc.querySelector('#of-home-btn').onclick = () => go(getDefaultLandingView());
+
+    // Upload new custom template image (synced via Supabase!)
+    mc.querySelector('#of-upload-tpl').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      const dataUrl = await compressImg(f, 960, 0.84);
+      const cleanName = String(f.name || 'نموذج عرض').replace(/\.[^.]+$/, '').slice(0, 24) || `نموذج ${state.offerTemplates.length + 1}`;
+      const now = new Date().toISOString();
+      const tpl = {
+        id: uid('ot'),
+        name: cleanName,
+        dataUrl,
+        priceY: 78,
+        priceSize: 60,
+        priceColor: '#ffffff',
+        priceBg: 'red',
+        priceWidth: 74,
+        createdByName: currentUser.name,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.offerTemplates.push(tpl);
+      offerDraft.templateId = tpl.id;
+      loadCustomOverlayIntoDraft(tpl);
+      queueOp(`رفع نموذج عرض جديد: ${tpl.name}`);
+      await persistState();
+      toast(`تمت إضافة النموذج «${tpl.name}» — اضبط مكان السعر ثم اضغط حفظ الموضع`, 'success');
+      renderOfferSheets(mc);
+    };
+
+    // Template card switching
+    mc.querySelectorAll('[data-of-tpl]').forEach((btn) => {
+      btn.onclick = () => {
+        offerDraft.templateId = btn.dataset.ofTpl;
+        const tpl = getSelectedOfferTemplate();
+        if (tpl.type === 'custom') loadCustomOverlayIntoDraft(tpl);
+        renderOfferSheets(mc);
+      };
+    });
+
     const priceInput = mc.querySelector('#of-price');
     priceInput.oninput = (e) => { offerDraft.price = e.target.value; drawPreview(); };
     mc.querySelector('#of-price2').oninput = (e) => { offerDraft.price2 = e.target.value; drawPreview(); };
-    mc.querySelector('#of-headline').oninput = (e) => { offerDraft.headline = e.target.value; drawPreview(); };
-    mc.querySelector('#of-sublabel').oninput = (e) => { offerDraft.sublabel = e.target.value; drawPreview(); };
+    const hlInput = mc.querySelector('#of-headline');
+    if (hlInput) hlInput.oninput = (e) => { offerDraft.headline = e.target.value; drawPreview(); };
+    const slInput = mc.querySelector('#of-sublabel');
+    if (slInput) slInput.oninput = (e) => { offerDraft.sublabel = e.target.value; drawPreview(); };
     mc.querySelector('#of-itemnote').oninput = (e) => { offerDraft.itemNote = e.target.value; drawPreview(); };
     mc.querySelector('#of-copies').oninput = (e) => { offerDraft.copies = e.target.value; };
+
+    // Custom template positioning controls
+    if (isCustom) {
+      const cy = mc.querySelector('#of-cy');
+      const cs = mc.querySelector('#of-cs');
+      const cw = mc.querySelector('#of-cw');
+      const cbg = mc.querySelector('#of-cbg');
+      const ccol = mc.querySelector('#of-ccol');
+      cy.oninput = (e) => { offerDraft.customY = Number(e.target.value); mc.querySelector('#of-cy-val').textContent = `${offerDraft.customY}%`; drawPreview(); };
+      cs.oninput = (e) => { offerDraft.customSize = Number(e.target.value); mc.querySelector('#of-cs-val').textContent = `${offerDraft.customSize}`; drawPreview(); };
+      cw.oninput = (e) => { offerDraft.customWidth = Number(e.target.value); mc.querySelector('#of-cw-val').textContent = `${offerDraft.customWidth}%`; drawPreview(); };
+      cbg.onchange = (e) => { offerDraft.customBg = e.target.value; drawPreview(); };
+      ccol.onchange = (e) => { offerDraft.customColor = e.target.value; drawPreview(); };
+      mc.querySelectorAll('[data-of-pos]').forEach((b) => {
+        b.onclick = () => {
+          offerDraft.customY = Number(b.dataset.ofPos);
+          cy.value = offerDraft.customY;
+          mc.querySelector('#of-cy-val').textContent = `${offerDraft.customY}%`;
+          drawPreview();
+        };
+      });
+      mc.querySelector('#of-save-tpl-pos').onclick = async () => {
+        const tpl = state.offerTemplates.find((x) => x.id === selectedTpl.id);
+        if (!tpl) return;
+        tpl.priceY = offerDraft.customY;
+        tpl.priceSize = offerDraft.customSize;
+        tpl.priceColor = offerDraft.customColor;
+        tpl.priceBg = offerDraft.customBg;
+        tpl.priceWidth = offerDraft.customWidth;
+        tpl.updatedAt = new Date().toISOString();
+        queueOp(`تحديث موضع السعر لنموذج ${tpl.name}`);
+        await persistState();
+        toast(`تم حفظ موضع السعر لنموذج «${tpl.name}» ومزامنته لجميع الأجهزة`, 'success');
+      };
+      mc.querySelector('#of-del-tpl').onclick = async () => {
+        const id = selectedTpl.id;
+        state.offerTemplates = state.offerTemplates.filter((x) => x.id !== id);
+        if (!state.deletedOfferTemplateIds.includes(id)) state.deletedOfferTemplateIds.push(id);
+        offerDraft.templateId = 'classic-red';
+        queueOp('حذف نموذج عرض مرفوع');
+        await persistState();
+        toast('تم حذف النموذج المرفوع', 'warning');
+        renderOfferSheets(mc);
+      };
+    }
 
     mc.querySelectorAll('[data-of-q]').forEach((b) => {
       b.onclick = () => {
@@ -3667,7 +4058,6 @@
     mc.querySelector('#of-print-btn').onclick = () => printOfferSheets(offerDraft);
 
     drawPreview();
-    setTimeout(() => { try { priceInput.focus(); priceInput.select(); } catch {} }, 50);
   }
 
   /* ---------- تبويب الإدخال: الفواتير المستلمة (فواتير لم تشتغل / فواتير مشتغلة) ---------- */
