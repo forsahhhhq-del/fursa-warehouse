@@ -27,6 +27,7 @@
     { key: 'requested_items', label: 'الأصناف المطلوبة' },
     { key: 'barcode_print', label: 'طباعة الباركود' },
     { key: 'print_approval', label: 'الطباعة (مراجعة المحاسب)' },
+    { key: 'offer_sheets', label: 'طباعة أوراق العرض' },
     { key: 'data_entry', label: 'قسم الإدخال' },
     { key: 'add_return', label: 'إضافة أصناف مردودة' },
     { key: 'invoice_photo', label: 'صورة فاتورة', sensitive: true },
@@ -210,6 +211,7 @@
     if (k === 'requested_items') return perms.includes('requested_items') || perms.includes('manage_users');
     if (k === 'barcode_print') return perms.includes('barcode_print') || perms.includes('manage_users');
     if (k === 'print_approval') return perms.includes('print_approval') || perms.includes('manage_users');
+    if (k === 'offer_sheets') return perms.includes('offer_sheets') || perms.includes('manage_users');
     return perms.includes(k);
   };
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
@@ -220,6 +222,7 @@
     if (hasPerm('requested_items')) return 'requested-items';
     if (hasPerm('barcode_print')) return 'barcode-print';
     if (hasPerm('print_approval')) return 'print-queue';
+    if (hasPerm('offer_sheets')) return 'offer-sheets';
     if (hasPerm('data_entry')) return 'data-entry';
     if (hasPerm('add_return')) return 'returns';
     if (canViewReports()) return 'reports';
@@ -431,7 +434,7 @@
   function isEditingForm() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
-    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print';
+    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
   }
 
   let syncInFlight = false;
@@ -738,6 +741,7 @@
     requested: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>',
     barcode: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14"/><path d="M7 5v14"/><path d="M10 5v14"/><path d="M14 5v14"/><path d="M17 5v14"/><path d="M21 5v14"/></svg>',
     printer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
+    offer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>',
     entry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
@@ -752,6 +756,15 @@
   const bcState = { tab: 'pending', q: '' };
   const pqState = { tab: 'pending', q: '' };
   const bcDraft = { barcode: '', name: '', price: '', copies: '1', photo: '' };
+  const offerDraft = {
+    price: '1900',
+    price2: '',
+    headline: 'تخفيضات',
+    sublabel: 'فقط بـ',
+    itemNote: '',
+    size: 'a4', // a4 | a5 | 2up
+    copies: '1',
+  };
   const THERMAL_SIZES = [
     { key: '40x25', w: 40, h: 25, label: '40 × 25 مم' },
     { key: '38x25', w: 38, h: 25, label: '38 × 25 مم' },
@@ -780,6 +793,7 @@
     if (hasPerm('requested_items')) tabs.push({ id: 'requested-items', label: 'الأصناف المطلوبة', icon: OPS_ICONS.requested, active: activeView === 'requested-items' });
     if (hasPerm('barcode_print')) tabs.push({ id: 'barcode-print', label: 'طباعة الباركود', icon: OPS_ICONS.barcode, active: activeView === 'barcode-print' });
     if (hasPerm('print_approval')) tabs.push({ id: 'print-queue', label: pqPendingCnt > 0 ? `الطباعة (${pqPendingCnt})` : 'الطباعة', icon: OPS_ICONS.printer, active: activeView === 'print-queue' });
+    if (hasPerm('offer_sheets')) tabs.push({ id: 'offer-sheets', label: 'أوراق العرض', icon: OPS_ICONS.offer, active: activeView === 'offer-sheets' });
 
     const nav = document.getElementById('top-nav-tabs');
     nav.classList.toggle('hidden', tabs.length === 0);
@@ -856,6 +870,7 @@
     if (activeView === 'requested-items') return renderRequestedItems(mc);
     if (activeView === 'barcode-print') return renderBarcodePrint(mc);
     if (activeView === 'print-queue') return renderPrintQueue(mc);
+    if (activeView === 'offer-sheets') return renderOfferSheets(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -3357,6 +3372,304 @@
     drawGrid();
   }
 
+  /* ---------- شاشة: طباعة أوراق العرض (A4 / نصف A4) بنفس تصميم مركز فرصة ---------- */
+  let offerSvgSeq = 0;
+  function buildOfferSheetSVG({ price = '1900', headline = 'تخفيضات', sublabel = 'فقط بـ', itemNote = '' } = {}) {
+    const uidG = `ofs${++offerSvgSeq}`;
+    const cleanPrice = String(normDigits(price || '')).trim() || '0';
+    const hl = String(headline || 'تخفيضات').trim();
+    const sl = String(sublabel || 'فقط بـ').trim();
+    const note = String(itemNote || '').trim();
+    const plen = cleanPrice.length;
+    const priceSize = plen <= 2 ? 84 : (plen === 3 ? 72 : (plen === 4 ? 60 : (plen === 5 ? 50 : (plen === 6 ? 42 : 34))));
+    const hlSize = hl.length <= 7 ? 45 : (hl.length <= 11 ? 35 : 27);
+    const slSize = sl.length <= 7 ? 38 : (sl.length <= 12 ? 30 : 23);
+    const noteSize = note.length <= 22 ? 13 : (note.length <= 34 ? 10.5 : 8.8);
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" class="offer-poster-svg" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <radialGradient id="${uidG}-bg" cx="50%" cy="46%" r="64%">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="72%" stop-color="#ffffff"/>
+          <stop offset="100%" stop-color="#f3f4f6"/>
+        </radialGradient>
+        <linearGradient id="${uidG}-red" x1="15%" y1="0%" x2="85%" y2="100%">
+          <stop offset="0%" stop-color="#ff2929"/>
+          <stop offset="48%" stop-color="#e30613"/>
+          <stop offset="100%" stop-color="#b80008"/>
+        </linearGradient>
+        <linearGradient id="${uidG}-red-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#d4000c"/>
+          <stop offset="100%" stop-color="#8f0006"/>
+        </linearGradient>
+        <linearGradient id="${uidG}-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#fff3a1"/>
+          <stop offset="45%" stop-color="#f59e0b"/>
+          <stop offset="100%" stop-color="#fde047"/>
+        </linearGradient>
+        <filter id="${uidG}-sh" x="-12%" y="-10%" width="124%" height="124%">
+          <feDropShadow dx="0" dy="3.2" stdDeviation="2.6" flood-color="#5c0000" flood-opacity="0.34"/>
+        </filter>
+        <filter id="${uidG}-txtsh" x="-15%" y="-15%" width="130%" height="140%">
+          <feDropShadow dx="1.8" dy="3.2" stdDeviation="0.9" flood-color="#520000" flood-opacity="0.92"/>
+        </filter>
+      </defs>
+
+      <!-- Clean studio white backdrop -->
+      <rect width="210" height="297" fill="url(#${uidG}-bg)"/>
+
+      <!-- Official Folsah logo at top -->
+      <image href="assets/logo.png" x="50" y="6" width="110" height="58" preserveAspectRatio="xMidYMid meet"/>
+
+      <!-- Sharp red burst shards left -->
+      <g fill="#dc050f">
+        <polygon points="34,92 10,64 16,61"/>
+        <polygon points="38,83 24,62 30,61"/>
+        <polygon points="22,112 3,94 6,89"/>
+        <polygon points="18,136 3,130 5,124"/>
+        <polygon points="16,162 2,163 3,157"/>
+        <polygon points="18,224 4,242 9,246"/>
+      </g>
+      <!-- Sharp red burst shards right -->
+      <g fill="#dc050f">
+        <polygon points="175,86 196,60 201,64"/>
+        <polygon points="181,103 205,86 208,92"/>
+        <polygon points="185,126 207,120 208,126"/>
+        <polygon points="186,154 208,158 206,164"/>
+        <polygon points="186,230 205,252 200,256"/>
+      </g>
+
+      <!-- Stacked background tilted tab (top) -->
+      <g filter="url(#${uidG}-sh)">
+        <polygon points="41,76 156,57 161,88 46,108" fill="url(#${uidG}-red-dark)" stroke="url(#${uidG}-gold)" stroke-width="1.3"/>
+      </g>
+      <!-- Stacked background tilted tab (bottom) -->
+      <g filter="url(#${uidG}-sh)">
+        <polygon points="43,273 166,262 169,291 45,297" fill="url(#${uidG}-red-dark)" stroke="url(#${uidG}-gold)" stroke-width="1.3"/>
+      </g>
+
+      <!-- Main jagged stacked red offer ribbon -->
+      <g filter="url(#${uidG}-sh)">
+        <polygon points="26,95 194,71 178,194 192,193 179,276 20,287 26,216 9,218"
+                 fill="url(#${uidG}-red)" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+        <!-- Outer gold trim -->
+        <polygon points="28,97.5 191,74.2 175.5,196.2 189.2,195.2 176.5,273.8 22.8,284.4 28.6,213.4 11.8,215.2"
+                 fill="none" stroke="url(#${uidG}-gold)" stroke-width="2.1" stroke-linejoin="round"/>
+        <!-- Inner delicate gold line -->
+        <polygon points="31.5,100.5 187.5,78 172.2,199 185.5,198 173.4,270.8 26.2,281 31.6,210 15.6,211.8"
+                 fill="none" stroke="#fff3a1" stroke-opacity="0.7" stroke-width="0.8" stroke-linejoin="round"/>
+      </g>
+
+      <!-- Subtle golden sparkles on corners -->
+      <g fill="#fff8c5">
+        <circle cx="144" cy="147" r="2.2" opacity="0.9"/>
+        <circle cx="144" cy="147" r="5" opacity="0.22"/>
+        <circle cx="48" cy="215" r="1.9" opacity="0.85"/>
+        <circle cx="48" cy="215" r="4.5" opacity="0.2"/>
+        <circle cx="164" cy="264" r="1.8" opacity="0.85"/>
+      </g>
+
+      <!-- Headline: تخفيضات -->
+      <text x="106" y="132" text-anchor="middle" direction="rtl"
+            font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
+            font-size="${hlSize}" font-weight="900" fill="#ffffff"
+            filter="url(#${uidG}-txtsh)">${esc(hl)}</text>
+
+      <!-- Sublabel: فقط بـ -->
+      <text x="102" y="182" text-anchor="middle" direction="rtl"
+            font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
+            font-size="${slSize}" font-weight="800" fill="#ffffff"
+            filter="url(#${uidG}-txtsh)">${esc(sl)}</text>
+
+      ${note ? `
+      <!-- Optional item note -->
+      <text x="102" y="206" text-anchor="middle" direction="rtl"
+            font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
+            font-size="${noteSize}" font-weight="800" fill="#fff7b2"
+            filter="url(#${uidG}-txtsh)">${esc(note)}</text>` : ''}
+
+      <!-- MEGA dynamic price -->
+      <text x="102" y="${note ? 262 : 258}" text-anchor="middle" direction="ltr"
+            font-family="'Cairo','Arial Black',Impact,Arial,sans-serif"
+            font-size="${priceSize}" font-weight="900" fill="#ffffff" letter-spacing="1"
+            filter="url(#${uidG}-txtsh)">${esc(cleanPrice)}</text>
+    </svg>`;
+  }
+
+  function printOfferSheets(opts) {
+    const {
+      price = '1900',
+      price2 = '',
+      headline = 'تخفيضات',
+      sublabel = 'فقط بـ',
+      itemNote = '',
+      size = 'a4',
+      copies = 1,
+    } = opts || {};
+    const count = Math.min(20, Math.max(1, Math.floor(Number(normDigits(copies)) || 1)));
+    const p1 = String(normDigits(price || '')).trim();
+    const p2 = String(normDigits(price2 || '')).trim() || p1;
+    if (!p1) return toast('أدخل السعر أولاً قبل الطباعة', 'warning');
+
+    const pages = [];
+    for (let i = 0; i < count; i++) {
+      if (size === '2up') {
+        pages.push(`
+          <div class="offer-print-page offer-print-2up">
+            <div class="offer-poster-cell">${buildOfferSheetSVG({ price: p1, headline, sublabel, itemNote })}</div>
+            <div class="offer-poster-cell">${buildOfferSheetSVG({ price: p2, headline, sublabel, itemNote })}</div>
+          </div>`);
+      } else if (size === 'a5') {
+        pages.push(`<div class="offer-print-page offer-print-a5">${buildOfferSheetSVG({ price: p1, headline, sublabel, itemNote })}</div>`);
+      } else {
+        pages.push(`<div class="offer-print-page offer-print-a4">${buildOfferSheetSVG({ price: p1, headline, sublabel, itemNote })}</div>`);
+      }
+    }
+
+    const pageCss = size === '2up'
+      ? '@media print { @page { size: A4 landscape; margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }'
+      : (size === 'a5'
+        ? '@media print { @page { size: A5 portrait; margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }'
+        : '@media print { @page { size: A4 portrait; margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }');
+
+    const labelSize = size === '2up' ? 'نصف A4 (ورقتين)' : (size === 'a5' ? 'نصف A4 (A5)' : 'A4');
+    printHTML(pages.join(''), `ورقة عرض ${p1} - ${labelSize}`, { offer: true, pageCss });
+  }
+
+  function renderOfferSheets(mc) {
+    if (!hasPerm('offer_sheets')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية طباعة أوراق العرض.</div>`; return; }
+
+    mc.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">طباعة أوراق العرض (A4 / نصف A4)</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="of-home-btn">← الرئيسية</button>
+        </div>
+        <div class="panel-body">
+          <div class="offer-studio">
+            <div class="offer-controls-card">
+              <div class="input-group">
+                <label for="of-price">السعر على الورقة * (يتغيّر مباشرة في المعاينة)</label>
+                <input id="of-price" type="text" inputmode="decimal" class="form-control tabular" dir="ltr" style="font-size:24px;font-weight:900;text-align:center;color:var(--brand-red-dark);height:58px" placeholder="1900" value="${esc(offerDraft.price)}" />
+              </div>
+
+              <div class="offer-quick-prices" aria-label="أسعار سريعة">
+                ${['500', '1000', '1500', '1900', '2000', '2500', '3000', '5000'].map((q) => `<button type="button" class="offer-quick-chip tabular" data-of-q="${q}">${q}</button>`).join('')}
+              </div>
+
+              <div class="input-group" style="margin-top:4px">
+                <label>مقاس الورقة للطباعة</label>
+                <div class="offer-size-grid">
+                  <button type="button" class="offer-size-btn ${offerDraft.size === 'a4' ? 'active' : ''}" data-of-size="a4">
+                    <span>ورقة A4 كاملة</span>
+                    <small>210 × 297 مم</small>
+                  </button>
+                  <button type="button" class="offer-size-btn ${offerDraft.size === '2up' ? 'active' : ''}" data-of-size="2up">
+                    <span>نصف A4 (ورقتين بصفحة A4)</span>
+                    <small>الأوفر — جاهزة للقص</small>
+                  </button>
+                  <button type="button" class="offer-size-btn ${offerDraft.size === 'a5' ? 'active' : ''}" data-of-size="a5">
+                    <span>نصف A4 مفردة (A5)</span>
+                    <small>148 × 210 مم</small>
+                  </button>
+                </div>
+              </div>
+
+              <div class="input-group ${offerDraft.size === '2up' ? '' : 'hidden'}" id="of-price2-wrap">
+                <label for="of-price2">السعر الثاني (اختياري — إذا تركته فارغاً يطبع نفس السعر مرتين)</label>
+                <input id="of-price2" type="text" inputmode="decimal" class="form-control tabular" dir="ltr" style="font-size:18px;font-weight:800;text-align:center" placeholder="نفس السعر الأول" value="${esc(offerDraft.price2)}" />
+              </div>
+
+              <div class="form-grid-2">
+                <div class="input-group">
+                  <label for="of-headline">العنوان الرئيسي</label>
+                  <input id="of-headline" class="form-control" value="${esc(offerDraft.headline)}" placeholder="تخفيضات" />
+                </div>
+                <div class="input-group">
+                  <label for="of-sublabel">العبارة فوق السعر</label>
+                  <input id="of-sublabel" class="form-control" value="${esc(offerDraft.sublabel)}" placeholder="فقط بـ" />
+                </div>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="input-group">
+                  <label for="of-itemnote">اسم الصنف (اختياري)</label>
+                  <input id="of-itemnote" class="form-control" value="${esc(offerDraft.itemNote)}" placeholder="اختياري — فارغ مثل التصميم" />
+                </div>
+                <div class="input-group">
+                  <label for="of-copies">عدد الأوراق / النسخ</label>
+                  <input id="of-copies" type="number" min="1" max="20" step="1" class="form-control tabular" value="${esc(offerDraft.copies || '1')}" />
+                </div>
+              </div>
+
+              <button type="button" id="of-print-btn" class="btn btn-primary btn-lg" style="width:100%;margin-top:6px;min-height:54px;font-size:16px">
+                ${OPS_ICONS.printer.replace('<svg ', '<svg width="20" height="20" style="vertical-align:middle;margin-left:6px" ')}
+                <span>طباعة ورقة العرض الآن</span>
+              </button>
+
+              <div class="notice-box" style="margin:0;font-size:12px">
+                عند الطباعة تأكد من: <strong>الهوامش = بلا (None)</strong> وتفعيل <strong>رسومات الخلفية (Background graphics)</strong> لتظهر الألوان الحمراء والذهبية بوضوح كامل.
+              </div>
+            </div>
+
+            <div class="offer-preview-stage">
+              <div style="font-size:12.5px;font-weight:800;color:var(--text-secondary)" id="of-preview-caption">معاينة حيّة — ورقة A4 كاملة</div>
+              <div id="of-preview-host" class="offer-sheet-frame"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const drawPreview = () => {
+      const host = mc.querySelector('#of-preview-host');
+      const cap = mc.querySelector('#of-preview-caption');
+      const p2Wrap = mc.querySelector('#of-price2-wrap');
+      if (p2Wrap) p2Wrap.classList.toggle('hidden', offerDraft.size !== '2up');
+      if (!host) return;
+      host.className = 'offer-sheet-frame' + (offerDraft.size === 'a5' ? ' is-a5' : (offerDraft.size === '2up' ? ' is-2up' : ''));
+      const p1 = normDigits(offerDraft.price || '') || '0';
+      const p2 = normDigits(offerDraft.price2 || '') || p1;
+      if (offerDraft.size === '2up') {
+        if (cap) cap.textContent = 'معاينة حيّة — نصف A4 (ورقتان في صفحة A4 واحدة مع خط قص بالوسط)';
+        host.innerHTML = `
+          <div class="offer-poster-cell">${buildOfferSheetSVG({ price: p1, headline: offerDraft.headline, sublabel: offerDraft.sublabel, itemNote: offerDraft.itemNote })}</div>
+          <div class="offer-poster-cell">${buildOfferSheetSVG({ price: p2, headline: offerDraft.headline, sublabel: offerDraft.sublabel, itemNote: offerDraft.itemNote })}</div>`;
+      } else {
+        if (cap) cap.textContent = offerDraft.size === 'a5' ? 'معاينة حيّة — نصف A4 مفردة (A5)' : 'معاينة حيّة — ورقة A4 كاملة';
+        host.innerHTML = buildOfferSheetSVG({ price: p1, headline: offerDraft.headline, sublabel: offerDraft.sublabel, itemNote: offerDraft.itemNote });
+      }
+    };
+
+    mc.querySelector('#of-home-btn').onclick = () => go(getDefaultLandingView());
+    const priceInput = mc.querySelector('#of-price');
+    priceInput.oninput = (e) => { offerDraft.price = e.target.value; drawPreview(); };
+    mc.querySelector('#of-price2').oninput = (e) => { offerDraft.price2 = e.target.value; drawPreview(); };
+    mc.querySelector('#of-headline').oninput = (e) => { offerDraft.headline = e.target.value; drawPreview(); };
+    mc.querySelector('#of-sublabel').oninput = (e) => { offerDraft.sublabel = e.target.value; drawPreview(); };
+    mc.querySelector('#of-itemnote').oninput = (e) => { offerDraft.itemNote = e.target.value; drawPreview(); };
+    mc.querySelector('#of-copies').oninput = (e) => { offerDraft.copies = e.target.value; };
+
+    mc.querySelectorAll('[data-of-q]').forEach((b) => {
+      b.onclick = () => {
+        offerDraft.price = b.dataset.ofQ;
+        priceInput.value = offerDraft.price;
+        drawPreview();
+      };
+    });
+    mc.querySelectorAll('[data-of-size]').forEach((b) => {
+      b.onclick = () => {
+        offerDraft.size = b.dataset.ofSize;
+        mc.querySelectorAll('[data-of-size]').forEach((x) => x.classList.toggle('active', x.dataset.ofSize === offerDraft.size));
+        drawPreview();
+      };
+    });
+    mc.querySelector('#of-print-btn').onclick = () => printOfferSheets(offerDraft);
+
+    drawPreview();
+    setTimeout(() => { try { priceInput.focus(); priceInput.select(); } catch {} }, 50);
+  }
+
   /* ---------- تبويب الإدخال: الفواتير المستلمة (فواتير لم تشتغل / فواتير مشتغلة) ---------- */
   function renderDataEntry(mc) {
     if (!hasPerm('data_entry')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية قسم الإدخال.</div>`; return; }
@@ -4344,22 +4657,29 @@
     }
 
     let dynPage = document.getElementById('dynamic-print-page');
-    if (opts && opts.thermal && opts.w && opts.h) {
+    if (opts && (opts.pageCss || (opts.thermal && opts.w && opts.h))) {
       if (!dynPage) {
         dynPage = document.createElement('style');
         dynPage.id = 'dynamic-print-page';
         document.head.appendChild(dynPage);
       }
-      dynPage.textContent = `@media print { @page { size: ${opts.w}mm ${opts.h}mm; margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }`;
+      dynPage.textContent = opts.pageCss
+        ? opts.pageCss
+        : `@media print { @page { size: ${opts.w}mm ${opts.h}mm; margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }`;
     } else if (dynPage) {
       dynPage.textContent = '';
     }
 
     const sh = document.getElementById('print-sheet');
     sh.classList.toggle('is-thermal-print', Boolean(opts && opts.thermal));
+    sh.classList.toggle('is-offer-print', Boolean(opts && opts.offer));
     sh.innerHTML = html;
     const imgs = [...sh.querySelectorAll('img')];
-    await Promise.all(imgs.map((i) => i.complete ? Promise.resolve() : new Promise((res) => { i.onload = res; i.onerror = res; })));
+    const svgHrefs = [...new Set([...sh.querySelectorAll('image')].map((el) => el.getAttribute('href') || el.getAttribute('xlink:href')).filter(Boolean))];
+    await Promise.all([
+      ...imgs.map((i) => i.complete ? Promise.resolve() : new Promise((res) => { i.onload = res; i.onerror = res; })),
+      ...svgHrefs.map((src) => new Promise((res) => { const im = new Image(); im.onload = res; im.onerror = res; im.src = src; })),
+    ]);
 
     setTimeout(() => {
       window.print();
