@@ -2419,8 +2419,10 @@
 
     const allSections = getKnownSections();
     const secOpts = allSections.map((s) => `<option value="${esc(s)}"></option>`).join('');
-    const pendingCnt = state.requestedItems.filter((x) => x.status !== 'done').length;
-    const doneCnt = state.requestedItems.length - pendingCnt;
+    const reqStatusOf = (x) => (x.status === 'done' ? 'done' : (x.status === 'unavailable' ? 'unavailable' : 'pending'));
+    const pendingCnt = state.requestedItems.filter((x) => reqStatusOf(x) === 'pending').length;
+    const doneCnt = state.requestedItems.filter((x) => reqStatusOf(x) === 'done').length;
+    const unavailCnt = state.requestedItems.filter((x) => reqStatusOf(x) === 'unavailable').length;
 
     mc.innerHTML = `
       <div class="panel">
@@ -2476,6 +2478,10 @@
           <span>تم التوفير</span>
           <span class="inv-status-count tabular">${fmtNum(doneCnt)}</span>
         </button>
+        <button type="button" class="inv-status-tab ${reqState.tab === 'unavailable' ? 'active-pending' : ''}" data-rq-tab="unavailable" style="${reqState.tab === 'unavailable' ? 'background:linear-gradient(135deg,#dc2626,#991b1b);' : ''}">
+          <span>غير متوفرة في المخازن</span>
+          <span class="inv-status-count tabular">${fmtNum(unavailCnt)}</span>
+        </button>
         <button type="button" class="inv-status-tab ${reqState.tab === 'all' ? 'active-received' : ''}" data-rq-tab="all">
           <span>الكل</span>
           <span class="inv-status-count tabular">${fmtNum(state.requestedItems.length)}</span>
@@ -2509,8 +2515,9 @@
 
     const getFiltered = () => {
       let list = [...state.requestedItems].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-      if (reqState.tab === 'pending') list = list.filter((x) => x.status !== 'done');
-      if (reqState.tab === 'done') list = list.filter((x) => x.status === 'done');
+      if (reqState.tab === 'pending') list = list.filter((x) => reqStatusOf(x) === 'pending');
+      if (reqState.tab === 'done') list = list.filter((x) => reqStatusOf(x) === 'done');
+      if (reqState.tab === 'unavailable') list = list.filter((x) => reqStatusOf(x) === 'unavailable');
       if (reqState.section !== 'all') list = list.filter((x) => x.section === reqState.section);
       const q = (reqState.q || '').trim().toLowerCase();
       if (q) list = list.filter((x) => `${x.name || ''} ${x.descNo || ''} ${x.section || ''} ${x.note || ''}`.toLowerCase().includes(q));
@@ -2523,7 +2530,7 @@
       if (cntEl) cntEl.textContent = list.length;
       const host = mc.querySelector('#rq-table-host');
       if (!list.length) {
-        host.innerHTML = `<div class="empty-state">لا توجد أصناف مطلوبة في هذا القسم حالياً.</div>`;
+        host.innerHTML = `<div class="empty-state">لا توجد أصناف في هذا القسم حالياً.</div>`;
         return;
       }
       host.innerHTML = `
@@ -2543,7 +2550,12 @@
             </thead>
             <tbody>
               ${list.map((it) => {
-                const isDone = it.status === 'done';
+                const st = reqStatusOf(it);
+                const badge = st === 'done'
+                  ? '<span class="badge badge-success">✓ تم التوفير</span>'
+                  : (st === 'unavailable'
+                    ? '<span class="badge badge-red">غير متوفرة في المخازن</span>'
+                    : '<span class="badge badge-warning">قيد الطلب</span>');
                 return `
                   <tr>
                     <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
@@ -2551,11 +2563,13 @@
                     <td><span class="badge badge-neutral">${esc(it.section || '—')}</span></td>
                     <td class="tabular" style="white-space:nowrap">${it.descNo ? `<span class="badge badge-orange">${esc(it.descNo)}</span>` : '—'}</td>
                     <td class="tabular"><strong>${fmtNum(it.qty || 1)}</strong></td>
-                    <td>${isDone ? '<span class="badge badge-success">✓ تم التوفير</span>' : '<span class="badge badge-warning">قيد الطلب</span>'}</td>
+                    <td style="white-space:nowrap">${badge}</td>
                     <td style="font-size:11.5px;white-space:nowrap"><strong>${esc(it.createdByName || '')}</strong><div class="muted">${it.createdAt ? fmtDT(it.createdAt) : ''}</div></td>
                     <td>
                       <div style="display:flex;gap:5px;flex-wrap:nowrap">
-                        <button type="button" class="btn ${isDone ? 'btn-outline' : 'btn-success'} btn-xs" data-rq-toggle="${it.id}">${isDone ? 'إعادة' : '✓ تم التوفير'}</button>
+                        ${st !== 'done' ? `<button type="button" class="btn btn-success btn-xs" data-rq-set="${it.id}" data-rq-st="done">✓ تم التوفير</button>` : ''}
+                        ${st !== 'unavailable' ? `<button type="button" class="btn btn-danger-outline btn-xs" data-rq-set="${it.id}" data-rq-st="unavailable">غير متوفرة</button>` : ''}
+                        ${st !== 'pending' ? `<button type="button" class="btn btn-outline btn-xs" data-rq-set="${it.id}" data-rq-st="pending">إعادة للطلب</button>` : ''}
                         <button type="button" class="btn btn-danger-outline btn-xs" data-rq-del="${it.id}">حذف</button>
                       </div>
                     </td>
@@ -2565,17 +2579,21 @@
           </table>
         </div>`;
       bindZoom(host);
-      host.querySelectorAll('[data-rq-toggle]').forEach((b) => {
+      host.querySelectorAll('[data-rq-set]').forEach((b) => {
         b.onclick = async () => {
-          const it = state.requestedItems.find((x) => x.id === b.dataset.rqToggle);
+          const it = state.requestedItems.find((x) => x.id === b.dataset.rqSet);
           if (!it) return;
+          const nextSt = b.dataset.rqSt;
           const now = new Date().toISOString();
-          it.status = it.status === 'done' ? 'pending' : 'done';
+          it.status = nextSt;
           it.updatedAt = now;
-          if (it.status === 'done') { it.doneByName = currentUser.name; it.doneAt = now; }
-          queueOp(`${it.status === 'done' ? 'تم توفير' : 'إعادة طلب'} الصنف: ${it.name}`);
+          it.statusByName = currentUser.name;
+          it.statusAt = now;
+          if (nextSt === 'done') { it.doneByName = currentUser.name; it.doneAt = now; }
+          const labels = { done: 'تم التوفير', unavailable: 'غير متوفرة في المخازن', pending: 'قيد الطلب' };
+          queueOp(`تحديث حالة الصنف «${it.name}» إلى: ${labels[nextSt]}`);
           await persistState();
-          toast(it.status === 'done' ? `تم تحديد «${it.name}» كمتوفر` : `أُعيد «${it.name}» إلى قيد الطلب`, 'success');
+          toast(`تم نقل «${it.name}» إلى «${labels[nextSt]}»`, nextSt === 'unavailable' ? 'warning' : 'success');
           renderRequestedItems(mc);
         };
       });
@@ -5172,7 +5190,7 @@
       <table class="pdf-tbl">
         <thead><tr><th>صورة الصنف</th><th>اسم الصنف المطلوب</th><th>القسم</th><th>رقم الوصف</th><th>الكمية</th><th>الحالة</th><th>الموظف / التاريخ</th></tr></thead>
         <tbody>
-          ${list.map((it) => `<tr><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td><td><strong>${esc(it.name)}</strong>${it.note ? `<div style="font-size:10px;color:#555">${esc(it.note)}</div>` : ''}</td><td>${esc(it.section || '—')}</td><td>${esc(it.descNo || '—')}</td><td>${fmtNum(it.qty || 1)}</td><td><strong>${it.status === 'done' ? 'تم التوفير' : 'قيد الطلب'}</strong></td><td>${esc(it.createdByName || '')}${it.createdAt ? `<div style="font-size:10px;color:#555">${fmtDT(it.createdAt)}</div>` : ''}</td></tr>`).join('')}
+          ${list.map((it) => `<tr><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td><td><strong>${esc(it.name)}</strong>${it.note ? `<div style="font-size:10px;color:#555">${esc(it.note)}</div>` : ''}</td><td>${esc(it.section || '—')}</td><td>${esc(it.descNo || '—')}</td><td>${fmtNum(it.qty || 1)}</td><td><strong>${it.status === 'done' ? 'تم التوفير' : (it.status === 'unavailable' ? 'غير متوفرة في المخازن' : 'قيد الطلب')}</strong></td><td>${esc(it.createdByName || '')}${it.createdAt ? `<div style="font-size:10px;color:#555">${fmtDT(it.createdAt)}</div>` : ''}</td></tr>`).join('')}
         </tbody>
       </table>
       <div class="pdf-footer"><span>مشرف القسم: ______________</span><span>أمين المخازن: ______________</span><span>المدير: ______________</span></div>
