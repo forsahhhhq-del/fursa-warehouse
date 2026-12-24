@@ -826,14 +826,18 @@
           const retSig = () => (state.returns || []).map((x) => `${x.id}:${x.handoverStatus || ''}:${x.updatedAt || ''}`).join('|');
           const cgSig = () => (state.customGroups || []).map((x) => `${x.id}:${x.no}:${x.name}`).join('|');
           const msgSig = () => (state.adminMessages || []).map((x) => `${x.id}:${x.active !== false}:${Object.keys(x.reads || {}).length}:${Object.keys(x.completions || {}).length}:${x.updatedAt || ''}`).join('|');
+          const evSig = () => JSON.stringify({ c: state.evalConfig, s: (state.evalSupervisors || []).length, e: (state.evalEmployees || []).length, cr: (state.evalCriteria || []).map((x) => `${x.id}:${x.name}`).join('|'), ev: (state.evaluations || []).map((x) => `${x.id}:${x.totalScore}:${x.updatedAt || ''}`).join('|') });
           const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.rejectNote || ''}:${x.updatedAt || ''}`).join('|');
           const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
           const prevUnreadIds = currentUser ? new Set((state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser)).map((m) => m.id)) : new Set();
-          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), c: state.cleanStartAt || '' });
+          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
           applyMergedSnapshot(merged);
           await persistState();
-          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), c: state.cleanStartAt || '' });
+          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), c: state.cleanStartAt || '' });
+          if (typeof starsDisplayActive !== 'undefined' && starsDisplayActive && beforeStr !== afterStr) {
+            renderStarsDisplayContent();
+          }
           if (currentUser) {
             const newlyArrived = (state.adminMessages || []).filter((m) => m.createdById !== currentUser.id && isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser) && !prevUnreadIds.has(m.id));
             if (newlyArrived.length) {
@@ -1660,6 +1664,7 @@
     if (activeView === 'print-queue') return renderPrintQueue(mc);
     if (activeView === 'offer-sheets') return renderOfferSheets(mc);
     if (activeView === 'admin-messages') return renderAdminMessages(mc);
+    if (activeView === 'eval-hub') return renderEvalHub(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -2556,7 +2561,8 @@
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               ${invStatus(inv) === 'received' && canRevertInvoice()
-                ? `<button type="button" class="btn btn-danger-outline btn-sm" id="inv-det-revert">↩ استرجاع إلى غير مستلمة</button>`
+                ? `<button type="button" class="btn btn-outline btn-sm" id="inv-det-edit">✎ تعديل الفاتورة</button>
+                   <button type="button" class="btn btn-danger-outline btn-sm" id="inv-det-revert">↩ إرجاع لغير مستلمة</button>`
                 : ''}
               <button type="button" class="btn btn-primary btn-sm" id="inv-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="back-to-folders">← العودة إلى المجلدات</button>
@@ -2571,6 +2577,8 @@
 
       host.querySelector('#back-to-folders').onclick = () => { stateObj.openedId = null; setDocTitleForInvoice(null); rerender(); };
       host.querySelector('#inv-det-pdf').onclick = () => printInvoicePDF(inv.id);
+      const edBtn = host.querySelector('#inv-det-edit');
+      if (edBtn) edBtn.onclick = () => openEditReceivedInvoiceModal(inv.id, () => rerender());
       const revBtn = host.querySelector('#inv-det-revert');
       if (revBtn) revBtn.onclick = () => openRevertInvoiceModal(inv.id, () => {
         stateObj.openedId = null;
@@ -5494,7 +5502,8 @@
               ${isDone
                 ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-undo">إرجاع إلى غير مشتغلة</button>`
                 : `<button type="button" class="btn btn-success btn-sm" id="de-det-done">✓ مشتغلة — نقل لفواتير مشتغلة</button>`}
-              ${canRevertInvoice() ? `<button type="button" class="btn btn-danger-outline btn-sm" id="de-det-revert">↩ استرجاع لغير مستلمة</button>` : ''}
+              ${canRevertInvoice() ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-edit">✎ تعديل</button>
+              <button type="button" class="btn btn-danger-outline btn-sm" id="de-det-revert">↩ إرجاع لغير مستلمة</button>` : ''}
               <button type="button" class="btn btn-primary btn-sm" id="de-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="de-back-btn">← العودة إلى الإدخال</button>
             </div>
@@ -5507,6 +5516,8 @@
       `;
       mc.querySelector('#de-back-btn').onclick = () => { dataEntryState.openedId = null; setDocTitleForInvoice(null); renderDataEntry(mc); };
       mc.querySelector('#de-det-pdf').onclick = () => printInvoicePDF(inv.id);
+      const deEdBtn = mc.querySelector('#de-det-edit');
+      if (deEdBtn) deEdBtn.onclick = () => openEditReceivedInvoiceModal(inv.id, () => renderDataEntry(mc));
       const deRevBtn = mc.querySelector('#de-det-revert');
       if (deRevBtn) deRevBtn.onclick = () => openRevertInvoiceModal(inv.id, () => {
         dataEntryState.openedId = null;
