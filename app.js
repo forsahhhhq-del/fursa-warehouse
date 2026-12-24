@@ -34,6 +34,7 @@
     { key: 'view_cost', label: 'عرض التكلفة' },
     { key: 'report_stock', label: 'عرض التقارير' },
     { key: 'export_pdf', label: 'تصدير PDF / Excel' },
+    { key: 'admin_messages', label: 'رسائل الإدارة (إرسال ومتابعة)' },
     { key: 'manage_users', label: 'إدارة المستخدمين' },
   ];
 
@@ -463,6 +464,7 @@
     if (k === 'barcode_print') return perms.includes('barcode_print') || perms.includes('manage_users');
     if (k === 'print_approval') return perms.includes('print_approval') || perms.includes('manage_users');
     if (k === 'offer_sheets') return perms.includes('offer_sheets') || perms.includes('manage_users');
+    if (k === 'admin_messages') return perms.includes('admin_messages') || perms.includes('manage_users');
     return perms.includes(k);
   };
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
@@ -523,6 +525,26 @@
     });
   }
 
+  function mergeAdminMessages(a = [], b = [], deletedIds = []) {
+    const delSet = new Set(deletedIds || []);
+    const map = new Map();
+    for (const msg of [...(a || []), ...(b || [])]) {
+      if (!msg || !msg.id || delSet.has(msg.id)) continue;
+      const prev = map.get(msg.id);
+      if (!prev) {
+        map.set(msg.id, { ...msg, reads: { ...(msg.reads || {}) }, completions: { ...(msg.completions || {}) } });
+        continue;
+      }
+      const tPrev = String(prev.updatedAt || prev.createdAt || '');
+      const tNew = String(msg.updatedAt || msg.createdAt || '');
+      const base = tNew >= tPrev ? msg : prev;
+      const mergedReads = { ...(prev.reads || {}), ...(msg.reads || {}) };
+      const mergedComps = { ...(prev.completions || {}), ...(msg.completions || {}) };
+      map.set(msg.id, { ...base, reads: mergedReads, completions: mergedComps });
+    }
+    return [...map.values()].sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  }
+
   function buildSnapshot() {
     return {
       roles: state.roles || [],
@@ -532,6 +554,7 @@
       deletedRequestedIds: state.deletedRequestedIds || [],
       deletedBarcodeIds: state.deletedBarcodeIds || [],
       deletedOfferTemplateIds: state.deletedOfferTemplateIds || [],
+      deletedMessageIds: state.deletedMessageIds || [],
       cleanStartAt: state.cleanStartAt || '',
       invoices: state.invoices || [],
       items: state.items || [],
@@ -540,6 +563,7 @@
       requestedItems: state.requestedItems || [],
       barcodeQueue: state.barcodeQueue || [],
       offerTemplates: state.offerTemplates || [],
+      adminMessages: state.adminMessages || [],
       customGroups: state.customGroups || [],
     };
   }
@@ -553,6 +577,7 @@
     const deletedRequestedIds = [...new Set([...(serverSnap.deletedRequestedIds || []), ...(localSnap.deletedRequestedIds || [])])];
     const deletedBarcodeIds = [...new Set([...(serverSnap.deletedBarcodeIds || []), ...(localSnap.deletedBarcodeIds || [])])];
     const deletedOfferTemplateIds = [...new Set([...(serverSnap.deletedOfferTemplateIds || []), ...(localSnap.deletedOfferTemplateIds || [])])];
+    const deletedMessageIds = [...new Set([...(serverSnap.deletedMessageIds || []), ...(localSnap.deletedMessageIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -571,6 +596,7 @@
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedOfferTemplates = mergeById(serverSnap.offerTemplates, localSnap.offerTemplates, deletedOfferTemplateIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedAdminMessages = mergeAdminMessages(serverSnap.adminMessages, localSnap.adminMessages, deletedMessageIds);
     const mergedCustomGroups = mergeById(serverSnap.customGroups, localSnap.customGroups);
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items));
@@ -605,6 +631,7 @@
       deletedRequestedIds,
       deletedBarcodeIds,
       deletedOfferTemplateIds,
+      deletedMessageIds,
       cleanStartAt,
       invoices: mergedInvoices,
       items: mergedItems,
@@ -613,6 +640,7 @@
       requestedItems: mergedRequestedItems,
       barcodeQueue: mergedBarcodeQueue,
       offerTemplates: mergedOfferTemplates,
+      adminMessages: mergedAdminMessages,
       customGroups: mergedCustomGroups,
     };
   }
@@ -626,6 +654,7 @@
     if (Array.isArray(snap.deletedRequestedIds)) state.deletedRequestedIds = snap.deletedRequestedIds;
     if (Array.isArray(snap.deletedBarcodeIds)) state.deletedBarcodeIds = snap.deletedBarcodeIds;
     if (Array.isArray(snap.deletedOfferTemplateIds)) state.deletedOfferTemplateIds = snap.deletedOfferTemplateIds;
+    if (Array.isArray(snap.deletedMessageIds)) state.deletedMessageIds = snap.deletedMessageIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (Array.isArray(snap.invoices)) state.invoices = snap.invoices;
     if (Array.isArray(snap.items)) state.items = snap.items;
@@ -634,6 +663,7 @@
     if (Array.isArray(snap.requestedItems)) state.requestedItems = snap.requestedItems;
     if (Array.isArray(snap.barcodeQueue)) state.barcodeQueue = snap.barcodeQueue;
     if (Array.isArray(snap.offerTemplates)) state.offerTemplates = snap.offerTemplates;
+    if (Array.isArray(snap.adminMessages)) state.adminMessages = snap.adminMessages;
     if (Array.isArray(snap.customGroups)) state.customGroups = snap.customGroups;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
@@ -735,13 +765,23 @@
           const reqSig = () => (state.requestedItems || []).map((x) => `${x.id}:${x.status || ''}:${x.groupId || ''}:${x.updatedAt || ''}`).join('|');
           const retSig = () => (state.returns || []).map((x) => `${x.id}:${x.handoverStatus || ''}:${x.updatedAt || ''}`).join('|');
           const cgSig = () => (state.customGroups || []).map((x) => `${x.id}:${x.no}:${x.name}`).join('|');
+          const msgSig = () => (state.adminMessages || []).map((x) => `${x.id}:${x.active !== false}:${Object.keys(x.reads || {}).length}:${Object.keys(x.completions || {}).length}:${x.updatedAt || ''}`).join('|');
           const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.rejectNote || ''}:${x.updatedAt || ''}`).join('|');
           const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
-          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), c: state.cleanStartAt || '' });
+          const prevUnreadIds = currentUser ? new Set((state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser)).map((m) => m.id)) : new Set();
+          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
           applyMergedSnapshot(merged);
           await persistState();
-          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), c: state.cleanStartAt || '' });
+          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), c: state.cleanStartAt || '' });
+          if (currentUser) {
+            const newlyArrived = (state.adminMessages || []).filter((m) => m.createdById !== currentUser.id && isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser) && !prevUnreadIds.has(m.id));
+            if (newlyArrived.length) {
+              const nm = newlyArrived[0];
+              const tLbl = nm.type === 'task' ? 'مهمة جديدة' : (nm.type === 'praise' ? 'رسالة تحفيز' : 'طلب جديد');
+              toast(`📩 ${tLbl} من الإدارة: ${nm.title || nm.body.slice(0, 40)}`, nm.type === 'praise' ? 'success' : 'warning');
+            }
+          }
           if (currentUser && (forceRender || (beforeStr !== afterStr && !isEditingForm()))) {
             renderTopNav();
             renderMain();
@@ -1001,10 +1041,13 @@
     entry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
+    msg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
   };
 
   let usersPermsTab = 'users'; // users | permissions
   let opsMenuOpen = false;
+  const msgState = { tab: 'active' }; // active | archived | all
+  const msgDraft = { type: 'task', targetType: 'all', targetGroupId: '', targetUserId: '', isPublicPraise: true, title: '', body: '', expiresAt: '' };
   const dataEntryState = { statusTab: 'pending', supplier: '', date: '', openedId: null };
   let entryReportFilter = 'ALL'; // ALL | DONE | PENDING
   const reqState = { tab: 'pending', q: '', section: 'all', groupId: 'all' };
@@ -1070,6 +1113,7 @@
     if (hasPerm('barcode_print')) tabs.push({ id: 'barcode-print', label: '7- طباعة الباركود', icon: OPS_ICONS.barcode, active: activeView === 'barcode-print' });
     if (hasPerm('print_approval')) tabs.push({ id: 'print-queue', label: pqPendingCnt > 0 ? `8- الطباعة (${pqPendingCnt})` : '8- الطباعة', icon: OPS_ICONS.printer, active: activeView === 'print-queue' });
     if (hasPerm('offer_sheets')) tabs.push({ id: 'offer-sheets', label: '9- أوراق العرض', icon: OPS_ICONS.offer, active: activeView === 'offer-sheets' });
+    if (hasPerm('admin_messages')) tabs.push({ id: 'admin-messages', label: '10- رسائل الإدارة', icon: OPS_ICONS.msg, active: activeView === 'admin-messages' });
 
     nav.classList.remove('hidden');
     nav.innerHTML = tabs.map((t) => `
@@ -1117,6 +1161,7 @@
     if (activeView === 'barcode-print') return renderBarcodePrint(mc);
     if (activeView === 'print-queue') return renderPrintQueue(mc);
     if (activeView === 'offer-sheets') return renderOfferSheets(mc);
+    if (activeView === 'admin-messages') return renderAdminMessages(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -1425,7 +1470,332 @@
   let folderSearchDate = '';
   let openedInvoiceId = null;
 
-  /* ---------- FIRST SCREEN AFTER LOGIN: Clean Numbered 1–9 Menu ---------- */
+  /* ---------- Manager Messages (رسائل الإدارة: مهام / طلبات / مديح وتحفيز) ---------- */
+  function isMessageExpired(m) {
+    if (!m || !m.expiresAt) return false;
+    return String(m.expiresAt).slice(0, 10) < todayISO();
+  }
+  function isMessageActive(m) {
+    return Boolean(m && m.active !== false && !isMessageExpired(m));
+  }
+  function isMessageForUser(m, u = currentUser) {
+    if (!m || !u) return false;
+    if (!isMessageActive(m)) return false;
+    if (m.type === 'praise' && m.isPublicPraise) return true;
+    if (m.targetType === 'all') return true;
+    if (m.targetType === 'user') return m.targetUserId === u.id;
+    if (m.targetType === 'group') {
+      const allowed = Array.isArray(u.allowedGroups) ? u.allowedGroups : [];
+      if (allowed.length > 0) return allowed.includes(m.targetGroupId);
+      const grp = getGroupById(m.targetGroupId);
+      return Boolean(grp && u.section && u.section.trim() === grp.name);
+    }
+    return false;
+  }
+  function isMessageDoneForUser(m, u = currentUser) {
+    if (!m || !u) return false;
+    if (m.type === 'task') return Boolean(m.completions && m.completions[u.id]);
+    return Boolean(m.reads && m.reads[u.id]);
+  }
+  function getTargetUsersForMessage(m) {
+    const activeUsers = (state.users || []).filter((u) => u && u.active !== false);
+    if (m.type === 'praise' && m.isPublicPraise) return activeUsers;
+    if (m.targetType === 'all') return activeUsers;
+    if (m.targetType === 'user') return activeUsers.filter((u) => u.id === m.targetUserId);
+    if (m.targetType === 'group') {
+      const grp = getGroupById(m.targetGroupId);
+      return activeUsers.filter((u) => {
+        const allowed = Array.isArray(u.allowedGroups) ? u.allowedGroups : [];
+        if (allowed.length > 0) return allowed.includes(m.targetGroupId);
+        return Boolean(grp && u.section && u.section.trim() === grp.name);
+      });
+    }
+    return [];
+  }
+  function msgTypeMeta(type) {
+    if (type === 'task') return { label: 'مهمة', icon: '📌', cls: 'task', btn: '✓ تم الإنجاز' };
+    if (type === 'praise') return { label: 'مديح وتحفيز', icon: '⭐', cls: 'praise', btn: '⭐ شكراً / اطلعت' };
+    return { label: 'طلب', icon: '📋', cls: 'request', btn: '✓ تمت القراءة / جاري التنفيذ' };
+  }
+  function buildFrontMessagesHTML() {
+    if (!currentUser) return '';
+    const msgs = (state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser));
+    if (!msgs.length) return '';
+    return `<div class="admin-msgs-stack">
+      ${msgs.map((m) => {
+        const meta = msgTypeMeta(m.type);
+        const pubNote = (m.type === 'praise' && m.isPublicPraise && m.targetType === 'user' && m.targetLabel)
+          ? ` — موجَّهة إلى: ${esc(m.targetLabel)}`
+          : '';
+        return `
+          <div class="admin-msg-card ${meta.cls}">
+            <div class="admin-msg-head">
+              <span class="admin-msg-type-pill ${meta.cls}">${meta.icon} ${esc(meta.label)} من الإدارة</span>
+              <span class="admin-msg-meta">${esc(m.createdByName || 'المدير')} · ${fmtDT(m.createdAt)}${pubNote}</span>
+            </div>
+            ${m.title ? `<div class="admin-msg-title">${esc(m.title)}</div>` : ''}
+            <div class="admin-msg-body">${esc(m.body)}</div>
+            <div class="admin-msg-foot">
+              <span class="admin-msg-meta">${m.expiresAt ? `سارية حتى: ${esc(m.expiresAt)}` : 'رسالة مثبّتة في المقدمة'}</span>
+              <button type="button" class="btn ${m.type === 'task' ? 'btn-orange' : (m.type === 'praise' ? 'btn-success' : 'btn-primary')} btn-sm" data-amsg-ack="${esc(m.id)}">${esc(meta.btn)}</button>
+            </div>
+          </div>`;
+      }).join('')}
+    </div>`;
+  }
+  function bindFrontMessages(root, rerenderFn) {
+    root.querySelectorAll('[data-amsg-ack]').forEach((btn) => {
+      btn.onclick = async () => {
+        const msg = (state.adminMessages || []).find((x) => x.id === btn.dataset.amsgAck);
+        if (!msg || !currentUser) return;
+        const now = new Date().toISOString();
+        if (!msg.reads) msg.reads = {};
+        msg.reads[currentUser.id] = { name: currentUser.name, at: now };
+        if (msg.type === 'task') {
+          if (!msg.completions) msg.completions = {};
+          msg.completions[currentUser.id] = { name: currentUser.name, at: now };
+        }
+        msg.updatedAt = now;
+        queueOp(msg.type === 'task' ? `إنجاز مهمة: ${msg.title || msg.body.slice(0, 25)}` : `قراءة رسالة إدارة`);
+        await persistState();
+        toast(msg.type === 'task' ? `أحسنت يا ${currentUser.name}! تم تسجيل إنجاز المهمة ✓` : (msg.type === 'praise' ? `تسلم يا ${currentUser.name}! بالتوفيق دائماً ⭐` : 'تم تأكيد استلام الطلب ✓'), 'success');
+        if (rerenderFn) rerenderFn();
+      };
+    });
+  }
+
+  /* ---------- 10- رسائل الإدارة (إرسال ومتابعة للمدير) ---------- */
+  function renderAdminMessages(mc) {
+    if (!hasPerm('admin_messages')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إرسال رسائل الإدارة.</div>`; return; }
+    if (!Array.isArray(state.adminMessages)) state.adminMessages = [];
+    if (!Array.isArray(state.deletedMessageIds)) state.deletedMessageIds = [];
+
+    const allGroups = getGroups();
+    const activeUsers = (state.users || []).filter((u) => u && u.active !== false);
+    if (!msgDraft.targetGroupId && allGroups[0]) msgDraft.targetGroupId = allGroups[0].id;
+    if (!msgDraft.targetUserId && activeUsers[0]) msgDraft.targetUserId = activeUsers[0].id;
+
+    const activeMsgs = state.adminMessages.filter((m) => isMessageActive(m));
+    const archivedMsgs = state.adminMessages.filter((m) => !isMessageActive(m));
+    const shown = msgState.tab === 'active'
+      ? activeMsgs
+      : (msgState.tab === 'archived' ? archivedMsgs : state.adminMessages);
+
+    mc.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">10- رسائل الإدارة للموظفين</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="am-home-btn">← الرئيسية</button>
+        </div>
+        <div class="panel-body">
+          <div class="notice-box" style="margin-bottom:14px">
+            أرسل <strong>مهمة</strong> أو <strong>طلب</strong> أو <strong>مديح وتحفيز</strong> لتظهر مباشرة في <strong>أعلى الشاشة الرئيسية</strong> للموظفين المستهدفين، مع متابعة فورية لمن قرأها ومن أنجزها.
+          </div>
+          <form id="am-form">
+            <div class="input-group" style="margin-bottom:12px">
+              <label>نوع الرسالة *</label>
+              <div class="msg-type-grid">
+                <button type="button" class="msg-type-btn task ${msgDraft.type === 'task' ? 'active' : ''}" data-am-type="task">📌 مهمة</button>
+                <button type="button" class="msg-type-btn request ${msgDraft.type === 'request' ? 'active' : ''}" data-am-type="request">📋 طلب</button>
+                <button type="button" class="msg-type-btn praise ${msgDraft.type === 'praise' ? 'active' : ''}" data-am-type="praise">⭐ مديح وتحفيز</button>
+              </div>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="input-group">
+                <label for="am-target">إرسال إلى *</label>
+                <select id="am-target" class="form-control">
+                  <option value="all" ${msgDraft.targetType === 'all' ? 'selected' : ''}>جميع الموظفين</option>
+                  <option value="group" ${msgDraft.targetType === 'group' ? 'selected' : ''}>مجموعة / قسم محدد</option>
+                  <option value="user" ${msgDraft.targetType === 'user' ? 'selected' : ''}>موظف محدد</option>
+                </select>
+              </div>
+              ${msgDraft.targetType === 'group' ? `
+                <div class="input-group">
+                  <label for="am-grp">اختر المجموعة *</label>
+                  <select id="am-grp" class="form-control">
+                    ${allGroups.map((g) => `<option value="${esc(g.id)}" ${msgDraft.targetGroupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                  </select>
+                </div>` : ''}
+              ${msgDraft.targetType === 'user' ? `
+                <div class="input-group">
+                  <label for="am-user">اختر الموظف *</label>
+                  <select id="am-user" class="form-control">
+                    ${activeUsers.map((u) => `<option value="${esc(u.id)}" ${msgDraft.targetUserId === u.id ? 'selected' : ''}>${esc(u.name)} (${esc(getRole(u.roleId).name)})</option>`).join('')}
+                  </select>
+                </div>` : ''}
+              <div class="input-group">
+                <label for="am-title">عنوان مختصر (اختياري)</label>
+                <input id="am-title" class="form-control" placeholder="مثال: جرد قسم الملابس / شكر وتقدير" value="${esc(msgDraft.title)}" />
+              </div>
+              <div class="input-group">
+                <label for="am-exp">تاريخ الانتهاء (اختياري)</label>
+                <input id="am-exp" type="date" class="form-control tabular" value="${esc(msgDraft.expiresAt)}" />
+              </div>
+              <div class="input-group form-full">
+                <label for="am-body">نص الرسالة *</label>
+                <textarea id="am-body" class="form-control" rows="3" placeholder="اكتب المهمة أو الطلب أو رسالة الشكر والتحفيز هنا..." required>${esc(msgDraft.body)}</textarea>
+              </div>
+              ${msgDraft.type === 'praise' && msgDraft.targetType === 'user' ? `
+                <div class="input-group form-full">
+                  <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+                    <input type="checkbox" id="am-public" ${msgDraft.isPublicPraise ? 'checked' : ''} style="width:18px;height:18px;accent-color:#059669" />
+                    <span>إظهار هذا المديح <strong>لجميع الموظفين</strong> في المقدمة لتشجيع الفريق</span>
+                  </label>
+                </div>` : ''}
+            </div>
+            <div style="margin-top:14px">
+              <button type="submit" class="btn btn-primary btn-lg">📨 إرسال الرسالة الآن</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="inv-status-tabs">
+        <button type="button" class="inv-status-tab ${msgState.tab === 'active' ? 'active-received' : ''}" data-am-tab="active">
+          <span>الرسائل النشطة</span>
+          <span class="inv-status-count tabular">${fmtNum(activeMsgs.length)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${msgState.tab === 'archived' ? 'active-pending' : ''}" data-am-tab="archived">
+          <span>المؤرشفة / المنتهية</span>
+          <span class="inv-status-count tabular">${fmtNum(archivedMsgs.length)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${msgState.tab === 'all' ? 'active-received' : ''}" data-am-tab="all" style="${msgState.tab === 'all' ? 'background:linear-gradient(135deg,#334155,#0f172a);' : ''}">
+          <span>الكل</span>
+          <span class="inv-status-count tabular">${fmtNum(state.adminMessages.length)}</span>
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">متابعة الرسائل والقراءة والإنجاز (${shown.length})</h3>
+        </div>
+        <div class="panel-body">
+          ${shown.length === 0 ? `<div class="empty-state">لا توجد رسائل في هذا القسم حالياً.</div>` : `
+            <div class="msg-track-list">
+              ${shown.map((m) => {
+                const meta = msgTypeMeta(m.type);
+                const targets = getTargetUsersForMessage(m);
+                const reads = Object.values(m.reads || {});
+                const comps = Object.values(m.completions || {});
+                const act = isMessageActive(m);
+                return `
+                  <div class="msg-track-card">
+                    <div class="admin-msg-head">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                        <span class="admin-msg-type-pill ${meta.cls}">${meta.icon} ${esc(meta.label)}</span>
+                        <span class="group-badge">إلى: ${esc(m.targetLabel || 'الكل')}</span>
+                        ${m.type === 'praise' && m.isPublicPraise && m.targetType === 'user' ? `<span class="badge badge-success">ظاهرة للجميع</span>` : ''}
+                        ${!act ? `<span class="badge badge-neutral">${isMessageExpired(m) ? 'منتهية' : 'مؤرشفة'}</span>` : ''}
+                      </div>
+                      <span class="muted" style="font-size:11.5px">${fmtDT(m.createdAt)}${m.expiresAt ? ` · حتى ${esc(m.expiresAt)}` : ''}</span>
+                    </div>
+                    ${m.title ? `<div class="admin-msg-title">${esc(m.title)}</div>` : ''}
+                    <div class="admin-msg-body">${esc(m.body)}</div>
+                    <div class="msg-track-stats">
+                      <span class="badge badge-neutral tabular">اطّلع عليها: ${fmtNum(reads.length)} / ${fmtNum(Math.max(targets.length, reads.length))}</span>
+                      ${m.type === 'task' ? `<span class="badge badge-success tabular">أنجزها: ${fmtNum(comps.length)} / ${fmtNum(Math.max(targets.length, comps.length))}</span>` : ''}
+                      <div style="margin-right:auto;display:flex;gap:6px;flex-wrap:wrap">
+                        <button type="button" class="btn btn-outline btn-xs" data-am-toggle="${esc(m.id)}">${m.active === false ? 'إعادة تفعيل' : 'أرشفة'}</button>
+                        <button type="button" class="btn btn-danger-outline btn-xs" data-am-del="${esc(m.id)}">حذف</button>
+                      </div>
+                    </div>
+                    ${(reads.length || comps.length) ? `
+                      <details class="msg-receipt-details">
+                        <summary>عرض الأسماء والأوقات</summary>
+                        <div class="msg-receipt-names">
+                          ${(m.type === 'task' ? comps : reads).map((r) => `<span class="badge badge-success">${esc(r.name)} · ${fmtDT(r.at)}</span>`).join('')}
+                        </div>
+                      </details>` : ''}
+                  </div>`;
+              }).join('')}
+            </div>`}
+        </div>
+      </div>
+    `;
+
+    mc.querySelector('#am-home-btn').onclick = () => go('home');
+    mc.querySelectorAll('[data-am-type]').forEach((b) => {
+      b.onclick = () => { msgDraft.type = b.dataset.amType; renderAdminMessages(mc); };
+    });
+    mc.querySelector('#am-target').onchange = (e) => { msgDraft.targetType = e.target.value; renderAdminMessages(mc); };
+    const grpSel = mc.querySelector('#am-grp'); if (grpSel) grpSel.onchange = (e) => { msgDraft.targetGroupId = e.target.value; };
+    const usrSel = mc.querySelector('#am-user'); if (usrSel) usrSel.onchange = (e) => { msgDraft.targetUserId = e.target.value; };
+    mc.querySelector('#am-title').oninput = (e) => { msgDraft.title = e.target.value; };
+    mc.querySelector('#am-exp').onchange = (e) => { msgDraft.expiresAt = e.target.value; };
+    mc.querySelector('#am-body').oninput = (e) => { msgDraft.body = e.target.value; };
+    const pubChk = mc.querySelector('#am-public'); if (pubChk) pubChk.onchange = (e) => { msgDraft.isPublicPraise = e.target.checked; };
+
+    mc.querySelector('#am-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const body = msgDraft.body.trim();
+      if (!body) { toast('اكتب نص الرسالة أولاً', 'warning'); return mc.querySelector('#am-body').focus(); }
+      let targetLabel = 'جميع الموظفين';
+      if (msgDraft.targetType === 'group') {
+        const g = getGroupById(msgDraft.targetGroupId);
+        targetLabel = g ? `${g.no} - ${g.name}` : 'مجموعة';
+      } else if (msgDraft.targetType === 'user') {
+        const u = state.users.find((x) => x.id === msgDraft.targetUserId);
+        targetLabel = u ? u.name : 'موظف';
+      }
+      const now = new Date().toISOString();
+      state.adminMessages.unshift({
+        id: uid('msg'),
+        type: msgDraft.type,
+        title: msgDraft.title.trim(),
+        body,
+        targetType: msgDraft.targetType,
+        targetGroupId: msgDraft.targetType === 'group' ? msgDraft.targetGroupId : '',
+        targetUserId: msgDraft.targetType === 'user' ? msgDraft.targetUserId : '',
+        targetLabel,
+        isPublicPraise: msgDraft.type === 'praise' && (msgDraft.targetType === 'all' || Boolean(msgDraft.isPublicPraise)),
+        expiresAt: msgDraft.expiresAt || '',
+        active: true,
+        createdById: currentUser.id,
+        createdByName: currentUser.name,
+        createdAt: now,
+        updatedAt: now,
+        reads: {},
+        completions: {},
+      });
+      queueOp(`إرسال رسالة إدارة (${msgTypeMeta(msgDraft.type).label}) إلى: ${targetLabel}`);
+      await persistState();
+      msgDraft.title = ''; msgDraft.body = ''; msgDraft.expiresAt = '';
+      msgState.tab = 'active';
+      toast(`تم إرسال الرسالة بنجاح إلى «${targetLabel}» ستظهر لهم في المقدمة فوراً`, 'success');
+      renderAdminMessages(mc);
+    };
+
+    mc.querySelectorAll('[data-am-tab]').forEach((b) => {
+      b.onclick = () => { msgState.tab = b.dataset.amTab; renderAdminMessages(mc); };
+    });
+    mc.querySelectorAll('[data-am-toggle]').forEach((b) => {
+      b.onclick = async () => {
+        const m = state.adminMessages.find((x) => x.id === b.dataset.amToggle);
+        if (!m) return;
+        m.active = m.active === false;
+        m.updatedAt = new Date().toISOString();
+        queueOp(`${m.active ? 'تفعيل' : 'أرشفة'} رسالة إدارة`);
+        await persistState();
+        toast(m.active ? 'تمت إعادة تفعيل الرسالة' : 'تمت أرشفة الرسالة', 'success');
+        renderAdminMessages(mc);
+      };
+    });
+    mc.querySelectorAll('[data-am-del]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.amDel;
+        if (!confirm('هل تريد حذف هذه الرسالة نهائياً؟')) return;
+        state.adminMessages = state.adminMessages.filter((x) => x.id !== id);
+        if (!state.deletedMessageIds.includes(id)) state.deletedMessageIds.push(id);
+        queueOp('حذف رسالة إدارة');
+        await persistState();
+        toast('تم حذف الرسالة', 'warning');
+        renderAdminMessages(mc);
+      };
+    });
+  }
+
+  /* ---------- FIRST SCREEN AFTER LOGIN: Clean Numbered 1–10 Menu + Pinned Manager Messages ---------- */
   function renderHome(mc) {
     mainFoldersState.openedId = null;
     const role = getRole(currentUser?.roleId);
@@ -1436,6 +1806,7 @@
     const overdueRetCount = getOverdueReturns().length;
     const pqPendingCnt = (state.barcodeQueue || []).filter((x) => x.status !== 'printed' && x.status !== 'rejected').length;
     const reqPendingCnt = (state.requestedItems || []).filter((x) => canAccessGroup(x) && x.status !== 'done' && x.status !== 'unavailable').length;
+    const activeMsgsCnt = (state.adminMessages || []).filter((m) => isMessageActive(m)).length;
 
     const hasOps = hasPerm('add_invoice') || hasPerm('add_return') || hasPerm('view_invoices') || hasPerm('keeper_receive');
     const opsBadge = pendingInvCount + pendRetCount;
@@ -1452,12 +1823,14 @@
     if (hasPerm('barcode_print')) items.push({ num: '7', id: 'barcode-print', title: 'طباعة الباركود', sub: 'قراءة وحفظ وإرسال للطباعة', icon: OPS_ICONS.barcode, color: 'purple', badge: 0 });
     if (hasPerm('print_approval')) items.push({ num: '8', id: 'print-queue', title: 'الطباعة', sub: 'مراجعة المحاسب وطباعة الملصقات', icon: OPS_ICONS.printer, color: '', badge: pqPendingCnt > 0 ? pqPendingCnt : 0 });
     if (hasPerm('offer_sheets')) items.push({ num: '9', id: 'offer-sheets', title: 'أوراق العرض', sub: 'طباعة عروض A4 ونصف A4', icon: OPS_ICONS.offer, color: 'emerald', badge: 0 });
+    if (hasPerm('admin_messages')) items.push({ num: '10', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال مهام وطلبات وتحفيز', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt > 0 ? activeMsgsCnt : 0 });
 
     if (!items.length) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
       return;
     }
 
+    const frontMsgsHTML = buildFrontMessagesHTML();
     const alertsHTML = buildAlertBannersHTML();
     const userGroups = getUserAllowedGroups();
     const grpInfo = userGroups ? ` · المجموعات: ${userGroups.map((g) => getGroupLabel(g)).join('، ')}` : '';
@@ -1470,6 +1843,7 @@
         </div>
         ${hasPerm('view_invoices') ? `<button type="button" class="btn btn-outline btn-sm" id="home-quick-folders">فتح مجلدات الفواتير</button>` : ''}
       </div>
+      ${frontMsgsHTML}
       ${alertsHTML}
       <div class="home-menu-grid">
         ${items.map((it) => `
@@ -1483,6 +1857,7 @@
       </div>
     `;
 
+    bindFrontMessages(mc, () => renderHome(mc));
     bindAlertBanners(mc);
     const qf = mc.querySelector('#home-quick-folders');
     if (qf) qf.onclick = () => { mainFoldersState.openedId = null; go('today-invoices'); };
