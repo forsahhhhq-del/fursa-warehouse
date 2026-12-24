@@ -182,6 +182,19 @@
   // Step-by-step Invoice Entry Draft
   let draftInv = null;
   function resetDraftInv(targetInv = null) {
+    const savedItems = (targetInv && Array.isArray(targetInv.savedDraftItems) && targetInv.savedDraftItems.length)
+      ? targetInv.savedDraftItems.map((x, idx) => ({
+          key: x.key || uid('d'),
+          itemNo: x.itemNo || String(idx + 1),
+          name: x.name || '',
+          supplierName: x.supplierName || targetInv.supplierName || '',
+          qty: Number(x.qty || x.initialQty || 1),
+          cost: (x.cost !== null && x.cost !== undefined && x.cost !== '') ? Number(x.cost) : ((x.unitCost !== null && x.unitCost !== undefined && x.unitCost !== '') ? Number(x.unitCost) : null),
+          groupId: x.groupId || targetInv.groupId || '',
+          groupName: x.groupName || targetInv.groupName || '',
+          photo: x.photo || '',
+        }))
+      : [];
     draftInv = {
       receivingInvoiceId: targetInv ? targetInv.id : null,
       supplierName: targetInv ? (targetInv.supplierName || '') : '',
@@ -191,14 +204,14 @@
       photo: targetInv ? (targetInv.photo || '') : '',
       groupId: targetInv ? (targetInv.groupId || '') : '',
       // Current item fields being added
-      itemNo: '1',
+      itemNo: String(savedItems.length + 1),
       itemName: '',
       itemQty: '',
       itemCost: '',
       itemGroupId: targetInv ? (targetInv.groupId || '') : '',
       itemPhoto: '',
       // Accumulated items list below!
-      items: [],
+      items: savedItems,
     };
   }
 
@@ -507,14 +520,13 @@
       if (!prev) { map.set(inv.id, inv); continue; }
       const ps = invStatus(prev);
       const ns = invStatus(inv);
-      if (ns === 'received' && ps === 'pending') {
+      const tp = String(prev.updatedAt || prev.revertedAt || prev.entryDoneAt || prev.receivedAt || prev.createdAt || '');
+      const tn = String(inv.updatedAt || inv.revertedAt || inv.entryDoneAt || inv.receivedAt || inv.createdAt || '');
+      if (tn > tp) {
         map.set(inv.id, inv);
-      } else if (ns === ps) {
-        const tp = String(prev.updatedAt || prev.entryDoneAt || prev.receivedAt || prev.createdAt || '');
-        const tn = String(inv.updatedAt || inv.entryDoneAt || inv.receivedAt || inv.createdAt || '');
-        if (tn > tp || (tn === tp && invEntryStatus(inv) === 'done' && invEntryStatus(prev) !== 'done')) {
-          map.set(inv.id, inv);
-        }
+      } else if (tn === tp) {
+        if (ns === 'received' && ps === 'pending') map.set(inv.id, inv);
+        else if (ns === ps && invEntryStatus(inv) === 'done' && invEntryStatus(prev) !== 'done') map.set(inv.id, inv);
       }
     }
     return [...map.values()].sort((x, y) => {
@@ -555,6 +567,7 @@
       deletedBarcodeIds: state.deletedBarcodeIds || [],
       deletedOfferTemplateIds: state.deletedOfferTemplateIds || [],
       deletedMessageIds: state.deletedMessageIds || [],
+      deletedItemIds: state.deletedItemIds || [],
       cleanStartAt: state.cleanStartAt || '',
       invoices: state.invoices || [],
       items: state.items || [],
@@ -578,6 +591,7 @@
     const deletedBarcodeIds = [...new Set([...(serverSnap.deletedBarcodeIds || []), ...(localSnap.deletedBarcodeIds || [])])];
     const deletedOfferTemplateIds = [...new Set([...(serverSnap.deletedOfferTemplateIds || []), ...(localSnap.deletedOfferTemplateIds || [])])];
     const deletedMessageIds = [...new Set([...(serverSnap.deletedMessageIds || []), ...(localSnap.deletedMessageIds || [])])];
+    const deletedItemIds = [...new Set([...(serverSnap.deletedItemIds || []), ...(localSnap.deletedItemIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -599,7 +613,7 @@
     const mergedAdminMessages = mergeAdminMessages(serverSnap.adminMessages, localSnap.adminMessages, deletedMessageIds);
     const mergedCustomGroups = mergeById(serverSnap.customGroups, localSnap.customGroups);
 
-    const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items));
+    const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
     const recTotals = new Map();
     const retTotals = new Map();
     for (const r of mergedReceipts) {
@@ -632,6 +646,7 @@
       deletedBarcodeIds,
       deletedOfferTemplateIds,
       deletedMessageIds,
+      deletedItemIds,
       cleanStartAt,
       invoices: mergedInvoices,
       items: mergedItems,
@@ -655,6 +670,7 @@
     if (Array.isArray(snap.deletedBarcodeIds)) state.deletedBarcodeIds = snap.deletedBarcodeIds;
     if (Array.isArray(snap.deletedOfferTemplateIds)) state.deletedOfferTemplateIds = snap.deletedOfferTemplateIds;
     if (Array.isArray(snap.deletedMessageIds)) state.deletedMessageIds = snap.deletedMessageIds;
+    if (Array.isArray(snap.deletedItemIds)) state.deletedItemIds = snap.deletedItemIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (Array.isArray(snap.invoices)) state.invoices = snap.invoices;
     if (Array.isArray(snap.items)) state.items = snap.items;
@@ -1136,6 +1152,101 @@
     if (!inv) { toast('لم يتم العثور على الفاتورة', 'error'); return; }
     resetDraftInv(inv);
     go('receive-invoice');
+  }
+
+  const canRevertInvoice = () => canReceiveInvoice() || hasPerm('data_entry') || hasPerm('manage_users');
+
+  function openRevertInvoiceModal(invId, onDone) {
+    if (!canRevertInvoice()) { toast('ليس لديك صلاحية استرجاع الفاتورة', 'warning'); return; }
+    const inv = state.invoices.find((i) => i.id === invId);
+    if (!inv || invStatus(inv) !== 'received') return;
+    if (!Array.isArray(state.deletedItemIds)) state.deletedItemIds = [];
+
+    const invItems = state.items.filter((x) => x.invoiceId === inv.id);
+    const touchedIds = new Set();
+    for (const r of (state.receipts || [])) if (r.itemId) touchedIds.add(r.itemId);
+    for (const rt of (state.returns || [])) if (rt.itemId) touchedIds.add(rt.itemId);
+    const touchedItems = invItems.filter((x) => touchedIds.has(x.id) || Number(x.receivedQty || 0) > 0 || Number(x.returnedQty || 0) > 0);
+    const movableItems = invItems.filter((x) => !touchedItems.some((t) => t.id === x.id));
+    const grpLbl = getGroupLabel(inv);
+
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal">
+      <div class="modal-header">
+        <h3>↩ استرجاع الفاتورة إلى «غير مستلمة»</h3>
+        <button type="button" class="btn btn-outline btn-xs" id="rv-x">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="receive-summary-bar" style="margin-bottom:12px">
+          <div class="receive-summary-item"><small>رقم الفاتورة</small><strong class="tabular" style="color:var(--brand-red-dark)">${esc(inv.invoiceNo)}</strong></div>
+          <div class="receive-summary-item"><small>المورد</small><strong>${esc(inv.supplierName)}</strong></div>
+          ${grpLbl ? `<div class="receive-summary-item"><small>المجموعة</small><strong>${esc(grpLbl)}</strong></div>` : ''}
+          <div class="receive-summary-item"><small>الأصناف</small><strong class="tabular">${fmtNum(invItems.length)}</strong></div>
+        </div>
+        ${touchedItems.length > 0 ? `
+          <div class="notice-box" style="margin-bottom:12px;background:#fef2f2;border-color:#fecaca;color:#991b1b">
+            <strong>تنبيه مهم:</strong> يوجد <strong>${fmtNum(touchedItems.length)}</strong> صنف تم استلامه مسبقاً من مشرف قسم أو تسجيل مرتجع عليه؛ ستبقى هذه الأصناف محفوظة في سجل المخزون لحماية الأرصدة، بينما ستُحفظ بقية الأصناف (${fmtNum(movableItems.length)}) للتعديل عند إعادة الاستلام.
+          </div>` : `
+          <div class="notice-box" style="margin-bottom:12px">
+            ستعود الفاتورة إلى مجلد <strong>«فواتير غير مستلمة»</strong> وتختفي مؤقتاً من <strong>«الإدخال»</strong>، مع <strong>الاحتفاظ بكل الأصناف والصور والمجموعة</strong> (${fmtNum(movableItems.length)} صنف) لتعديلها مباشرة عند إعادة الاستلام بدون إعادة التصوير من الصفر.
+          </div>`}
+        <div class="input-group">
+          <label for="rv-note">سبب الاسترجاع / الملاحظة للتصحيح (اختياري)</label>
+          <input id="rv-note" class="form-control" placeholder="مثال: خطأ في المجموعة / كمية ناقصة / صورة غير واضحة" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="rv-cancel">إلغاء</button>
+        <button type="button" class="btn btn-primary" id="rv-confirm">↩ تأكيد الاسترجاع إلى غير مستلمة</button>
+      </div>
+    </div></div>`;
+
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#rv-x').onclick = close;
+    root.querySelector('#rv-cancel').onclick = close;
+    root.querySelector('#rv-confirm').onclick = async () => {
+      const note = root.querySelector('#rv-note').value.trim();
+      const now = new Date().toISOString();
+
+      if (movableItems.length > 0) {
+        const preservedDraft = movableItems.map((x, idx) => ({
+          key: uid('d'),
+          itemNo: x.itemNo || String(idx + 1),
+          name: x.name || '',
+          supplierName: x.supplierName || inv.supplierName || '',
+          qty: Number(x.initialQty || x.qty || 1),
+          cost: (x.unitCost !== null && x.unitCost !== undefined && x.unitCost !== '') ? Number(x.unitCost) : null,
+          groupId: x.groupId || inv.groupId || '',
+          groupName: x.groupName || inv.groupName || '',
+          photo: x.photo || '',
+        }));
+        const prevSaved = Array.isArray(inv.savedDraftItems) ? inv.savedDraftItems : [];
+        inv.savedDraftItems = [...prevSaved, ...preservedDraft];
+
+        const removeIds = new Set(movableItems.map((x) => x.id));
+        state.items = state.items.filter((x) => !removeIds.has(x.id));
+        for (const id of removeIds) {
+          if (!state.deletedItemIds.includes(id)) state.deletedItemIds.push(id);
+        }
+      }
+
+      inv.status = 'pending';
+      inv.entryStatus = 'pending';
+      inv.entryDoneAt = '';
+      inv.entryDoneByName = '';
+      inv.receivedAt = '';
+      inv.receivedByName = '';
+      inv.revertedAt = now;
+      inv.revertedByName = currentUser.name;
+      inv.revertNote = note;
+      inv.updatedAt = now;
+
+      queueOp(`استرجاع الفاتورة ${inv.invoiceNo} إلى غير مستلمة${note ? ` (${note})` : ''}`);
+      await persistState();
+      close();
+      toast(`تم استرجاع الفاتورة ${inv.invoiceNo} إلى «فواتير غير مستلمة» لتصحيح الاستلام`, 'warning');
+      if (typeof onDone === 'function') onDone(inv);
+    };
   }
 
   function go(view) {
@@ -2056,6 +2167,9 @@
               <span class="badge ${invStatus(inv) === 'received' ? 'badge-success' : 'badge-warning'}">${invStatus(inv) === 'received' ? 'مستلمة في المخازن' : 'غير مستلمة'}</span>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
+              ${invStatus(inv) === 'received' && canRevertInvoice()
+                ? `<button type="button" class="btn btn-danger-outline btn-sm" id="inv-det-revert">↩ استرجاع إلى غير مستلمة</button>`
+                : ''}
               <button type="button" class="btn btn-primary btn-sm" id="inv-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="back-to-folders">← العودة إلى المجلدات</button>
             </div>
@@ -2069,6 +2183,13 @@
 
       host.querySelector('#back-to-folders').onclick = () => { stateObj.openedId = null; setDocTitleForInvoice(null); rerender(); };
       host.querySelector('#inv-det-pdf').onclick = () => printInvoicePDF(inv.id);
+      const revBtn = host.querySelector('#inv-det-revert');
+      if (revBtn) revBtn.onclick = () => openRevertInvoiceModal(inv.id, () => {
+        stateObj.openedId = null;
+        stateObj.statusTab = 'pending';
+        setDocTitleForInvoice(null);
+        rerender();
+      });
       bindInvoiceDetailControls(host, inv, rerender);
       return;
     }
@@ -2155,6 +2276,7 @@
             ${list.map((inv) => {
               const tIso = inv.createdAt || inv.date;
               const tLvl = elapsedLevel(tIso);
+              const savedCnt = Array.isArray(inv.savedDraftItems) ? inv.savedDraftItems.length : 0;
               return `
               <div class="inv-folder-card pending-card">
                 <span class="inv-folder-icon pending-icon">
@@ -2163,6 +2285,7 @@
                 <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
                   <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
                   <span class="badge badge-warning">غير مستلمة</span>
+                  ${inv.revertedAt ? `<span class="badge badge-red">↩ مسترجعة للتعديل</span>` : ''}
                   ${tIso ? `<span class="timer-pill ${tLvl}" data-live-timer="${esc(tIso)}" data-live-prefix="منذ ">منذ ${fmtElapsed(tIso)}</span>` : ''}
                 </div>
                 <span class="inv-folder-supplier">${esc(inv.supplierName)}</span>
@@ -2170,7 +2293,9 @@
                   <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
                   <span class="badge badge-orange tabular">${fmtNum(inv.cartons || 0)} كرتون</span>
                   ${inv.photo && hasPerm('invoice_photo') ? `<span class="badge badge-success">📷 مرفقة صورة</span>` : ''}
+                  ${savedCnt > 0 ? `<span class="badge badge-neutral tabular">${fmtNum(savedCnt)} أصناف محفوظة</span>` : ''}
                 </span>
+                ${inv.revertNote ? `<div class="notice-box" style="width:100%;padding:6px 9px;font-size:11.5px;background:#fef2f2;border-color:#fecaca;color:#991b1b"><strong>سبب الاسترجاع:</strong> ${esc(inv.revertNote)}${inv.revertedByName ? ` — (${esc(inv.revertedByName)})` : ''}</div>` : ''}
                 ${inv.createdByName ? `<div class="muted" style="font-size:11px">أُضيفت بواسطة: ${esc(inv.createdByName)}</div>` : ''}
                 ${canRecv
                   ? `<div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:4px">
@@ -2187,6 +2312,20 @@
             const inv = state.invoices.find((i) => i.id === btn.dataset.quickRecv);
             if (!inv) return;
             const now = new Date().toISOString();
+            if (Array.isArray(inv.savedDraftItems) && inv.savedDraftItems.length) {
+              const reposted = inv.savedDraftItems.map((x) => ({
+                id: uid('it'), invoiceId: inv.id, invoiceNo: inv.invoiceNo, supplierName: inv.supplierName,
+                itemNo: x.itemNo || '1', name: x.name, initialQty: Number(x.qty || 1), receivedQty: 0, returnedQty: 0,
+                remainingQty: Number(x.qty || 1), unitCost: (x.cost !== null && x.cost !== undefined && x.cost !== '') ? Number(x.cost) : null,
+                groupId: x.groupId || inv.groupId || '', groupName: x.groupName || inv.groupName || '',
+                photo: x.photo || '', createdAt: now,
+              }));
+              state.items.unshift(...reposted);
+            }
+            inv.savedDraftItems = [];
+            inv.revertNote = '';
+            inv.revertedAt = '';
+            inv.revertedByName = '';
             inv.status = 'received';
             if (!inv.entryStatus) inv.entryStatus = 'pending';
             inv.receivedAt = now;
@@ -2204,6 +2343,7 @@
         return;
       }
 
+      const canRev = canRevertInvoice();
       gridHost.innerHTML = `
         <div class="inv-folders-grid">
           ${list.map((inv) => {
@@ -2211,7 +2351,7 @@
             const isEntryDone = invEntryStatus(inv) === 'done';
             const grpLbl = getGroupLabel(inv);
             return `
-              <button type="button" class="inv-folder-card" data-open-inv="${inv.id}">
+              <div class="inv-folder-card" style="cursor:pointer" data-open-inv="${inv.id}">
                 <span class="inv-folder-icon">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                 </span>
@@ -2226,15 +2366,26 @@
                   ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
                   <span class="badge badge-orange tabular">${count} أصناف</span>
                 </span>
-              </button>`;
+                <div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:6px">
+                  <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-open-inv="${inv.id}">عرض</button>
+                  ${canRev ? `<button type="button" class="btn btn-danger-outline btn-sm" style="flex:1.2" data-rev-inv="${inv.id}">↩ استرجاع</button>` : ''}
+                </div>
+              </div>`;
           }).join('')}
         </div>`;
 
       gridHost.querySelectorAll('[data-open-inv]').forEach((card) => {
-        card.onclick = () => {
+        card.onclick = (e) => {
+          if (e.target.closest('[data-rev-inv]')) return;
           stateObj.openedId = card.dataset.openInv;
           rerender();
           window.scrollTo({ top: 0, behavior: 'instant' });
+        };
+      });
+      gridHost.querySelectorAll('[data-rev-inv]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          openRevertInvoiceModal(btn.dataset.revInv, () => rerender());
         };
       });
     };
@@ -2427,8 +2578,14 @@
             <div class="receive-summary-item"><small>اسم المورد</small><strong>${esc(inv.supplierName)}</strong></div>
             <div class="receive-summary-item"><small>عدد الكراتين</small><strong class="tabular">${fmtNum(inv.cartons || 0)} كرتون</strong></div>
             <div class="receive-summary-item"><small>التاريخ</small><strong class="tabular">${esc(inv.date)}</strong></div>
-            <span class="badge badge-warning" style="margin-right:auto">قيد الاستلام</span>
+            <span class="badge badge-warning" style="margin-right:auto">${inv.revertedAt ? '↩ إعادة استلام للتصحيح' : 'قيد الاستلام'}</span>
           </div>
+          ${inv.revertedAt ? `
+            <div class="notice-box" style="margin-top:12px;background:#fef2f2;border-color:#fecaca;color:#991b1b">
+              <strong>فاتورة مسترجعة للتصحيح${inv.revertedByName ? ` (${esc(inv.revertedByName)})` : ''}:</strong>
+              ${inv.revertNote ? esc(inv.revertNote) : 'تم استرجاعها من المستلمة لإعادة الاستلام بشكل صحيح.'}
+              ${draftInv.items.length ? ` — تم تحميل <strong>${fmtNum(draftInv.items.length)}</strong> أصناف سابقة بالأسفل لتعديلها.` : ''}
+            </div>` : ''}
 
           <div class="up-groups-box" style="margin-top:16px">
             <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
@@ -4938,6 +5095,7 @@
               ${isDone
                 ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-undo">إرجاع إلى غير مشتغلة</button>`
                 : `<button type="button" class="btn btn-success btn-sm" id="de-det-done">✓ مشتغلة — نقل لفواتير مشتغلة</button>`}
+              ${canRevertInvoice() ? `<button type="button" class="btn btn-danger-outline btn-sm" id="de-det-revert">↩ استرجاع لغير مستلمة</button>` : ''}
               <button type="button" class="btn btn-primary btn-sm" id="de-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="de-back-btn">← العودة إلى الإدخال</button>
             </div>
@@ -4950,6 +5108,12 @@
       `;
       mc.querySelector('#de-back-btn').onclick = () => { dataEntryState.openedId = null; setDocTitleForInvoice(null); renderDataEntry(mc); };
       mc.querySelector('#de-det-pdf').onclick = () => printInvoicePDF(inv.id);
+      const deRevBtn = mc.querySelector('#de-det-revert');
+      if (deRevBtn) deRevBtn.onclick = () => openRevertInvoiceModal(inv.id, () => {
+        dataEntryState.openedId = null;
+        setDocTitleForInvoice(null);
+        renderDataEntry(mc);
+      });
       const doneBtn = mc.querySelector('#de-det-done');
       if (doneBtn) doneBtn.onclick = async () => {
         const now = new Date().toISOString();
@@ -5086,6 +5250,7 @@
                     ? `<button type="button" class="btn btn-outline btn-sm" style="flex:1;color:var(--success);border-color:var(--success-border);background:var(--success-bg);" data-de-undo="${inv.id}">✓ مشتغلة (تراجع)</button>`
                     : `<button type="button" class="btn btn-success btn-sm" style="flex:1;" data-de-done="${inv.id}">✓ مشتغلة</button>`}
                   <button type="button" class="btn btn-outline btn-sm" data-de-open="${inv.id}">عرض</button>
+                  ${canRevertInvoice() ? `<button type="button" class="btn btn-danger-outline btn-sm" data-de-rev="${inv.id}" title="استرجاع الفاتورة إلى غير مستلمة">↩ استرجاع</button>` : ''}
                 </div>
               </div>`;
           }).join('')}
@@ -5097,6 +5262,9 @@
           renderDataEntry(mc);
           window.scrollTo({ top: 0, behavior: 'instant' });
         };
+      });
+      host.querySelectorAll('[data-de-rev]').forEach((btn) => {
+        btn.onclick = () => openRevertInvoiceModal(btn.dataset.deRev, () => renderDataEntry(mc));
       });
       host.querySelectorAll('[data-de-done]').forEach((btn) => {
         btn.onclick = async () => {
