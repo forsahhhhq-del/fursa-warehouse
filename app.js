@@ -2155,6 +2155,172 @@
     }
   }
 
+  /* ---------- Barcode-Named Image Export Helpers (for Onyx Pro item-images folder) ---------- */
+  function sanitizeBarcodeFileBase(raw) {
+    const cleaned = String(normDigits(raw || ''))
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .replace(/\s+/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 64);
+    return cleaned || 'barcode';
+  }
+
+  function dataUrlToUint8(dataUrl) {
+    const str = String(dataUrl || '');
+    const m = str.match(/^data:([^;]+);base64,(.+)$/);
+    if (!m) return null;
+    const mime = m[1].toLowerCase();
+    const ext = mime.includes('png') ? 'png' : (mime.includes('webp') ? 'webp' : 'jpg');
+    const bin = atob(m[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return { bytes, mime, ext };
+  }
+
+  function getBarcodePhotoFilename(barcode, dataUrl = '') {
+    const base = sanitizeBarcodeFileBase(barcode);
+    let ext = 'jpg';
+    if (dataUrl && /^data:image\/png/i.test(dataUrl)) ext = 'png';
+    else if (dataUrl && /^data:image\/webp/i.test(dataUrl)) ext = 'webp';
+    return `${base}.${ext}`;
+  }
+
+  const CRC32_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function buildStoreZipBytes(files) {
+    const enc = new TextEncoder();
+    const parts = [];
+    const central = [];
+    let offset = 0;
+    const now = new Date();
+    const dosTime = ((now.getHours() & 0x1f) << 11) | ((now.getMinutes() & 0x3f) << 5) | ((now.getSeconds() >> 1) & 0x1f);
+    const dosDate = (((Math.max(1980, now.getFullYear()) - 1980) & 0x7f) << 9) | (((now.getMonth() + 1) & 0x0f) << 5) | (now.getDate() & 0x1f);
+
+    for (const f of files) {
+      const nameBytes = enc.encode(f.name);
+      const data = f.bytes;
+      const sum = crc32(data);
+      const lfh = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(lfh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true); // UTF-8 filename flag
+      lv.setUint16(8, 0, true); // STORE (no compression)
+      lv.setUint16(10, dosTime, true);
+      lv.setUint16(12, dosDate, true);
+      lv.setUint32(14, sum, true);
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lfh.set(nameBytes, 30);
+      parts.push(lfh, data);
+
+      const cdh = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(cdh.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, dosTime, true);
+      cv.setUint16(14, dosDate, true);
+      cv.setUint32(16, sum, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      cdh.set(nameBytes, 46);
+      central.push(cdh);
+
+      offset += lfh.length + data.length;
+    }
+
+    const cdStart = offset;
+    let cdSize = 0;
+    for (const c of central) { parts.push(c); cdSize += c.length; }
+
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, cdStart, true);
+    ev.setUint16(20, 0, true);
+    parts.push(eocd);
+
+    const totalLen = parts.reduce((s, p) => s + p.length, 0);
+    const out = new Uint8Array(totalLen);
+    let pos = 0;
+    for (const p of parts) { out.set(p, pos); pos += p.length; }
+    return out;
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      if (a.parentNode) a.parentNode.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 1500);
+  }
+
+  function downloadBarcodePhoto(it) {
+    if (!it || !it.photo) return toast('لا توجد صورة لهذا الصنف', 'warning');
+    const parsed = dataUrlToUint8(it.photo);
+    if (!parsed) return toast('تعذر قراءة بيانات الصورة', 'error');
+    const filename = `${sanitizeBarcodeFileBase(it.barcode)}.${parsed.ext}`;
+    triggerBlobDownload(new Blob([parsed.bytes], { type: parsed.mime }), filename);
+    toast(`تم حفظ الصورة باسم: ${filename}`, 'success');
+  }
+
+  function downloadAllBarcodePhotosZip(list) {
+    const usedNames = new Map();
+    const files = [];
+    for (const it of list) {
+      if (!it || !it.photo) continue;
+      const parsed = dataUrlToUint8(it.photo);
+      if (!parsed) continue;
+      const base = sanitizeBarcodeFileBase(it.barcode);
+      const count = (usedNames.get(base) || 0) + 1;
+      usedNames.set(base, count);
+      const name = count === 1 ? `${base}.${parsed.ext}` : `${base}_${count}.${parsed.ext}`;
+      files.push({ name, bytes: parsed.bytes });
+    }
+    if (!files.length) return toast('لا توجد صور محفوظة في القائمة الحالية', 'warning');
+    const zipBytes = buildStoreZipBytes(files);
+    const zipName = `onyx-barcode-images-${todayISO()}.zip`;
+    triggerBlobDownload(new Blob([zipBytes], { type: 'application/zip' }), zipName);
+    toast(`تم تحميل ${fmtNum(files.length)} صورة بأسماء الباركود داخل ${zipName}`, 'success');
+  }
+
   function getKnownSections() {
     const s = new Set(['الإدارة', 'المنظفات', 'الأدوات المنزلية', 'المواد الغذائية', 'العطور والتجميل', 'الملابس', 'الألعاب', 'الكهربائيات']);
     (state.users || []).forEach((u) => { if (u.section && u.section.trim()) s.add(u.section.trim()); });
@@ -2450,12 +2616,13 @@
               </div>
               <div id="bc-live-preview" class="form-full ${bcDraft.barcode.trim() ? '' : 'hidden'}"></div>
               <div class="input-group form-full">
-                <label>صورة الصنف (اختياري)</label>
+                <label>صورة الصنف * <span class="muted" style="font-weight:600;font-size:11.5px">(إلزامي — تُحفظ تلقائياً باسم رقم الباركود لسهولة ربطها في أونكس)</span></label>
                 <div class="photo-upload-box">
-                  ${bcDraft.photo ? `<img src="${esc(bcDraft.photo)}" class="photo-upload-preview" data-zoom="${esc(bcDraft.photo)}" data-cap="${esc(bcDraft.barcode || 'صورة الصنف')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">بدون صورة</div>`}
+                  ${bcDraft.photo ? `<img src="${esc(bcDraft.photo)}" class="photo-upload-preview" data-zoom="${esc(bcDraft.photo)}" data-cap="${esc(bcDraft.barcode ? getBarcodePhotoFilename(bcDraft.barcode, bcDraft.photo) : 'صورة الصنف')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px;border-color:var(--brand-red-border);color:var(--brand-red-dark)">صورة *</div>`}
                   <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="bc-cam" /></label>
                   <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="bc-file" /></label>
                   ${bcDraft.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="bc-photo-del">حذف</button>` : ''}
+                  ${bcDraft.photo ? `<span class="badge badge-neutral tabular" dir="ltr" id="bc-photo-name-pill">${esc(bcDraft.barcode.trim() ? getBarcodePhotoFilename(bcDraft.barcode, bcDraft.photo) : 'barcode.jpg')}</span>` : ''}
                   <button type="submit" class="btn btn-primary" style="margin-right:auto;min-width:165px">حفظ في طباعة البراكيد</button>
                 </div>
               </div>
@@ -2484,6 +2651,7 @@
         <div class="panel-header">
           <h3 class="panel-title">قسم طباعة البراكيد (<span id="bc-list-cnt">0</span>)</h3>
           <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button type="button" class="btn btn-outline btn-sm" id="bc-dl-all-imgs-btn" title="تحميل كل الصور داخل ملف مضغوط ZIP باسم رقم الباركود">تحميل الصور لأونكس (ZIP)</button>
             ${pendingCnt > 0 ? `<button type="button" class="btn btn-success btn-sm" id="bc-mark-all-btn">تحديد الكل كمطبوع</button>` : ''}
             <button type="button" class="btn btn-primary btn-sm" id="bc-print-all-btn">طباعة البراكيد PDF</button>
           </div>
@@ -2497,7 +2665,13 @@
       </div>
     `;
 
+    const updatePhotoNamePill = () => {
+      const pill = mc.querySelector('#bc-photo-name-pill');
+      if (pill) pill.textContent = bcDraft.barcode.trim() ? getBarcodePhotoFilename(bcDraft.barcode, bcDraft.photo) : 'barcode.jpg';
+    };
+
     const drawLivePreview = () => {
+      updatePhotoNamePill();
       const box = mc.querySelector('#bc-live-preview');
       if (!box) return;
       const code = normDigits(bcDraft.barcode || '');
@@ -2524,7 +2698,7 @@
       if (bcState.tab === 'pending') list = list.filter((x) => x.status !== 'printed');
       if (bcState.tab === 'printed') list = list.filter((x) => x.status === 'printed');
       const q = (bcState.q || '').trim().toLowerCase();
-      if (q) list = list.filter((x) => `${x.barcode || ''} ${x.name || ''}`.toLowerCase().includes(q));
+      if (q) list = list.filter((x) => `${x.barcode || ''} ${x.name || ''} ${x.photoName || ''}`.toLowerCase().includes(q));
       return list;
     };
 
@@ -2534,7 +2708,7 @@
       if (cntEl) cntEl.textContent = list.length;
       const host = mc.querySelector('#bc-grid-host');
       if (!list.length) {
-        host.innerHTML = `<div class="empty-state">لا توجد أصناف في قسم طباعة البراكيد حالياً — امسح الباركود بالكاميرا أو أدخله بالأعلى ثم اضغط «حفظ».</div>`;
+        host.innerHTML = `<div class="empty-state">لا توجد أصناف في قسم طباعة البراكيد حالياً — امسح الباركود بالكاميرا وأرفق صورة الصنف بالأعلى ثم اضغط «حفظ».</div>`;
         return;
       }
       host.innerHTML = `
@@ -2542,16 +2716,18 @@
           ${list.map((it) => {
             const isPrinted = it.status === 'printed';
             const fmtLabel = getBarcodeFormatLabel(it.barcode);
+            const fname = getBarcodePhotoFilename(it.barcode, it.photo);
             return `
               <div class="barcode-card ${isPrinted ? 'is-printed' : ''}">
                 <div class="barcode-card-top">
-                  ${it.photo ? `<img src="${esc(it.photo)}" class="barcode-thumb" data-zoom="${esc(it.photo)}" data-cap="${esc(it.barcode)}" />` : `<div class="item-thumb-ph" style="width:58px;height:58px;flex-shrink:0">بدون</div>`}
+                  ${it.photo ? `<img src="${esc(it.photo)}" class="barcode-thumb" data-zoom="${esc(it.photo)}" data-cap="${esc(fname)}" />` : `<div class="item-thumb-ph" style="width:58px;height:58px;flex-shrink:0">بدون</div>`}
                   <div style="min-width:0;flex:1">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
                       <strong class="tabular" dir="ltr" style="font-size:15px;color:var(--brand-red-dark)">${esc(it.barcode)}</strong>
                       <span class="badge ${isPrinted ? 'badge-success' : 'badge-warning'}">${isPrinted ? '✓ مطبوع' : 'بانتظار الطباعة'}</span>
                     </div>
                     ${it.name ? `<div style="font-weight:700;font-size:13px;margin-top:2px">${esc(it.name)}</div>` : ''}
+                    ${it.photo ? `<div class="muted tabular" dir="ltr" style="font-size:11px;margin-top:2px;text-align:right">📁 ${esc(fname)}</div>` : ''}
                     <div class="muted" style="font-size:11px;margin-top:2px">${fmtLabel} · ${esc(it.createdByName || '')}${it.createdAt ? ` · ${fmtDT(it.createdAt)}` : ''}</div>
                   </div>
                 </div>
@@ -2569,6 +2745,7 @@
 
                 <div style="display:flex;flex-wrap:wrap;gap:6px">
                   <button type="button" class="btn btn-primary btn-xs" style="flex:1" data-bc-print="${it.id}">طباعة</button>
+                  ${it.photo ? `<button type="button" class="btn btn-outline btn-xs" data-bc-dl-img="${it.id}" title="حفظ الصورة باسم ${esc(fname)}">حفظ الصورة</button>` : ''}
                   <button type="button" class="btn ${isPrinted ? 'btn-outline' : 'btn-success'} btn-xs" style="flex:1" data-bc-toggle="${it.id}">${isPrinted ? 'إرجاع' : '✓ تمت الطباعة'}</button>
                   <button type="button" class="btn btn-danger-outline btn-xs" data-bc-del="${it.id}">حذف</button>
                 </div>
@@ -2577,6 +2754,12 @@
         </div>`;
 
       bindZoom(host);
+      host.querySelectorAll('[data-bc-dl-img]').forEach((b) => {
+        b.onclick = () => {
+          const it = state.barcodeQueue.find((x) => x.id === b.dataset.bcDlImg);
+          if (it) downloadBarcodePhoto(it);
+        };
+      });
       host.querySelectorAll('[data-bc-inc]').forEach((b) => {
         b.onclick = async () => {
           const it = state.barcodeQueue.find((x) => x.id === b.dataset.bcInc); if (!it) return;
@@ -2666,9 +2849,9 @@
 
     const handleBcPhoto = async (e) => {
       const f = e.target.files?.[0]; if (!f) return;
-      bcDraft.photo = await compressImg(f, 540, 0.76);
+      bcDraft.photo = await compressImg(f, 720, 0.82);
       renderBarcodePrint(mc);
-      toast('تم إرفاق صورة الصنف', 'success');
+      toast(`تم إرفاق صورة الصنف (${bcDraft.barcode.trim() ? getBarcodePhotoFilename(bcDraft.barcode, bcDraft.photo) : 'ستُحفظ باسم الباركود'})`, 'success');
     };
     mc.querySelector('#bc-cam').onchange = handleBcPhoto;
     mc.querySelector('#bc-file').onchange = handleBcPhoto;
@@ -2678,24 +2861,30 @@
     mc.querySelector('#bc-add-form').onsubmit = async (e) => {
       e.preventDefault();
       const barcode = normDigits(bcDraft.barcode);
-      if (!barcode) { toast('أدخل رقم باركود الصنف', 'warning'); return mc.querySelector('#bc-code').focus(); }
+      if (!barcode) { toast('امسح أو أدخل رقم باركود الصنف', 'warning'); return mc.querySelector('#bc-code').focus(); }
+      if (!bcDraft.photo) {
+        toast('يجب إضافة صورة الصنف أولاً قبل الحفظ للطباعة', 'warning');
+        return;
+      }
+      const photoName = getBarcodePhotoFilename(barcode, bcDraft.photo);
       const now = new Date().toISOString();
       state.barcodeQueue.unshift({
         id: uid('bc'),
         barcode,
         name: bcDraft.name.trim(),
         copies: Math.min(100, Math.max(1, Math.floor(Number(normDigits(bcDraft.copies)) || 1))),
-        photo: bcDraft.photo || '',
+        photo: bcDraft.photo,
+        photoName,
         status: 'pending',
         createdByName: currentUser.name,
         createdAt: now,
         updatedAt: now,
       });
-      queueOp(`إضافة باركود للطباعة: ${barcode}`);
+      queueOp(`إضافة باركود للطباعة: ${barcode} (${photoName})`);
       await persistState();
       bcDraft.barcode = ''; bcDraft.name = ''; bcDraft.copies = '1'; bcDraft.photo = '';
       bcState.tab = 'pending';
-      toast(`تم حفظ الباركود ${barcode} في قسم طباعة البراكيد`, 'success');
+      toast(`تم حفظ الباركود ${barcode} مع الصورة باسم ${photoName}`, 'success');
       renderBarcodePrint(mc);
     };
 
@@ -2703,6 +2892,9 @@
       b.onclick = () => { bcState.tab = b.dataset.bcTab; renderBarcodePrint(mc); };
     });
     mc.querySelector('#bc-search').oninput = (e) => { bcState.q = e.target.value; drawGrid(); };
+    mc.querySelector('#bc-dl-all-imgs-btn').onclick = () => {
+      downloadAllBarcodePhotosZip(getFiltered());
+    };
     mc.querySelector('#bc-print-all-btn').onclick = () => {
       const list = getFiltered();
       if (!list.length) return toast('لا توجد باركودات للطباعة', 'warning');
