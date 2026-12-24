@@ -7165,7 +7165,7 @@
           </div>
         </div>
 
-        <div style="text-align:center;font-size:14px;color:#fde68a;font-weight:700">${esc(dateStr)} · اليوم ${fmtNum(win.elapsedDays)} من ${fmtNum(win.totalDays)}</div>
+        <div class="stars-date-strip">${esc(dateStr)} · اليوم ${fmtNum(win.elapsedDays)} من ${fmtNum(win.totalDays)}</div>
 
         <div class="stars-podium">
           ${[1, 0, 2].map((pos) => {
@@ -7189,9 +7189,9 @@
         <div class="stars-race-panel">
           <div class="stars-race-head">
             <h3>🏁 سباق الأداء المباشر للموظفين</h3>
-            <span style="font-size:13px;color:#fdecec;font-weight:700">المتوسط من 100 نقطة</span>
+            <span class="stars-race-sub">المتوسط من 100 نقطة</span>
           </div>
-          ${ranked.length === 0 ? `<div style="text-align:center;padding:28px;color:#fde68a;font-size:16px;font-weight:700">لم تتم إضافة موظفين أو تقييمات بعد — ابدأ من «لوحة التحكم» داخل بند «11- تقييم الأداء».</div>` : ranked.map((r, idx) => {
+          ${ranked.length === 0 ? `<div class="stars-empty">لم تتم إضافة موظفين أو تقييمات بعد — ابدأ من «لوحة التحكم» داخل بند «11- تقييم الأداء».</div>` : ranked.map((r, idx) => {
             const rank = idx + 1;
             const widthPct = r.count > 0 ? Math.max(8, Math.min(100, r.avg)) : 0;
             const fillCls = idx === 0 ? 'r1' : (idx === 1 ? 'r2' : (idx === 2 ? 'r3' : ''));
