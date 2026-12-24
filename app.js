@@ -46,6 +46,16 @@
     'سبب آخر',
   ];
 
+  const DEFAULT_GROUPS = [
+    { id: 'g1', no: '1', name: 'ملابس' },
+    { id: 'g2', no: '2', name: 'أواني منزلية' },
+    { id: 'g3', no: '3', name: 'منظفات' },
+    { id: 'g4', no: '4', name: 'أحذية' },
+    { id: 'g5', no: '5', name: 'مفروشات' },
+    { id: 'g6', no: '6', name: 'أدوات تجميل' },
+    { id: 'g7', no: '7', name: 'مكتبية وقرطاسية' },
+  ];
+
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
@@ -78,8 +88,9 @@
         { id: 'r_aud', name: 'مراجع', permissions: ['view_invoices', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
       ],
       users: [
-        { id: 'u_100', name: 'مدير النظام', roleId: 'r_admin', userNo: '100', pin: '1234', section: 'الإدارة', permissions: PERMISSIONS.map((p) => p.key), active: true, updatedAt: now },
+        { id: 'u_100', name: 'مدير النظام', roleId: 'r_admin', userNo: '100', pin: '1234', section: 'الإدارة', allowedGroups: [], permissions: PERMISSIONS.map((p) => p.key), active: true, updatedAt: now },
       ],
+      customGroups: [],
       invoices: [],
       items: [],
       receipts: [],
@@ -177,15 +188,253 @@
       cartons: targetInv ? (targetInv.cartons ?? '') : '',
       date: targetInv ? (targetInv.date || todayISO()) : todayISO(),
       photo: targetInv ? (targetInv.photo || '') : '',
+      groupId: targetInv ? (targetInv.groupId || '') : '',
       // Current item fields being added
       itemNo: '1',
       itemName: '',
       itemQty: '',
       itemCost: '',
+      itemGroupId: targetInv ? (targetInv.groupId || '') : '',
       itemPhoto: '',
       // Accumulated items list below!
       items: [],
     };
+  }
+
+  /* ---------- Groups (المجموعات والأقسام) ---------- */
+  function getGroups() {
+    const custom = Array.isArray(state?.customGroups) ? state.customGroups : [];
+    const seen = new Set(DEFAULT_GROUPS.map((g) => g.id));
+    const extras = custom.filter((g) => g && g.id && g.name && !seen.has(g.id));
+    return [...DEFAULT_GROUPS, ...extras];
+  }
+  function getGroupById(id) {
+    if (!id) return null;
+    return getGroups().find((g) => g.id === id) || null;
+  }
+  function getGroupByName(name) {
+    const t = String(name || '').trim();
+    if (!t) return null;
+    return getGroups().find((g) => g.name.trim() === t || `${g.no} - ${g.name}` === t) || null;
+  }
+  function getGroupLabel(idOrObj) {
+    if (!idOrObj) return '';
+    if (typeof idOrObj === 'object') {
+      const g = idOrObj.groupId ? getGroupById(idOrObj.groupId) : (idOrObj.groupName ? getGroupByName(idOrObj.groupName) : null);
+      if (g) return `${g.no} - ${g.name}`;
+      if (idOrObj.groupName) return idOrObj.groupName;
+      return '';
+    }
+    const g = getGroupById(idOrObj) || getGroupByName(idOrObj);
+    return g ? `${g.no} - ${g.name}` : String(idOrObj);
+  }
+  function getUserAllowedGroups(u = currentUser) {
+    if (!u) return [];
+    const perms = getUserPerms(u);
+    if (perms.includes('manage_users')) return null; // admin sees all groups
+    if (Array.isArray(u.allowedGroups) && u.allowedGroups.length > 0) return u.allowedGroups;
+    return null; // unrestricted unless specific groups assigned
+  }
+  function canAccessGroup(obj, u = currentUser) {
+    const allowed = getUserAllowedGroups(u);
+    if (allowed === null) return true;
+    const gid = obj?.groupId || (obj?.groupName ? getGroupByName(obj.groupName)?.id : '') || (obj?.section ? getGroupByName(obj.section)?.id : '');
+    if (gid && allowed.includes(gid)) return true;
+    // Fallback match by legacy section name if no groupId yet
+    if (!obj?.groupId && obj?.section && u?.section && obj.section.trim() === u.section.trim()) return true;
+    return false;
+  }
+  function getSelectableGroupsForUser(u = currentUser) {
+    const all = getGroups();
+    const allowed = getUserAllowedGroups(u);
+    if (allowed === null) return all;
+    const filtered = all.filter((g) => allowed.includes(g.id));
+    return filtered.length ? filtered : all;
+  }
+  async function promptAddCustomGroup(onAdded) {
+    const root = document.getElementById('modal-root');
+    const nextNo = String(getGroups().length + 1);
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal"><div class="modal-header"><h3>إضافة مجموعة جديدة</h3><button class="btn btn-outline btn-xs" id="ng-x">✕</button></div><div class="modal-body">
+      <div class="input-group"><label>رقم المجموعة *</label><input id="ng-no" class="form-control tabular" value="${esc(nextNo)}" placeholder="مثال: 8" /></div>
+      <div class="input-group" style="margin-top:10px"><label>اسم المجموعة *</label><input id="ng-name" class="form-control" placeholder="مثال: كهربائيات أو ألعاب" /></div>
+    </div><div class="modal-footer"><button class="btn btn-outline" id="ng-cancel">إلغاء</button><button class="btn btn-primary" id="ng-save">حفظ المجموعة</button></div></div></div>`;
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#ng-x').onclick = close;
+    root.querySelector('#ng-cancel').onclick = close;
+    root.querySelector('#ng-save').onclick = async () => {
+      const no = normDigits(root.querySelector('#ng-no').value).trim() || nextNo;
+      const name = root.querySelector('#ng-name').value.trim();
+      if (!name) return toast('أدخل اسم المجموعة', 'warning');
+      const existing = getGroupByName(name);
+      if (existing) { close(); if (onAdded) onAdded(existing); return toast('المجموعة موجودة مسبقاً', 'warning'); }
+      if (!Array.isArray(state.customGroups)) state.customGroups = [];
+      const grp = { id: uid('g'), no, name, updatedAt: new Date().toISOString() };
+      state.customGroups.push(grp);
+      queueOp(`إضافة مجموعة جديدة: ${no} - ${name}`);
+      await persistState();
+      close();
+      toast(`تمت إضافة المجموعة «${no} - ${name}»`, 'success');
+      if (onAdded) onAdded(grp);
+    };
+  }
+
+  /* ---------- Elapsed Time & Motivational Alerts ---------- */
+  function fmtElapsedMs(ms) {
+    const safe = Math.max(0, Number(ms) || 0);
+    const totalMin = Math.floor(safe / 60000);
+    if (totalMin < 1) return 'أقل من دقيقة';
+    if (totalMin < 60) return `${fmtNum(totalMin)} دقيقة`;
+    const hours = Math.floor(totalMin / 60);
+    const mins = totalMin % 60;
+    if (hours < 24) return mins > 0 ? `${fmtNum(hours)} س و ${fmtNum(mins)} د` : `${fmtNum(hours)} ساعة`;
+    const days = Math.floor(hours / 24);
+    const remH = hours % 24;
+    return remH > 0 ? `${fmtNum(days)} يوم و ${fmtNum(remH)} س` : `${fmtNum(days)} يوم`;
+  }
+  function fmtElapsed(iso) {
+    if (!iso) return '—';
+    return fmtElapsedMs(Date.now() - new Date(iso).getTime());
+  }
+  function elapsedLevel(iso) {
+    if (!iso) return 'ok';
+    const hrs = (Date.now() - new Date(iso).getTime()) / 3600000;
+    if (hrs >= 12) return 'urgent';
+    if (hrs >= 2) return 'warn';
+    return 'ok';
+  }
+  function daysSince(iso) {
+    if (!iso) return 0;
+    return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
+  }
+  function isReturnLoaded(r) { return r && r.handoverStatus === 'loaded'; }
+  function getPendingReturns() { return (state.returns || []).filter((r) => !isReturnLoaded(r)); }
+  function getOverdueReturns() { return getPendingReturns().filter((r) => daysSince(r.createdAt) >= 1); }
+
+  const MOTIVATION_ENTRY = [
+    (name, n) => `يا ${name}، همّتك عالية! عندك ${fmtNum(n)} فاتورة بانتظار الإدخال — كل فاتورة تنجزها تسرّع شغل الفريق كله 💪`,
+    (name, n) => `بطل الإدخال ${name}! باقي ${fmtNum(n)} فاتورة في مجلد غير مشتغلة — ابدأ بالأقدم وقتاً واكسب التحدي 🚀`,
+    (name, n) => `أهلاً ${name}، إنجازك اليوم يفرق! ${fmtNum(n)} فاتورة جاهزة للترحيل، خلّصها بأسرع وقت ⭐`,
+    (name, n) => `يعطيك العافية يا ${name}! ${fmtNum(n)} فاتورة بانتظار لمستك السريعة في قسم الإدخال ✅`,
+  ];
+  const MOTIVATION_KEEPER = [
+    (name, n) => `يا ${name}، يعطيك العافية! عندك ${fmtNum(n)} فاتورة غير مستلمة بانتظار الاستلام والفرز حسب المجموعة 📦`,
+    (name, n) => `همّتك يا ${name}! استلام الفواتير أول بأول يسهّل عمل المشرفين وقسم الإدخال 🚀`,
+    (name, n) => `بارك الله فيك يا ${name}! ${fmtNum(n)} فاتورة واصلة للمخزن جاهزة الآن للاستلام ✨`,
+  ];
+  function pickMotiv(arr, name, n) {
+    const idx = Math.floor((new Date().getHours() + new Date().getDate() + n) % arr.length);
+    return arr[idx](name || 'زميلنا', n);
+  }
+  function oldestIso(list, field = 'createdAt') {
+    let best = '';
+    for (const x of list) {
+      const v = x[field] || x.createdAt || '';
+      if (v && (!best || v < best)) best = v;
+    }
+    return best;
+  }
+  function buildAlertBannersHTML() {
+    if (!currentUser) return '';
+    const blocks = [];
+    const name = currentUser.name || 'موظفنا';
+    if (hasPerm('data_entry')) {
+      const pendEntry = state.invoices.filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending');
+      if (pendEntry.length > 0) {
+        const old = oldestIso(pendEntry, 'receivedAt');
+        blocks.push(`
+          <div class="motiv-banner entry">
+            <div class="motiv-banner-text">
+              <strong>🔔 تنبيه قسم الإدخال — ${esc(name)}</strong>
+              <span>${esc(pickMotiv(MOTIVATION_ENTRY, name, pendEntry.length))}</span>
+              ${old ? `<div style="margin-top:4px;font-size:11.5px">⏱ أقدم فاتورة بانتظارك منذ: <strong data-live-timer="${esc(old)}">${fmtElapsed(old)}</strong></div>` : ''}
+            </div>
+            <button type="button" class="btn btn-orange btn-sm" data-alert-go="data-entry">فتح الإدخال (${fmtNum(pendEntry.length)})</button>
+          </div>`);
+      }
+    }
+    if (canReceiveInvoice()) {
+      const pendInv = state.invoices.filter((i) => invStatus(i) === 'pending');
+      if (pendInv.length > 0) {
+        const old = oldestIso(pendInv, 'createdAt');
+        blocks.push(`
+          <div class="motiv-banner keeper">
+            <div class="motiv-banner-text">
+              <strong>📦 تنبيه أمين المخازن — ${esc(name)}</strong>
+              <span>${esc(pickMotiv(MOTIVATION_KEEPER, name, pendInv.length))}</span>
+              ${old ? `<div style="margin-top:4px;font-size:11.5px">⏱ أقدم فاتورة غير مستلمة منذ: <strong data-live-timer="${esc(old)}">${fmtElapsed(old)}</strong></div>` : ''}
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-alert-go="pending-invoices">استلام الفواتير (${fmtNum(pendInv.length)})</button>
+          </div>`);
+      }
+    }
+    if (hasPerm('add_return') || hasPerm('report_stock')) {
+      const pendRet = getPendingReturns();
+      if (pendRet.length > 0) {
+        const overdue = getOverdueReturns();
+        blocks.push(`
+          <div class="motiv-banner returns">
+            <div class="motiv-banner-text">
+              <strong>⚠ تذكير يومي بالمرتجعات غير المحمّلة للمورد</strong>
+              <span>يوجد <strong>${fmtNum(pendRet.length)}</strong> مرتجع لم يُحمّل للمورد بعد${overdue.length > 0 ? ` — منها <strong>${fmtNum(overdue.length)} متأخرة ليوم أو أكثر!</strong>` : ' (مسجلة اليوم).'}</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${('Notification' in window && Notification.permission === 'default') ? `<button type="button" class="btn btn-outline btn-xs" id="enable-notif-btn">تفعيل تنبيهات الجوال</button>` : ''}
+              <button type="button" class="btn btn-danger-outline btn-sm" data-alert-go="returns">متابعة المرتجعات</button>
+            </div>
+          </div>`);
+      }
+    }
+    return blocks.join('');
+  }
+  function bindAlertBanners(root) {
+    root.querySelectorAll('[data-alert-go]').forEach((b) => {
+      b.onclick = () => {
+        const t = b.dataset.alertGo;
+        if (t === 'pending-invoices') {
+          mainFoldersState.statusTab = 'pending';
+          mainFoldersState.openedId = null;
+          go('today-invoices');
+          return;
+        }
+        if (t === 'data-entry') {
+          dataEntryState.statusTab = 'pending';
+          dataEntryState.openedId = null;
+        }
+        go(t);
+      };
+    });
+    const nb = root.querySelector('#enable-notif-btn');
+    if (nb && 'Notification' in window) {
+      nb.onclick = async () => {
+        try {
+          const perm = await Notification.requestPermission();
+          toast(perm === 'granted' ? 'تم تفعيل تنبيهات الجوال بنجاح' : 'لم يتم منح إذن التنبيهات', perm === 'granted' ? 'success' : 'warning');
+          nb.remove();
+        } catch { toast('المتصفح لا يدعم التنبيهات هنا', 'warning'); }
+      };
+    }
+  }
+  function maybeSendDailyBrowserReminder() {
+    if (!currentUser) return;
+    try {
+      const key = `forsah_daily_alert_${todayISO()}_${currentUser.id}`;
+      if (localStorage.getItem(key)) return;
+      const pendRet = hasPerm('add_return') ? getPendingReturns().length : 0;
+      const overdueRet = hasPerm('add_return') ? getOverdueReturns().length : 0;
+      const pendEntry = hasPerm('data_entry') ? state.invoices.filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending').length : 0;
+      const pendInv = canReceiveInvoice() ? state.invoices.filter((i) => invStatus(i) === 'pending').length : 0;
+      const parts = [];
+      if (pendInv > 0) parts.push(`${pendInv} فاتورة غير مستلمة`);
+      if (pendEntry > 0) parts.push(`${pendEntry} فاتورة غير مشتغلة`);
+      if (pendRet > 0) parts.push(`${pendRet} مرتجع بانتظار التحميل للمورد${overdueRet ? ` (${overdueRet} متأخر)` : ''}`);
+      if (!parts.length) return;
+      localStorage.setItem(key, '1');
+      const msg = `يا ${currentUser.name}: لديك ${parts.join(' · ')}`;
+      toast(msg, overdueRet > 0 ? 'error' : 'warning');
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try { new Notification('تذكير يومي — مركز فرصة للتخفيضات', { body: msg, icon: 'assets/icon-192.png' }); } catch {}
+      }
+    } catch {}
   }
 
   const fmtCost = (n) => {
@@ -218,24 +467,13 @@
   };
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
   const canViewReports = () => hasPerm('report_stock') || hasPerm('export_pdf') || hasPerm('invoice_photo') || hasPerm('add_invoice') || hasPerm('add_return');
-  const getDefaultLandingView = () => {
-    if (hasPerm('view_invoices')) return 'home';
-    if (hasPerm('section_receive')) return 'receive';
-    if (hasPerm('requested_items')) return 'requested-items';
-    if (hasPerm('barcode_print')) return 'barcode-print';
-    if (hasPerm('print_approval')) return 'print-queue';
-    if (hasPerm('offer_sheets')) return 'offer-sheets';
-    if (hasPerm('data_entry')) return 'data-entry';
-    if (hasPerm('add_return')) return 'returns';
-    if (canViewReports()) return 'reports';
-    if (hasPerm('manage_users')) return 'users-perms';
-    return 'home';
-  };
+  const getDefaultLandingView = () => 'home';
 
   function getSuppliers() {
     const s = new Set();
     state.invoices.forEach((i) => { if (i.supplierName) s.add(i.supplierName.trim()); });
     state.items.forEach((i) => { if (i.supplierName) s.add(i.supplierName.trim()); });
+    (state.returns || []).forEach((r) => { if (r.supplierName) s.add(r.supplierName.trim()); });
     return [...s].sort((a, b) => a.localeCompare(b, 'ar'));
   }
 
@@ -302,6 +540,7 @@
       requestedItems: state.requestedItems || [],
       barcodeQueue: state.barcodeQueue || [],
       offerTemplates: state.offerTemplates || [],
+      customGroups: state.customGroups || [],
     };
   }
 
@@ -332,6 +571,7 @@
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedOfferTemplates = mergeById(serverSnap.offerTemplates, localSnap.offerTemplates, deletedOfferTemplateIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedCustomGroups = mergeById(serverSnap.customGroups, localSnap.customGroups);
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items));
     const recTotals = new Map();
@@ -373,6 +613,7 @@
       requestedItems: mergedRequestedItems,
       barcodeQueue: mergedBarcodeQueue,
       offerTemplates: mergedOfferTemplates,
+      customGroups: mergedCustomGroups,
     };
   }
 
@@ -393,6 +634,7 @@
     if (Array.isArray(snap.requestedItems)) state.requestedItems = snap.requestedItems;
     if (Array.isArray(snap.barcodeQueue)) state.barcodeQueue = snap.barcodeQueue;
     if (Array.isArray(snap.offerTemplates)) state.offerTemplates = snap.offerTemplates;
+    if (Array.isArray(snap.customGroups)) state.customGroups = snap.customGroups;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -489,15 +731,17 @@
           serverSnap = data && data.snapshot ? data.snapshot : null;
         }
         if (serverSnap) {
-          const invSig = () => state.invoices.map((x) => `${x.id}:${invStatus(x)}:${invEntryStatus(x)}:${x.updatedAt || ''}`).join('|');
-          const reqSig = () => (state.requestedItems || []).map((x) => `${x.id}:${x.status || ''}:${x.updatedAt || ''}`).join('|');
+          const invSig = () => state.invoices.map((x) => `${x.id}:${invStatus(x)}:${invEntryStatus(x)}:${x.groupId || ''}:${x.updatedAt || ''}`).join('|');
+          const reqSig = () => (state.requestedItems || []).map((x) => `${x.id}:${x.status || ''}:${x.groupId || ''}:${x.updatedAt || ''}`).join('|');
+          const retSig = () => (state.returns || []).map((x) => `${x.id}:${x.handoverStatus || ''}:${x.updatedAt || ''}`).join('|');
+          const cgSig = () => (state.customGroups || []).map((x) => `${x.id}:${x.no}:${x.name}`).join('|');
           const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.rejectNote || ''}:${x.updatedAt || ''}`).join('|');
           const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
-          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, rq: reqSig(), bc: bcSig(), ot: otSig(), c: state.cleanStartAt || '' });
+          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
           applyMergedSnapshot(merged);
           await persistState();
-          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, rq: reqSig(), bc: bcSig(), ot: otSig(), c: state.cleanStartAt || '' });
+          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), c: state.cleanStartAt || '' });
           if (currentUser && (forceRender || (beforeStr !== afterStr && !isEditingForm()))) {
             renderTopNav();
             renderMain();
@@ -763,8 +1007,9 @@
   let opsMenuOpen = false;
   const dataEntryState = { statusTab: 'pending', supplier: '', date: '', openedId: null };
   let entryReportFilter = 'ALL'; // ALL | DONE | PENDING
-  const reqState = { tab: 'pending', q: '', section: 'all' };
-  const reqDraft = { section: '', name: '', descNo: '', qty: '1', note: '', photo: '' };
+  const reqState = { tab: 'pending', q: '', section: 'all', groupId: 'all' };
+  const reqDraft = { groupId: '', section: '', name: '', descNo: '', qty: '1', note: '', photo: '' };
+  let receiveGroupFilter = 'all';
   const bcState = { tab: 'pending', q: '' };
   const pqState = { tab: 'pending', q: '' };
   const bcDraft = { barcode: '', name: '', price: '', copies: '1', photo: '' };
@@ -796,25 +1041,37 @@
   };
   const getThermalSize = () => THERMAL_SIZES.find((s) => s.key === thermalPrefs.sizeKey) || THERMAL_SIZES[0];
 
-  /* ---------- Top Bar Navigation (العمليات dropdown + main sections) ---------- */
+  /* ---------- Top Bar Navigation (hidden on home numbered menu; slim single-row strip on sub-screens) ---------- */
   function renderTopNav() {
-    const hasOps = hasPerm('add_invoice') || hasPerm('add_return');
-    const opsActive = opsMenuOpen || activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'returns';
+    const hasOps = hasPerm('add_invoice') || hasPerm('add_return') || hasPerm('view_invoices') || hasPerm('keeper_receive');
+    const opsActive = activeView === 'ops' || activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'returns' || activeView === 'today-invoices';
     const pqPendingCnt = (state.barcodeQueue || []).filter((x) => x.status !== 'printed' && x.status !== 'rejected').length;
-
-    const tabs = [];
-    if (hasOps) tabs.push({ id: 'ops-toggle', label: 'العمليات ▾', icon: OPS_ICONS.invoice, active: opsActive });
-    if (hasPerm('section_receive')) tabs.push({ id: 'receive', label: 'الاستلام للمشرفين', icon: OPS_ICONS.receive, active: activeView === 'receive' });
-    if (hasPerm('data_entry')) tabs.push({ id: 'data-entry', label: 'الإدخال', icon: OPS_ICONS.entry, active: activeView === 'data-entry' });
-    if (hasPerm('manage_users')) tabs.push({ id: 'users-perms', label: 'المستخدمين والصلاحيات', icon: OPS_ICONS.users, active: activeView === 'users-perms' });
-    if (canViewReports()) tabs.push({ id: 'reports', label: 'التقارير', icon: OPS_ICONS.reports, active: activeView === 'reports' });
-    if (hasPerm('requested_items')) tabs.push({ id: 'requested-items', label: 'الأصناف المطلوبة', icon: OPS_ICONS.requested, active: activeView === 'requested-items' });
-    if (hasPerm('barcode_print')) tabs.push({ id: 'barcode-print', label: 'طباعة الباركود', icon: OPS_ICONS.barcode, active: activeView === 'barcode-print' });
-    if (hasPerm('print_approval')) tabs.push({ id: 'print-queue', label: pqPendingCnt > 0 ? `الطباعة (${pqPendingCnt})` : 'الطباعة', icon: OPS_ICONS.printer, active: activeView === 'print-queue' });
-    if (hasPerm('offer_sheets')) tabs.push({ id: 'offer-sheets', label: 'أوراق العرض', icon: OPS_ICONS.offer, active: activeView === 'offer-sheets' });
+    const entryPendingCnt = state.invoices.filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending').length;
 
     const nav = document.getElementById('top-nav-tabs');
-    nav.classList.toggle('hidden', tabs.length === 0);
+    const sub = document.getElementById('ops-submenu');
+    if (sub) { sub.classList.add('hidden'); sub.innerHTML = ''; }
+
+    if (activeView === 'home') {
+      nav.classList.add('hidden');
+      nav.innerHTML = '';
+      return;
+    }
+
+    const tabs = [
+      { id: 'home', label: 'القائمة الرئيسية', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>', active: false },
+    ];
+    if (hasOps) tabs.push({ id: 'ops', label: '1- العمليات', icon: OPS_ICONS.invoice, active: opsActive });
+    if (hasPerm('section_receive')) tabs.push({ id: 'receive', label: '2- استلام المشرفين', icon: OPS_ICONS.receive, active: activeView === 'receive' });
+    if (hasPerm('data_entry')) tabs.push({ id: 'data-entry', label: entryPendingCnt > 0 ? `3- الإدخال (${entryPendingCnt})` : '3- الإدخال', icon: OPS_ICONS.entry, active: activeView === 'data-entry' });
+    if (hasPerm('manage_users')) tabs.push({ id: 'users-perms', label: '4- المستخدمين والصلاحيات', icon: OPS_ICONS.users, active: activeView === 'users-perms' });
+    if (canViewReports()) tabs.push({ id: 'reports', label: '5- التقارير', icon: OPS_ICONS.reports, active: activeView === 'reports' });
+    if (hasPerm('requested_items')) tabs.push({ id: 'requested-items', label: '6- الأصناف المطلوبة', icon: OPS_ICONS.requested, active: activeView === 'requested-items' });
+    if (hasPerm('barcode_print')) tabs.push({ id: 'barcode-print', label: '7- طباعة الباركود', icon: OPS_ICONS.barcode, active: activeView === 'barcode-print' });
+    if (hasPerm('print_approval')) tabs.push({ id: 'print-queue', label: pqPendingCnt > 0 ? `8- الطباعة (${pqPendingCnt})` : '8- الطباعة', icon: OPS_ICONS.printer, active: activeView === 'print-queue' });
+    if (hasPerm('offer_sheets')) tabs.push({ id: 'offer-sheets', label: '9- أوراق العرض', icon: OPS_ICONS.offer, active: activeView === 'offer-sheets' });
+
+    nav.classList.remove('hidden');
     nav.innerHTML = tabs.map((t) => `
       <button type="button" class="top-nav-btn ${t.active ? 'active' : ''}" data-tview="${t.id}">
         ${t.icon}
@@ -823,36 +1080,10 @@
 
     nav.querySelectorAll('[data-tview]').forEach((b) => {
       b.onclick = () => {
-        if (b.dataset.tview === 'ops-toggle') {
-          opsMenuOpen = !opsMenuOpen;
-          renderTopNav();
-          return;
-        }
         opsMenuOpen = false;
         go(b.dataset.tview);
       };
     });
-
-    const sub = document.getElementById('ops-submenu');
-    if (sub) {
-      if (hasOps && opsMenuOpen) {
-        sub.classList.remove('hidden');
-        sub.innerHTML = `
-          ${hasPerm('add_invoice') ? `<button type="button" class="ops-sub-btn ${activeView === 'add-invoice' ? 'active' : ''}" data-op-sub="add-invoice">${OPS_ICONS.invoice} 1- إضافة فاتورة</button>` : ''}
-          ${hasPerm('add_return') ? `<button type="button" class="ops-sub-btn ${activeView === 'returns' ? 'active' : ''}" data-op-sub="returns">${OPS_ICONS.ret} 2- إضافة مردود</button>` : ''}
-        `;
-        sub.querySelectorAll('[data-op-sub]').forEach((btn) => {
-          btn.onclick = () => {
-            opsMenuOpen = false;
-            if (btn.dataset.opSub === 'add-invoice') resetDraftInv();
-            go(btn.dataset.opSub);
-          };
-        });
-      } else {
-        sub.classList.add('hidden');
-        sub.innerHTML = '';
-      }
-    }
   }
 
   function startReceiveInvoice(invId) {
@@ -877,11 +1108,8 @@
 
   function renderMain() {
     const mc = document.getElementById('main-content');
-    if (activeView === 'home' && !hasPerm('view_invoices')) {
-      const next = getDefaultLandingView();
-      if (next !== 'home') { activeView = next; renderTopNav(); }
-    }
     if (activeView === 'home') return renderHome(mc);
+    if (activeView === 'ops') return renderOpsHub(mc);
     if (activeView === 'today-invoices') return renderTodayInvoices(mc);
     if (activeView === 'add-invoice') return renderAddInvoice(mc);
     if (activeView === 'receive-invoice') return renderReceiveInvoiceDetails(mc);
@@ -944,6 +1172,24 @@
               </div>
             </div>
 
+            <div class="up-groups-box">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+                <div class="up-groups-title" style="margin:0">المجموعات المسموح بها لهذا الموظف (لعزل أقسام المشرفين):</div>
+                <button type="button" class="btn btn-outline btn-xs" id="up-add-group-btn">+ إضافة مجموعة</button>
+              </div>
+              <div class="up-perms-inline" id="up-groups-list">
+                ${(() => {
+                  const selGroups = Array.isArray(editingUser?.allowedGroups) ? editingUser.allowedGroups : [];
+                  return getGroups().map((g) => `
+                    <label class="up-perm-item">
+                      <input type="checkbox" data-up-group="${esc(g.id)}" ${selGroups.includes(g.id) ? 'checked' : ''} />
+                      <span><strong>${esc(g.no)}</strong> - ${esc(g.name)}</span>
+                    </label>`).join('');
+                })()}
+              </div>
+              <div class="up-groups-hint">إذا لم تحدد أي مجموعة، يرى الموظف <strong>كل المجموعات</strong>. أما لمشرف القسم فحدّد مجموعته فقط حتى لا تتداخل الأصناف والصور بين الأقسام.</div>
+            </div>
+
             <div class="up-save-row">
               <button type="submit" class="btn-save-user">${editingUser ? 'حفظ التعديلات' : 'حفظ المستخدم'}</button>
               ${editingUser ? `<button type="button" class="btn btn-outline" id="up-cancel-edit">إلغاء التعديل</button>` : ''}
@@ -957,19 +1203,22 @@
                   <th>اسم المستخدم</th>
                   <th>الاسم الكامل</th>
                   <th>الدور</th>
-                  <th>القسم</th>
+                  <th>المجموعات / القسم</th>
                   <th>إجراءات</th>
                 </tr>
               </thead>
               <tbody>
                 ${state.users.map((u) => {
                   const role = getRole(u.roleId);
+                  const grpLabels = Array.isArray(u.allowedGroups) && u.allowedGroups.length
+                    ? u.allowedGroups.map((gid) => getGroupLabel(gid)).filter(Boolean).join('، ')
+                    : (u.section && u.section.trim() ? u.section : 'كل المجموعات');
                   return `
                     <tr>
                       <td class="tabular"><strong>${esc(u.userNo)}</strong></td>
                       <td>${esc(u.name)}</td>
                       <td>${esc(role.name)}</td>
-                      <td>${esc(u.section && u.section.trim() ? u.section : '-')}</td>
+                      <td>${Array.isArray(u.allowedGroups) && u.allowedGroups.length ? `<span class="group-badge">${esc(grpLabels)}</span>` : `<span class="muted">${esc(grpLabels)}</span>`}</td>
                       <td>
                         <div class="up-actions-cell">
                           <button type="button" class="btn-edit-blue" data-up-edit="${u.id}">تعديل</button>
@@ -1026,6 +1275,8 @@
 
     const cancelBtn = mc.querySelector('#up-cancel-edit');
     if (cancelBtn) cancelBtn.onclick = () => { editingUserId = null; renderUsersAndPerms(mc); };
+    const addGrpBtn = mc.querySelector('#up-add-group-btn');
+    if (addGrpBtn) addGrpBtn.onclick = () => promptAddCustomGroup(() => renderUsersAndPerms(mc));
 
     mc.querySelector('#up-user-form').onsubmit = async (e) => {
       e.preventDefault();
@@ -1035,6 +1286,7 @@
       const roleId = mc.querySelector('#up-role').value;
       const section = mc.querySelector('#up-section').value.trim();
       const permissions = [...mc.querySelectorAll('[data-up-perm]:checked')].map((c) => c.dataset.upPerm);
+      const allowedGroups = [...mc.querySelectorAll('[data-up-group]:checked')].map((c) => c.dataset.upGroup);
 
       if (!userNo || !name) return toast('أدخل اسم المستخدم والاسم الكامل', 'warning');
       const dup = state.users.find((x) => x.userNo === userNo && (!editingUser || x.id !== editingUser.id));
@@ -1048,6 +1300,7 @@
         editingUser.roleId = roleId;
         editingUser.section = section;
         editingUser.permissions = permissions;
+        editingUser.allowedGroups = allowedGroups;
         editingUser.viewInvoicesExplicit = true;
         editingUser.updatedAt = now;
         if (currentUser.id === editingUser.id) {
@@ -1058,7 +1311,7 @@
         toast('تم تحديث بيانات وصلاحيات المستخدم', 'success');
       } else {
         if (!pinInput) return toast('أدخل كلمة المرور للمستخدم الجديد', 'warning');
-        state.users.push({ id: uid('u'), userNo, pin: pinInput, name, roleId, section, permissions, viewInvoicesExplicit: true, active: true, updatedAt: now });
+        state.users.push({ id: uid('u'), userNo, pin: pinInput, name, roleId, section, allowedGroups, permissions, viewInvoicesExplicit: true, active: true, updatedAt: now });
         toast('تم حفظ المستخدم الجديد وصلاحياته بنجاح', 'success');
       }
 
@@ -1172,34 +1425,123 @@
   let folderSearchDate = '';
   let openedInvoiceId = null;
 
-  /* ---------- FIRST SCREEN AFTER LOGIN: ONLY "فواتير المخازن" Button ---------- */
+  /* ---------- FIRST SCREEN AFTER LOGIN: Clean Numbered 1–9 Menu ---------- */
   function renderHome(mc) {
-    if (!hasPerm('view_invoices')) {
+    mainFoldersState.openedId = null;
+    const role = getRole(currentUser?.roleId);
+    const pendingInvCount = state.invoices.filter((i) => invStatus(i) === 'pending').length;
+    const receivedInvCount = state.invoices.length - pendingInvCount;
+    const entryPendingCount = state.invoices.filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending').length;
+    const pendRetCount = getPendingReturns().length;
+    const overdueRetCount = getOverdueReturns().length;
+    const pqPendingCnt = (state.barcodeQueue || []).filter((x) => x.status !== 'printed' && x.status !== 'rejected').length;
+    const reqPendingCnt = (state.requestedItems || []).filter((x) => canAccessGroup(x) && x.status !== 'done' && x.status !== 'unavailable').length;
+
+    const hasOps = hasPerm('add_invoice') || hasPerm('add_return') || hasPerm('view_invoices') || hasPerm('keeper_receive');
+    const opsBadge = pendingInvCount + pendRetCount;
+    const items = [];
+    if (hasOps) items.push({ num: '1', id: 'ops', title: 'العمليات', sub: 'إضافة فاتورة · إضافة مردود · الفواتير', icon: OPS_ICONS.invoice, color: '', badge: opsBadge > 0 ? opsBadge : 0, danger: overdueRetCount > 0 });
+    if (hasPerm('section_receive')) {
+      const visItems = state.items.filter((it) => canAccessGroup(it) && Number(it.remainingQty || 0) > 0).length;
+      items.push({ num: '2', id: 'receive', title: 'استلام المشرفين', sub: 'استلام الأصناف حسب المجموعة', icon: OPS_ICONS.receive, color: 'emerald', badge: visItems > 0 ? visItems : 0 });
+    }
+    if (hasPerm('data_entry')) items.push({ num: '3', id: 'data-entry', title: 'الإدخال', sub: 'فواتير غير مشتغلة ومشتغلة', icon: OPS_ICONS.entry, color: 'orange', badge: entryPendingCount > 0 ? entryPendingCount : 0, danger: entryPendingCount > 0 });
+    if (hasPerm('manage_users')) items.push({ num: '4', id: 'users-perms', title: 'المستخدمين والصلاحيات', sub: 'إدارة الحسابات والمجموعات', icon: OPS_ICONS.users, color: 'slate', badge: 0 });
+    if (canViewReports()) items.push({ num: '5', id: 'reports', title: 'التقارير', sub: 'المخزون · المردودات · الفواتير', icon: OPS_ICONS.reports, color: 'amber', badge: 0 });
+    if (hasPerm('requested_items')) items.push({ num: '6', id: 'requested-items', title: 'الأصناف المطلوبة', sub: 'حسب رقم المجموعة والحالة', icon: OPS_ICONS.requested, color: 'orange', badge: reqPendingCnt > 0 ? reqPendingCnt : 0 });
+    if (hasPerm('barcode_print')) items.push({ num: '7', id: 'barcode-print', title: 'طباعة الباركود', sub: 'قراءة وحفظ وإرسال للطباعة', icon: OPS_ICONS.barcode, color: 'purple', badge: 0 });
+    if (hasPerm('print_approval')) items.push({ num: '8', id: 'print-queue', title: 'الطباعة', sub: 'مراجعة المحاسب وطباعة الملصقات', icon: OPS_ICONS.printer, color: '', badge: pqPendingCnt > 0 ? pqPendingCnt : 0 });
+    if (hasPerm('offer_sheets')) items.push({ num: '9', id: 'offer-sheets', title: 'أوراق العرض', sub: 'طباعة عروض A4 ونصف A4', icon: OPS_ICONS.offer, color: 'emerald', badge: 0 });
+
+    if (!items.length) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
       return;
     }
-    mainFoldersState.openedId = null;
-    const pendingCount = state.invoices.filter((i) => invStatus(i) === 'pending').length;
-    const receivedCount = state.invoices.length - pendingCount;
+
+    const alertsHTML = buildAlertBannersHTML();
+    const userGroups = getUserAllowedGroups();
+    const grpInfo = userGroups ? ` · المجموعات: ${userGroups.map((g) => getGroupLabel(g)).join('، ')}` : '';
+
     mc.innerHTML = `
-      <div class="today-folder-wrap">
-        <button type="button" id="open-today-folder-btn" class="today-folder-btn">
-          <span class="folder-icon-badge">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          </span>
-          <span class="today-folder-title">فواتير المخازن</span>
-          <span class="home-folder-badges">
-            <span class="today-folder-meta pending-pill tabular">${fmtNum(pendingCount)} غير مستلمة</span>
-            <span class="today-folder-meta tabular">${fmtNum(receivedCount)} مستلمة</span>
-          </span>
-        </button>
+      <div class="home-welcome-bar">
+        <div>
+          <div class="home-welcome-title">أهلاً يا ${esc(currentUser?.name || '')} 👋</div>
+          <div class="home-welcome-sub">${esc(role.name)}${esc(grpInfo)} · غير مستلمة: ${fmtNum(pendingInvCount)} · مستلمة: ${fmtNum(receivedInvCount)}</div>
+        </div>
+        ${hasPerm('view_invoices') ? `<button type="button" class="btn btn-outline btn-sm" id="home-quick-folders">فتح مجلدات الفواتير</button>` : ''}
+      </div>
+      ${alertsHTML}
+      <div class="home-menu-grid">
+        ${items.map((it) => `
+          <button type="button" class="home-menu-card" data-hm-go="${it.id}">
+            <span class="hm-num">${esc(it.num)}</span>
+            ${it.badge > 0 ? `<span class="hm-badge ${it.danger ? 'danger' : ''}">${fmtNum(it.badge)}</span>` : ''}
+            <span class="hm-icon ${it.color}">${it.icon}</span>
+            <span class="hm-title">${esc(it.title)}</span>
+            <span class="hm-sub">${esc(it.sub)}</span>
+          </button>`).join('')}
       </div>
     `;
 
-    mc.querySelector('#open-today-folder-btn').onclick = () => {
-      mainFoldersState.openedId = null;
-      go('today-invoices');
-    };
+    bindAlertBanners(mc);
+    const qf = mc.querySelector('#home-quick-folders');
+    if (qf) qf.onclick = () => { mainFoldersState.openedId = null; go('today-invoices'); };
+    mc.querySelectorAll('[data-hm-go]').forEach((b) => {
+      b.onclick = () => go(b.dataset.hmGo);
+    });
+  }
+
+  /* ---------- 1- العمليات (1- إضافة فاتورة | 2- إضافة مردود | فواتير المخازن) ---------- */
+  function renderOpsHub(mc) {
+    const canAddInv = hasPerm('add_invoice');
+    const canAddRet = hasPerm('add_return');
+    const canViewInv = hasPerm('view_invoices') || hasPerm('keeper_receive') || canAddInv;
+    const pendInv = state.invoices.filter((i) => invStatus(i) === 'pending').length;
+    const recInv = state.invoices.length - pendInv;
+    const pendRet = getPendingReturns().length;
+
+    mc.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">1- العمليات</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="ops-home-btn">← القائمة الرئيسية</button>
+        </div>
+        <div class="panel-body">
+          ${buildAlertBannersHTML()}
+          <div class="ops-hub-grid">
+            ${canAddInv ? `
+              <button type="button" class="ops-hub-card" id="ops-add-inv">
+                <span class="hm-icon">${OPS_ICONS.invoice}</span>
+                <span>
+                  <strong>1- إضافة فاتورة</strong>
+                  <small>اسم المورد · رقم الفاتورة · صورة الفاتورة · عدد الكراتين</small>
+                </span>
+              </button>` : ''}
+            ${canAddRet ? `
+              <button type="button" class="ops-hub-card" id="ops-add-ret">
+                <span class="hm-icon orange">${OPS_ICONS.ret}</span>
+                <span>
+                  <strong>2- إضافة مردود${pendRet > 0 ? ` (${fmtNum(pendRet)} معلّق)` : ''}</strong>
+                  <small>اسم التاجر · الباركود إجباري · سبب الإرجاع وتنبيه يومي</small>
+                </span>
+              </button>` : ''}
+            ${canViewInv ? `
+              <button type="button" class="ops-hub-card" id="ops-folders">
+                <span class="hm-icon emerald">${OPS_ICONS.receive}</span>
+                <span>
+                  <strong>فواتير المخازن</strong>
+                  <small>${fmtNum(pendInv)} غير مستلمة · ${fmtNum(recInv)} مستلمة</small>
+                </span>
+              </button>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+    bindAlertBanners(mc);
+    mc.querySelector('#ops-home-btn').onclick = () => go('home');
+    const a = mc.querySelector('#ops-add-inv'); if (a) a.onclick = () => { resetDraftInv(); go('add-invoice'); };
+    const r = mc.querySelector('#ops-add-ret'); if (r) r.onclick = () => go('returns');
+    const f = mc.querySelector('#ops-folders'); if (f) f.onclick = () => { mainFoldersState.statusTab = pendInv > 0 ? 'pending' : 'received'; mainFoldersState.openedId = null; go('today-invoices'); };
   }
 
   function sortInvoicesNewestFirst(list) {
@@ -1426,9 +1768,19 @@
 
       if (stateObj.statusTab === 'pending') {
         const canRecv = canReceiveInvoice();
-        gridHost.innerHTML = `
+        const keeperAlert = (canRecv && list.length > 0) ? `
+          <div class="motiv-banner keeper">
+            <div class="motiv-banner-text">
+              <strong>📦 همّتك يا ${esc(currentUser?.name || 'أمين المخازن')}!</strong>
+              <span>${esc(pickMotiv(MOTIVATION_KEEPER, currentUser?.name, list.length))}</span>
+            </div>
+          </div>` : '';
+        gridHost.innerHTML = `${keeperAlert}
           <div class="inv-folders-grid">
-            ${list.map((inv) => `
+            ${list.map((inv) => {
+              const tIso = inv.createdAt || inv.date;
+              const tLvl = elapsedLevel(tIso);
+              return `
               <div class="inv-folder-card pending-card">
                 <span class="inv-folder-icon pending-icon">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
@@ -1436,20 +1788,23 @@
                 <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
                   <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
                   <span class="badge badge-warning">غير مستلمة</span>
+                  ${tIso ? `<span class="timer-pill ${tLvl}" data-live-timer="${esc(tIso)}" data-live-prefix="منذ ">منذ ${fmtElapsed(tIso)}</span>` : ''}
                 </div>
                 <span class="inv-folder-supplier">${esc(inv.supplierName)}</span>
                 <span class="inv-folder-meta">
                   <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
                   <span class="badge badge-orange tabular">${fmtNum(inv.cartons || 0)} كرتون</span>
+                  ${inv.photo && hasPerm('invoice_photo') ? `<span class="badge badge-success">📷 مرفقة صورة</span>` : ''}
                 </span>
                 ${inv.createdByName ? `<div class="muted" style="font-size:11px">أُضيفت بواسطة: ${esc(inv.createdByName)}</div>` : ''}
                 ${canRecv
                   ? `<div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:4px">
-                      <button type="button" class="btn btn-success btn-sm" style="flex:1" data-quick-recv="${inv.id}">استلام</button>
-                      <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-recv-inv="${inv.id}">إضافة أصناف/صور</button>
+                      <button type="button" class="btn btn-success btn-sm" style="flex:1.5" data-recv-inv="${inv.id}">استلام الفاتورة</button>
+                      <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-quick-recv="${inv.id}" title="استلام مباشر بدون إضافة أصناف الآن">استلام سريع</button>
                     </div>`
                   : `<div class="muted" style="font-size:11.5px;margin-top:4px;font-weight:700">بانتظار استلام أمين المخزن</div>`}
-              </div>`).join('')}
+              </div>`;
+            }).join('')}
           </div>`;
 
         gridHost.querySelectorAll('[data-quick-recv]').forEach((btn) => {
@@ -1464,7 +1819,7 @@
             inv.updatedAt = now;
             queueOp(`استلام سريع للفاتورة ${inv.invoiceNo} — ${inv.supplierName}`);
             await persistState();
-            toast(`تم استلام الفاتورة ${inv.invoiceNo} ونقلها إلى «فواتير مستلمة في المخازن» و«الإدخال ← فواتير لم تشتغل»`, 'success');
+            toast(`تم استلام الفاتورة ${inv.invoiceNo} ونقلها إلى «فواتير مستلمة في المخازن» و«الإدخال ← فواتير غير مشتغلة»`, 'success');
             rerender();
           };
         });
@@ -1479,6 +1834,7 @@
           ${list.map((inv) => {
             const count = state.items.filter((i) => i.invoiceId === inv.id).length;
             const isEntryDone = invEntryStatus(inv) === 'done';
+            const grpLbl = getGroupLabel(inv);
             return `
               <button type="button" class="inv-folder-card" data-open-inv="${inv.id}">
                 <span class="inv-folder-icon">
@@ -1486,10 +1842,11 @@
                 </span>
                 <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
                   <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
-                  <span class="badge ${isEntryDone ? 'badge-success' : 'badge-warning'}">${isEntryDone ? '✓ مشتغلة' : 'لم تشتغل'}</span>
+                  <span class="badge ${isEntryDone ? 'badge-success' : 'badge-warning'}">${isEntryDone ? '✓ مشتغلة' : 'غير مشتغلة'}</span>
                 </div>
                 <span class="inv-folder-supplier">${esc(inv.supplierName)}</span>
                 <span class="inv-folder-meta">
+                  ${grpLbl ? `<span class="group-badge">${esc(grpLbl)}</span>` : ''}
                   <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
                   ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
                   <span class="badge badge-orange tabular">${count} أصناف</span>
@@ -1547,13 +1904,14 @@
     });
   }
 
-  /* ---------- STAGE 1: إضافة فاتورة (اسم المورد + رقم الفاتورة + عدد الكراتين → غير مستلمة) ---------- */
+  /* ---------- STAGE 1: إضافة فاتورة (اسم المورد + رقم الفاتورة + صورة الفاتورة + عدد الكراتين → غير مستلمة) ---------- */
   function renderAddInvoice(mc) {
     if (!hasPerm('add_invoice')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة فاتورة.</div>`; return; }
     if (!draftInv || draftInv.receivingInvoiceId) resetDraftInv();
 
     const supplierOpts = getSuppliers().map((s) => `<option value="${esc(s)}"></option>`).join('');
     const pendingCount = state.invoices.filter((i) => invStatus(i) === 'pending').length;
+    const canInvPhoto = hasPerm('invoice_photo');
 
     mc.innerHTML = `
       <div class="panel">
@@ -1566,7 +1924,7 @@
         </div>
         <div class="panel-body">
           <div class="notice-box" style="margin-bottom:16px">
-            سجّل بيانات وصول الفاتورة فقط لتُحفظ تحت بند <strong>«فواتير غير مستلمة»</strong>. وعند استلامها اضغط <strong>«استلام فاتورة»</strong> لإضافة صورة الفاتورة والأصناف والكميات وترحيلها إلى المخازن.
+            سجّل بيانات الفاتورة (المورد، رقم الفاتورة، صورة الفاتورة، عدد الكراتين) لتُحفظ في مجلد <strong>«فواتير غير مستلمة»</strong>. وعندما يستلمها أمين المخازن يضغط <strong>«استلام الفاتورة»</strong> لاختيار المجموعة وإضافة الأصناف والصور.
           </div>
           <form id="add-pending-inv-form">
             <div class="form-grid-2">
@@ -1587,15 +1945,26 @@
                 <label for="f-date">تاريخ الوصول</label>
                 <input id="f-date" type="date" class="form-control tabular" value="${esc(draftInv.date || todayISO())}" />
               </div>
+              ${canInvPhoto ? `
+                <div class="input-group form-full">
+                  <label>صورة الفاتورة (تظهر فقط لمن يملك صلاحية «صورة فاتورة»)</label>
+                  <div class="photo-upload-box">
+                    ${draftInv.photo ? `<img src="${esc(draftInv.photo)}" class="photo-upload-preview" data-zoom="${esc(draftInv.photo)}" data-cap="صورة الفاتورة" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">فاتورة</div>`}
+                    <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="f-add-inv-cam" /></label>
+                    <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="f-add-inv-file" /></label>
+                    ${draftInv.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="f-add-inv-del">حذف الصورة</button>` : ''}
+                  </div>
+                </div>` : ''}
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:18px">
-              <button type="submit" id="save-pending-inv-btn" class="btn btn-orange btn-lg">حفظ كفاتورة غير مستلمة</button>
+              <button type="submit" id="save-pending-inv-btn" class="btn btn-orange btn-lg">حفظ في فواتير غير مستلمة</button>
             </div>
           </form>
         </div>
       </div>
     `;
 
+    bindZoom(mc);
     mc.querySelector('#back-home-btn').onclick = () => go('home');
     mc.querySelector('#goto-pending-btn').onclick = () => {
       mainFoldersState.statusTab = 'pending';
@@ -1606,6 +1975,15 @@
     mc.querySelector('#f-invno').oninput = (e) => { draftInv.invoiceNo = e.target.value; };
     mc.querySelector('#f-cartons').oninput = (e) => { draftInv.cartons = e.target.value; };
     mc.querySelector('#f-date').onchange = (e) => { draftInv.date = e.target.value; };
+    const onAddPhoto = async (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      draftInv.photo = await compressImg(f, 1000, 0.78);
+      renderAddInvoice(mc);
+      toast('تم إرفاق صورة الفاتورة', 'success');
+    };
+    const camEl = mc.querySelector('#f-add-inv-cam'); if (camEl) camEl.onchange = onAddPhoto;
+    const fileEl = mc.querySelector('#f-add-inv-file'); if (fileEl) fileEl.onchange = onAddPhoto;
+    const delEl = mc.querySelector('#f-add-inv-del'); if (delEl) delEl.onclick = () => { draftInv.photo = ''; renderAddInvoice(mc); };
 
     mc.querySelector('#add-pending-inv-form').onsubmit = async (e) => {
       e.preventDefault();
@@ -1625,7 +2003,7 @@
         cartons,
         status: 'pending',
         date,
-        photo: '',
+        photo: draftInv.photo || '',
         createdByName: currentUser.name,
         createdAt: now,
         updatedAt: now,
@@ -1657,11 +2035,15 @@
     }
 
     const canInvPhoto = hasPerm('invoice_photo');
+    const allGroups = getGroups();
+    if (!draftInv.groupId && inv.groupId) draftInv.groupId = inv.groupId;
+    if (!draftInv.itemGroupId && draftInv.groupId) draftInv.itemGroupId = draftInv.groupId;
+    const selectedGroupObj = draftInv.groupId ? getGroupById(draftInv.groupId) : null;
 
     mc.innerHTML = `
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">استلام فاتورة وإضافة تفاصيلها</h3>
+          <h3 class="panel-title">استلام الفاتورة واختيار المجموعة وإضافة الأصناف</h3>
           <button type="button" class="btn btn-outline btn-sm" id="back-pending-btn">← العودة للفواتير غير المستلمة</button>
         </div>
         <div class="panel-body">
@@ -1671,6 +2053,20 @@
             <div class="receive-summary-item"><small>عدد الكراتين</small><strong class="tabular">${fmtNum(inv.cartons || 0)} كرتون</strong></div>
             <div class="receive-summary-item"><small>التاريخ</small><strong class="tabular">${esc(inv.date)}</strong></div>
             <span class="badge badge-warning" style="margin-right:auto">قيد الاستلام</span>
+          </div>
+
+          <div class="up-groups-box" style="margin-top:16px">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+              <div class="up-groups-title" style="margin:0"><span class="step-badge" style="margin-left:6px">1</span> اختر المجموعة (لعدم تداخل صور الأقسام عند المشرفين):</div>
+              <button type="button" class="btn btn-outline btn-xs" id="ri-add-group-btn">+ إضافة مجموعة جديدة</button>
+            </div>
+            <div class="group-pills" id="ri-group-pills">
+              ${allGroups.map((g) => `
+                <button type="button" class="group-pill ${draftInv.groupId === g.id ? 'active' : ''}" data-ri-grp="${esc(g.id)}">
+                  ${esc(g.no)} - ${esc(g.name)}
+                </button>`).join('')}
+            </div>
+            ${selectedGroupObj ? `<div class="muted" style="font-size:11.5px;margin-top:8px">المجموعة المحددة حالياً: <strong>${esc(selectedGroupObj.no)} - ${esc(selectedGroupObj.name)}</strong> (تُطبَّق تلقائياً على الأصناف المضافة).</div>` : `<div class="muted" style="font-size:11.5px;margin-top:8px">اختر المجموعة ليظهر كل صنف تلقائياً لمشرف مجموعته فقط.</div>`}
           </div>
 
           ${canInvPhoto ? `
@@ -1688,7 +2084,7 @@
 
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title"><span class="step-badge">1</span> إضافة صنف إلى الفاتورة (اختياري)</h3>
+          <h3 class="panel-title"><span class="step-badge">2</span> إضافة صنف إلى الفاتورة وصورة الصنف (اختياري)</h3>
           <span class="badge badge-orange">يمكنك الحفظ والترحيل مباشرة بدون صور أو أصناف</span>
         </div>
         <div class="panel-body">
@@ -1710,6 +2106,13 @@
               <input id="f-itemcost" type="number" min="0" step="any" inputmode="decimal" class="form-control tabular" placeholder="أدخل التكلفة" value="${esc(draftInv.itemCost)}" />
             </div>
             <div class="input-group form-full">
+              <label for="f-itemgrp">مجموعة الصنف</label>
+              <select id="f-itemgrp" class="form-control">
+                <option value="">— نفس مجموعة الفاتورة —</option>
+                ${allGroups.map((g) => `<option value="${esc(g.id)}" ${(draftInv.itemGroupId || draftInv.groupId) === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="input-group form-full">
               <label>صورة الصنف (اختياري)</label>
               <div class="photo-upload-box">
                 ${draftInv.itemPhoto ? `<img src="${esc(draftInv.itemPhoto)}" class="photo-upload-preview" data-zoom="${esc(draftInv.itemPhoto)}" data-cap="${esc(draftInv.itemName || 'صورة الصنف')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">بدون صورة</div>`}
@@ -1723,14 +2126,13 @@
         </div>
       </div>
 
-      <!-- الشاشة أسفل: تجمع الأصناف المضافة بترتيب: الصنف | اسم المورد | الكمية | التكلفة | الإجمالي | صورة الصنف -->
       ${(() => {
         const draftTotalCost = draftInv.items.reduce((s, it) => s + ((it.cost !== null && it.cost !== undefined && it.cost !== '' ? Number(it.cost) : 0) * Number(it.qty || 0)), 0);
         return `
       <div class="panel">
         <div class="panel-header">
           <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
-            <h3 class="panel-title"><span class="step-badge">2</span> الأصناف المضافة للفاتورة (${draftInv.items.length})</h3>
+            <h3 class="panel-title"><span class="step-badge">3</span> الأصناف المضافة للفاتورة (${draftInv.items.length})</h3>
             ${draftTotalCost > 0 ? `<span class="badge badge-red tabular">إجمالي التكلفة: ${fmtCost(draftTotalCost)}</span>` : ''}
           </div>
           <button type="button" id="save-invoice-final-btn" class="btn btn-primary">
@@ -1742,7 +2144,7 @@
             <thead>
               <tr>
                 <th>الصنف</th>
-                <th>اسم المورد</th>
+                <th>المجموعة</th>
                 <th>الكمية</th>
                 <th>التكلفة</th>
                 <th>إجمالي التكلفة</th>
@@ -1756,10 +2158,11 @@
                 : draftInv.items.map((it) => {
                   const hasC = it.cost !== null && it.cost !== undefined && it.cost !== '';
                   const sub = hasC ? Number(it.cost) * Number(it.qty || 0) : null;
+                  const gLbl = getGroupLabel(it);
                   return `
                   <tr>
                     <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
-                    <td>${esc(inv.supplierName)}</td>
+                    <td>${gLbl ? `<span class="group-badge">${esc(gLbl)}</span>` : '—'}</td>
                     <td class="tabular"><strong style="color:var(--brand-red-dark);font-size:15px">${fmtNum(it.qty)}</strong></td>
                     <td class="tabular">${fmtCost(hasC ? it.cost : null)}</td>
                     <td class="tabular"><strong>${fmtCost(sub)}</strong></td>
@@ -1780,10 +2183,23 @@
       mainFoldersState.openedId = null;
       go('today-invoices');
     };
+    mc.querySelector('#ri-add-group-btn').onclick = () => promptAddCustomGroup((grp) => {
+      draftInv.groupId = grp.id;
+      draftInv.itemGroupId = grp.id;
+      renderReceiveInvoiceDetails(mc);
+    });
+    mc.querySelectorAll('[data-ri-grp]').forEach((btn) => {
+      btn.onclick = () => {
+        draftInv.groupId = btn.dataset.riGrp;
+        draftInv.itemGroupId = btn.dataset.riGrp;
+        renderReceiveInvoiceDetails(mc);
+      };
+    });
     mc.querySelector('#f-itemno').oninput = (e) => { draftInv.itemNo = e.target.value; };
     mc.querySelector('#f-itemname').oninput = (e) => { draftInv.itemName = e.target.value; };
     mc.querySelector('#f-itemqty').oninput = (e) => { draftInv.itemQty = e.target.value; };
     mc.querySelector('#f-itemcost').oninput = (e) => { draftInv.itemCost = e.target.value; };
+    mc.querySelector('#f-itemgrp').onchange = (e) => { draftInv.itemGroupId = e.target.value; };
 
     const handleInvPhoto = async (e) => {
       const f = e.target.files?.[0]; if (!f) return;
@@ -1809,11 +2225,13 @@
       const qty = Math.floor(Number(normDigits(draftInv.itemQty)));
       const rawCost = normDigits(draftInv.itemCost).replace(/,/g, '');
       const cost = rawCost === '' ? null : Number(rawCost);
+      const gid = draftInv.itemGroupId || draftInv.groupId || '';
+      const grp = gid ? getGroupById(gid) : null;
       if (!name) { toast('أدخل اسم الصنف', 'warning'); return mc.querySelector('#f-itemname').focus(); }
       if (!qty || qty <= 0) { toast('أدخل الكمية الواصلة', 'warning'); return mc.querySelector('#f-itemqty').focus(); }
       if (cost !== null && (Number.isNaN(cost) || cost < 0)) { toast('أدخل التكلفة بشكل صحيح', 'warning'); return mc.querySelector('#f-itemcost').focus(); }
 
-      draftInv.items.push({ key: uid('d'), itemNo, name, supplierName: inv.supplierName, qty, cost, photo: draftInv.itemPhoto || '' });
+      draftInv.items.push({ key: uid('d'), itemNo, name, supplierName: inv.supplierName, qty, cost, groupId: grp ? grp.id : '', groupName: grp ? grp.name : '', photo: draftInv.itemPhoto || '' });
       draftInv.itemNo = String(draftInv.items.length + 1);
       draftInv.itemName = '';
       draftInv.itemQty = '';
@@ -1833,12 +2251,14 @@
     });
 
     mc.querySelector('#save-invoice-final-btn').onclick = async () => {
-      // Auto-include an item if the user typed name+qty without pressing "+ إضافة الصنف"
       const pendingName = (draftInv.itemName || '').trim();
       const pendingQty = Math.floor(Number(normDigits(draftInv.itemQty)));
+      const invGrp = draftInv.groupId ? getGroupById(draftInv.groupId) : null;
       if (pendingName && pendingQty > 0) {
         const rawCost = normDigits(draftInv.itemCost).replace(/,/g, '');
         const pendingCost = rawCost === '' ? null : Number(rawCost);
+        const pGid = draftInv.itemGroupId || draftInv.groupId || '';
+        const pGrp = pGid ? getGroupById(pGid) : null;
         draftInv.items.push({
           key: uid('d'),
           itemNo: normDigits(draftInv.itemNo) || String(draftInv.items.length + 1),
@@ -1846,6 +2266,8 @@
           supplierName: inv.supplierName,
           qty: pendingQty,
           cost: (pendingCost !== null && !Number.isNaN(pendingCost) && pendingCost >= 0) ? pendingCost : null,
+          groupId: pGrp ? pGrp.id : '',
+          groupName: pGrp ? pGrp.name : '',
           photo: draftInv.itemPhoto || '',
         });
       }
@@ -1854,6 +2276,7 @@
       inv.status = 'received';
       if (!inv.entryStatus) inv.entryStatus = 'pending';
       inv.photo = draftInv.photo || inv.photo || '';
+      if (invGrp) { inv.groupId = invGrp.id; inv.groupName = invGrp.name; }
       inv.receivedAt = now;
       inv.receivedByName = currentUser.name;
       inv.updatedAt = now;
@@ -1862,13 +2285,14 @@
         id: uid('it'), invoiceId: inv.id, invoiceNo: inv.invoiceNo, supplierName: inv.supplierName,
         itemNo: x.itemNo, name: x.name, initialQty: x.qty, receivedQty: 0, returnedQty: 0,
         remainingQty: x.qty, unitCost: (x.cost !== null && x.cost !== undefined && x.cost !== '') ? Number(x.cost) : null,
+        groupId: x.groupId || (invGrp ? invGrp.id : ''), groupName: x.groupName || (invGrp ? invGrp.name : ''),
         photo: x.photo || '', createdAt: now,
       }));
       if (posted.length) state.items.unshift(...posted);
-      queueOp(`استلام فاتورة ${inv.invoiceNo} — ${inv.supplierName} (${posted.length} أصناف)`);
+      queueOp(`استلام فاتورة ${inv.invoiceNo} — ${inv.supplierName}${invGrp ? ` (${invGrp.name})` : ''} (${posted.length} أصناف)`);
       await persistState();
       resetDraftInv();
-      toast(`تم استلام وترحيل الفاتورة ${inv.invoiceNo} إلى «فواتير مستلمة في المخازن» و«الإدخال ← فواتير لم تشتغل»`, 'success');
+      toast(`تم استلام وترحيل الفاتورة ${inv.invoiceNo} إلى «فواتير مستلمة» و«الإدخال ← فواتير غير مشتغلة»`, 'success');
       mainFoldersState.statusTab = 'received';
       mainFoldersState.openedId = null;
       go('today-invoices');
@@ -2410,33 +2834,47 @@
     return [...s].sort((a, b) => a.localeCompare(b, 'ar'));
   }
 
-  /* ---------- شاشة: الأصناف المطلوبة (للمشرفين والإدارة) ---------- */
+  /* ---------- شاشة: الأصناف المطلوبة (برقم المجموعة — معزولة لكل مشرف قسم) ---------- */
   function renderRequestedItems(mc) {
     if (!hasPerm('requested_items')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الأصناف المطلوبة.</div>`; return; }
     if (!Array.isArray(state.requestedItems)) state.requestedItems = [];
     if (!Array.isArray(state.deletedRequestedIds)) state.deletedRequestedIds = [];
-    if (!reqDraft.section && currentUser?.section) reqDraft.section = currentUser.section;
 
-    const allSections = getKnownSections();
-    const secOpts = allSections.map((s) => `<option value="${esc(s)}"></option>`).join('');
+    const selectableGroups = getSelectableGroupsForUser();
+    const isRestricted = getUserAllowedGroups() !== null;
+    if (!reqDraft.groupId) {
+      if (selectableGroups.length === 1) reqDraft.groupId = selectableGroups[0].id;
+      else if (currentUser?.section) {
+        const mg = getGroupByName(currentUser.section);
+        if (mg && selectableGroups.some((g) => g.id === mg.id)) reqDraft.groupId = mg.id;
+      }
+      if (!reqDraft.groupId && selectableGroups[0]) reqDraft.groupId = selectableGroups[0].id;
+    }
+
+    const visibleItems = state.requestedItems.filter((x) => canAccessGroup(x));
     const reqStatusOf = (x) => (x.status === 'done' ? 'done' : (x.status === 'unavailable' ? 'unavailable' : 'pending'));
-    const pendingCnt = state.requestedItems.filter((x) => reqStatusOf(x) === 'pending').length;
-    const doneCnt = state.requestedItems.filter((x) => reqStatusOf(x) === 'done').length;
-    const unavailCnt = state.requestedItems.filter((x) => reqStatusOf(x) === 'unavailable').length;
+    const pendingCnt = visibleItems.filter((x) => reqStatusOf(x) === 'pending').length;
+    const doneCnt = visibleItems.filter((x) => reqStatusOf(x) === 'done').length;
+    const unavailCnt = visibleItems.filter((x) => reqStatusOf(x) === 'unavailable').length;
 
     mc.innerHTML = `
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">تسجيل صنف مطلوب</h3>
-          <button type="button" class="btn btn-outline btn-sm" id="rq-home-btn">← الرئيسية</button>
+          <h3 class="panel-title">6- تسجيل صنف مطلوب</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            ${!isRestricted ? `<button type="button" class="btn btn-outline btn-xs" id="rq-add-grp-btn">+ مجموعة جديدة</button>` : ''}
+            <button type="button" class="btn btn-outline btn-sm" id="rq-home-btn">← الرئيسية</button>
+          </div>
         </div>
         <div class="panel-body">
+          ${isRestricted ? `<div class="notice-box" style="margin-bottom:12px">تُعرض لك فقط الأصناف المطلوبة الخاصة بـ <strong>${esc(selectableGroups.map((g) => `${g.no} - ${g.name}`).join('، '))}</strong> حتى لا تتداخل الأصناف والصور مع الأقسام الأخرى.</div>` : ''}
           <form id="req-item-form">
             <div class="form-grid-3">
               <div class="input-group">
-                <label for="rq-section">القسم *</label>
-                <input id="rq-section" list="rq-sec-list" class="form-control" placeholder="اكتب أو اختر القسم" value="${esc(reqDraft.section)}" required />
-                <datalist id="rq-sec-list">${secOpts}</datalist>
+                <label for="rq-group">المجموعة (رقم القسم) *</label>
+                <select id="rq-group" class="form-control" required>
+                  ${selectableGroups.map((g) => `<option value="${esc(g.id)}" ${reqDraft.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                </select>
               </div>
               <div class="input-group">
                 <label for="rq-name">اسم الصنف المطلوب *</label>
@@ -2450,7 +2888,7 @@
                 <label for="rq-qty">الكمية المطلوبة (اختياري)</label>
                 <input id="rq-qty" type="number" min="1" step="1" class="form-control tabular" placeholder="1" value="${esc(reqDraft.qty)}" />
               </div>
-              <div class="input-group" style="grid-column:span 2">
+              <div class="input-group span-2-desktop">
                 <label for="rq-note">ملاحظة (اختياري)</label>
                 <input id="rq-note" class="form-control" placeholder="أي تفاصيل إضافية..." value="${esc(reqDraft.note)}" />
               </div>
@@ -2484,7 +2922,7 @@
         </button>
         <button type="button" class="inv-status-tab ${reqState.tab === 'all' ? 'active-received' : ''}" data-rq-tab="all">
           <span>الكل</span>
-          <span class="inv-status-count tabular">${fmtNum(state.requestedItems.length)}</span>
+          <span class="inv-status-count tabular">${fmtNum(visibleItems.length)}</span>
         </button>
       </div>
 
@@ -2500,10 +2938,10 @@
               <input type="search" class="form-control" id="rq-search" placeholder="ابحث هنا..." value="${esc(reqState.q)}" />
             </div>
             <div class="input-group">
-              <label>تصفية حسب القسم</label>
-              <select class="form-control" id="rq-sec-filter">
-                <option value="all">كل الأقسام</option>
-                ${allSections.map((s) => `<option value="${esc(s)}" ${reqState.section === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+              <label>تصفية حسب المجموعة</label>
+              <select class="form-control" id="rq-grp-filter">
+                <option value="all">كل المجموعات المتاحة</option>
+                ${selectableGroups.map((g) => `<option value="${esc(g.id)}" ${reqState.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
               </select>
             </div>
             <button type="button" class="btn btn-outline" id="rq-clear" style="height:44px">عرض الكل</button>
@@ -2514,13 +2952,16 @@
     `;
 
     const getFiltered = () => {
-      let list = [...state.requestedItems].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      let list = [...visibleItems].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
       if (reqState.tab === 'pending') list = list.filter((x) => reqStatusOf(x) === 'pending');
       if (reqState.tab === 'done') list = list.filter((x) => reqStatusOf(x) === 'done');
       if (reqState.tab === 'unavailable') list = list.filter((x) => reqStatusOf(x) === 'unavailable');
-      if (reqState.section !== 'all') list = list.filter((x) => x.section === reqState.section);
+      if (reqState.groupId !== 'all') {
+        const tg = getGroupById(reqState.groupId);
+        list = list.filter((x) => x.groupId === reqState.groupId || (tg && !x.groupId && x.section && x.section.trim() === tg.name));
+      }
       const q = (reqState.q || '').trim().toLowerCase();
-      if (q) list = list.filter((x) => `${x.name || ''} ${x.descNo || ''} ${x.section || ''} ${x.note || ''}`.toLowerCase().includes(q));
+      if (q) list = list.filter((x) => `${x.name || ''} ${x.descNo || ''} ${x.section || ''} ${x.groupName || ''} ${x.note || ''}`.toLowerCase().includes(q));
       return list;
     };
 
@@ -2530,7 +2971,7 @@
       if (cntEl) cntEl.textContent = list.length;
       const host = mc.querySelector('#rq-table-host');
       if (!list.length) {
-        host.innerHTML = `<div class="empty-state">لا توجد أصناف في هذا القسم حالياً.</div>`;
+        host.innerHTML = `<div class="empty-state">لا توجد أصناف في هذه المجموعة حالياً.</div>`;
         return;
       }
       host.innerHTML = `
@@ -2540,7 +2981,7 @@
               <tr>
                 <th>صورة الصنف</th>
                 <th>الصنف المطلوب</th>
-                <th>القسم</th>
+                <th>المجموعة</th>
                 <th>رقم الوصف</th>
                 <th>الكمية</th>
                 <th>الحالة</th>
@@ -2556,11 +2997,12 @@
                   : (st === 'unavailable'
                     ? '<span class="badge badge-red">غير متوفرة في المخازن</span>'
                     : '<span class="badge badge-warning">قيد الطلب</span>');
+                const gLbl = getGroupLabel(it) || it.section || '—';
                 return `
                   <tr>
                     <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
                     <td><strong>${esc(it.name)}</strong>${it.note ? `<div class="muted" style="font-size:11.5px">${esc(it.note)}</div>` : ''}</td>
-                    <td><span class="badge badge-neutral">${esc(it.section || '—')}</span></td>
+                    <td><span class="group-badge">${esc(gLbl)}</span></td>
                     <td class="tabular" style="white-space:nowrap">${it.descNo ? `<span class="badge badge-orange">${esc(it.descNo)}</span>` : '—'}</td>
                     <td class="tabular"><strong>${fmtNum(it.qty || 1)}</strong></td>
                     <td style="white-space:nowrap">${badge}</td>
@@ -2610,8 +3052,10 @@
       });
     };
 
-    mc.querySelector('#rq-home-btn').onclick = () => go(getDefaultLandingView());
-    mc.querySelector('#rq-section').oninput = (e) => { reqDraft.section = e.target.value; };
+    mc.querySelector('#rq-home-btn').onclick = () => go('home');
+    const addGrp = mc.querySelector('#rq-add-grp-btn');
+    if (addGrp) addGrp.onclick = () => promptAddCustomGroup((g) => { reqDraft.groupId = g.id; renderRequestedItems(mc); });
+    mc.querySelector('#rq-group').onchange = (e) => { reqDraft.groupId = e.target.value; };
     mc.querySelector('#rq-name').oninput = (e) => { reqDraft.name = e.target.value; };
     mc.querySelector('#rq-descno').oninput = (e) => { reqDraft.descNo = e.target.value; };
     mc.querySelector('#rq-qty').oninput = (e) => { reqDraft.qty = e.target.value; };
@@ -2630,14 +3074,16 @@
 
     mc.querySelector('#req-item-form').onsubmit = async (e) => {
       e.preventDefault();
-      const section = reqDraft.section.trim();
+      const grp = getGroupById(reqDraft.groupId);
       const name = reqDraft.name.trim();
-      if (!section) { toast('أدخل اسم القسم', 'warning'); return mc.querySelector('#rq-section').focus(); }
+      if (!grp) { toast('اختر المجموعة', 'warning'); return mc.querySelector('#rq-group').focus(); }
       if (!name) { toast('أدخل اسم الصنف المطلوب', 'warning'); return mc.querySelector('#rq-name').focus(); }
       const now = new Date().toISOString();
       state.requestedItems.unshift({
         id: uid('rq'),
-        section,
+        groupId: grp.id,
+        groupName: grp.name,
+        section: grp.name,
         name,
         descNo: normDigits(reqDraft.descNo),
         qty: Math.max(1, Math.floor(Number(normDigits(reqDraft.qty)) || 1)),
@@ -2648,11 +3094,11 @@
         createdAt: now,
         updatedAt: now,
       });
-      queueOp(`طلب صنف جديد: ${name} (${section})`);
+      queueOp(`طلب صنف جديد: ${name} (${grp.no} - ${grp.name})`);
       await persistState();
       reqDraft.name = ''; reqDraft.descNo = ''; reqDraft.qty = '1'; reqDraft.note = ''; reqDraft.photo = '';
       reqState.tab = 'pending';
-      toast(`تم حفظ الصنف المطلوب «${name}» لقسم ${section}`, 'success');
+      toast(`تم حفظ الصنف المطلوب «${name}» في مجموعة ${grp.no} - ${grp.name}`, 'success');
       renderRequestedItems(mc);
     };
 
@@ -2660,11 +3106,11 @@
       b.onclick = () => { reqState.tab = b.dataset.rqTab; renderRequestedItems(mc); };
     });
     mc.querySelector('#rq-search').oninput = (e) => { reqState.q = e.target.value; drawList(); };
-    mc.querySelector('#rq-sec-filter').onchange = (e) => { reqState.section = e.target.value; drawList(); };
+    mc.querySelector('#rq-grp-filter').onchange = (e) => { reqState.groupId = e.target.value; drawList(); };
     mc.querySelector('#rq-clear').onclick = () => {
-      reqState.q = ''; reqState.section = 'all';
+      reqState.q = ''; reqState.groupId = 'all';
       mc.querySelector('#rq-search').value = '';
-      mc.querySelector('#rq-sec-filter').value = 'all';
+      mc.querySelector('#rq-grp-filter').value = 'all';
       drawList();
     };
     mc.querySelector('#rq-pdf-btn').onclick = () => printRequestedItemsPDF(getFiltered());
@@ -4078,13 +4524,12 @@
     drawPreview();
   }
 
-  /* ---------- تبويب الإدخال: الفواتير المستلمة (فواتير لم تشتغل / فواتير مشتغلة) ---------- */
+  /* ---------- 3- الإدخال: الفواتير المستلمة (فواتير غير مشتغلة / فواتير مشتغلة + عداد وقت + تحفيز) ---------- */
   function renderDataEntry(mc) {
     if (!hasPerm('data_entry')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية قسم الإدخال.</div>`; return; }
 
     const receivedInvoices = sortInvoicesNewestFirst(state.invoices.filter((i) => invStatus(i) === 'received'));
 
-    // Opened invoice detail inside الإدخال
     if (dataEntryState.openedId) {
       const inv = receivedInvoices.find((i) => i.id === dataEntryState.openedId);
       if (!inv) { dataEntryState.openedId = null; setDocTitleForInvoice(null); return renderDataEntry(mc); }
@@ -4094,6 +4539,11 @@
       const canCost = hasPerm('view_cost');
       const totalInvCost = rows.reduce((s, it) => s + ((invCostVal(it) || 0) * Number(it.initialQty || 0)), 0);
       const isDone = invEntryStatus(inv) === 'done';
+      const grpLbl = getGroupLabel(inv);
+      const waitIso = inv.receivedAt || inv.createdAt;
+      const doneDur = (isDone && inv.entryDoneAt && waitIso)
+        ? fmtElapsedMs(new Date(inv.entryDoneAt).getTime() - new Date(waitIso).getTime())
+        : '';
 
       mc.innerHTML = `
         <div class="panel">
@@ -4101,22 +4551,24 @@
             <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
               <strong style="font-size:16px;color:var(--brand-red-dark)">${esc(inv.invoiceNo)}</strong>
               <span style="font-weight:800">${esc(inv.supplierName)}</span>
+              ${grpLbl ? `<span class="group-badge">${esc(grpLbl)}</span>` : ''}
               <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
               ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
               <span class="badge badge-orange tabular">${rows.length} أصناف</span>
               ${canCost && totalInvCost > 0 ? `<span class="badge badge-red tabular">إجمالي التكلفة: ${fmtCost(totalInvCost)}</span>` : ''}
-              <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغلة' : 'لم تشتغل'}</span>
+              <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغلة' : 'غير مشتغلة'}</span>
+              ${!isDone && waitIso ? `<span class="timer-pill ${elapsedLevel(waitIso)}" data-live-timer="${esc(waitIso)}" data-live-prefix="بانتظار الإدخال منذ ">بانتظار الإدخال منذ ${fmtElapsed(waitIso)}</span>` : ''}
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               ${isDone
-                ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-undo">إرجاع إلى لم تشتغل</button>`
+                ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-undo">إرجاع إلى غير مشتغلة</button>`
                 : `<button type="button" class="btn btn-success btn-sm" id="de-det-done">✓ مشتغلة — نقل لفواتير مشتغلة</button>`}
               <button type="button" class="btn btn-primary btn-sm" id="de-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="de-back-btn">← العودة إلى الإدخال</button>
             </div>
           </div>
           <div class="panel-body">
-            ${(inv.entryDoneByName && isDone) ? `<div class="muted" style="font-size:12px;margin-bottom:10px">تمت المعالجة بواسطة: <strong>${esc(inv.entryDoneByName)}</strong>${inv.entryDoneAt ? ` · ${fmtDT(inv.entryDoneAt)}` : ''}</div>` : ''}
+            ${(inv.entryDoneByName && isDone) ? `<div class="muted" style="font-size:12px;margin-bottom:10px">تمت المعالجة بواسطة: <strong>${esc(inv.entryDoneByName)}</strong>${inv.entryDoneAt ? ` · ${fmtDT(inv.entryDoneAt)}` : ''}${doneDur ? ` · <strong>أُنجزت خلال ${doneDur}</strong>` : ''}</div>` : ''}
             ${renderInvoiceDetailBody(inv, rows, canPhoto, canCost)}
           </div>
         </div>
@@ -4132,7 +4584,7 @@
         inv.updatedAt = now;
         await persistState();
         queueOp(`تحويل فاتورة ${inv.invoiceNo} إلى مشتغلة`);
-        toast(`تم نقل الفاتورة ${inv.invoiceNo} تلقائياً إلى مجلد «فواتير مشتغلة»`, 'success');
+        toast(`برافو يا ${currentUser.name}! تم نقل ${inv.invoiceNo} إلى مجلد «فواتير مشتغلة» 🎉`, 'success');
         dataEntryState.statusTab = 'done';
         dataEntryState.openedId = null;
         renderDataEntry(mc);
@@ -4145,8 +4597,8 @@
         inv.entryDoneByName = '';
         inv.updatedAt = now;
         await persistState();
-        queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى لم تشتغل`);
-        toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «فواتير لم تشتغل»`, 'warning');
+        queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى غير مشتغلة`);
+        toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «فواتير غير مشتغلة»`, 'warning');
         dataEntryState.statusTab = 'pending';
         dataEntryState.openedId = null;
         renderDataEntry(mc);
@@ -4155,13 +4607,31 @@
       return;
     }
 
-    const pendingTotal = receivedInvoices.filter((i) => invEntryStatus(i) === 'pending').length;
+    const pendList = receivedInvoices.filter((i) => invEntryStatus(i) === 'pending');
+    const pendingTotal = pendList.length;
     const doneTotal = receivedInvoices.length - pendingTotal;
+    const oldestWait = oldestIso(pendList, 'receivedAt');
 
     mc.innerHTML = `
+      ${pendingTotal > 0 ? `
+        <div class="motiv-banner entry">
+          <div class="motiv-banner-text">
+            <strong>💪 تنبيه قسم الإدخال — ${esc(currentUser?.name || 'موظف الإدخال')}</strong>
+            <span>${esc(pickMotiv(MOTIVATION_ENTRY, currentUser?.name, pendingTotal))}</span>
+            ${oldestWait ? `<div style="margin-top:4px;font-size:11.5px">⏱ أقدم فاتورة بانتظارك منذ: <strong data-live-timer="${esc(oldestWait)}">${fmtElapsed(oldestWait)}</strong></div>` : ''}
+          </div>
+          ${dataEntryState.statusTab !== 'pending' ? `<button type="button" class="btn btn-orange btn-sm" id="de-goto-pend">عرض غير المشتغلة (${fmtNum(pendingTotal)})</button>` : ''}
+        </div>` : `
+        <div class="motiv-banner" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46">
+          <div class="motiv-banner-text">
+            <strong>🌟 عمل رائع يا ${esc(currentUser?.name || '')}!</strong>
+            <span>لا توجد فواتير غير مشتغلة حالياً — أتممت كل المهام بنجاح!</span>
+          </div>
+        </div>`}
+
       <div class="inv-status-tabs">
         <button type="button" class="inv-status-tab ${dataEntryState.statusTab === 'pending' ? 'active-pending' : ''}" data-de-tab="pending">
-          <span>فواتير لم تشتغل</span>
+          <span>فواتير غير مشتغلة</span>
           <span class="inv-status-count tabular">${fmtNum(pendingTotal)}</span>
         </button>
         <button type="button" class="inv-status-tab ${dataEntryState.statusTab === 'done' ? 'active-received' : ''}" data-de-tab="done" style="${dataEntryState.statusTab === 'done' ? 'background:linear-gradient(135deg,#059669,#047857);' : ''}">
@@ -4172,7 +4642,7 @@
 
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">الإدخال — ${dataEntryState.statusTab === 'pending' ? 'فواتير لم تشتغل' : 'فواتير مشتغلة'} (<span id="de-cnt">0</span>)</h3>
+          <h3 class="panel-title">3- الإدخال — ${dataEntryState.statusTab === 'pending' ? 'فواتير غير مشتغلة' : 'فواتير مشتغلة'} (<span id="de-cnt">0</span>)</h3>
           <button type="button" class="btn btn-outline btn-sm" id="de-home-btn">← الرئيسية</button>
         </div>
         <div class="panel-body">
@@ -4204,7 +4674,7 @@
 
       const host = mc.querySelector('#de-grid-host');
       if (!list.length) {
-        host.innerHTML = `<div class="panel"><div class="empty-state">${dataEntryState.statusTab === 'pending' ? 'لا توجد فواتير لم تشتغل حالياً — أي فاتورة تُستلم في المخازن تظهر هنا تلقائياً.' : 'لا توجد فواتير مشتغلة بعد.'}</div></div>`;
+        host.innerHTML = `<div class="panel"><div class="empty-state">${dataEntryState.statusTab === 'pending' ? 'لا توجد فواتير غير مشتغلة حالياً — أي فاتورة تُستلم في المخازن تظهر هنا تلقائياً.' : 'لا توجد فواتير مشتغلة بعد.'}</div></div>`;
         return;
       }
 
@@ -4213,6 +4683,11 @@
           ${list.map((inv) => {
             const itemsCount = state.items.filter((x) => x.invoiceId === inv.id).length;
             const isDone = invEntryStatus(inv) === 'done';
+            const grpLbl = getGroupLabel(inv);
+            const waitIso = inv.receivedAt || inv.createdAt;
+            const doneDur = (isDone && inv.entryDoneAt && waitIso)
+              ? fmtElapsedMs(new Date(inv.entryDoneAt).getTime() - new Date(waitIso).getTime())
+              : '';
             return `
               <div class="inv-folder-card ${isDone ? '' : 'pending-card'}" style="${isDone ? 'border-color:var(--success-border);background:linear-gradient(180deg,#fff 0%,#f0fdf4 100%);cursor:default;' : ''}">
                 <span class="inv-folder-icon ${isDone ? '' : 'pending-icon'}" style="${isDone ? 'background:var(--success-bg);border-color:var(--success-border);color:var(--success);' : ''}">
@@ -4220,15 +4695,17 @@
                 </span>
                 <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
                   <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
-                  <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغلة' : 'لم تشتغل'}</span>
+                  <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغلة' : 'غير مشتغلة'}</span>
+                  ${!isDone && waitIso ? `<span class="timer-pill ${elapsedLevel(waitIso)}" data-live-timer="${esc(waitIso)}" data-live-prefix="⏱ ">⏱ ${fmtElapsed(waitIso)}</span>` : ''}
                 </div>
                 <span class="inv-folder-supplier">${esc(inv.supplierName)}</span>
                 <span class="inv-folder-meta">
+                  ${grpLbl ? `<span class="group-badge">${esc(grpLbl)}</span>` : ''}
                   <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
                   ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
                   <span class="badge badge-orange tabular">${itemsCount} أصناف</span>
                 </span>
-                ${isDone && inv.entryDoneByName ? `<div class="muted" style="font-size:11px">بواسطة: <strong>${esc(inv.entryDoneByName)}</strong>${inv.entryDoneAt ? ` · ${fmtDT(inv.entryDoneAt)}` : ''}</div>` : ''}
+                ${isDone && inv.entryDoneByName ? `<div class="muted" style="font-size:11px">بواسطة: <strong>${esc(inv.entryDoneByName)}</strong>${inv.entryDoneAt ? ` · ${fmtDT(inv.entryDoneAt)}` : ''}${doneDur ? ` · خلال <strong>${doneDur}</strong>` : ''}</div>` : ''}
                 <div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:6px">
                   ${isDone
                     ? `<button type="button" class="btn btn-outline btn-sm" style="flex:1;color:var(--success);border-color:var(--success-border);background:var(--success-bg);" data-de-undo="${inv.id}">✓ مشتغلة (تراجع)</button>`
@@ -4257,7 +4734,7 @@
           inv.updatedAt = now;
           await persistState();
           queueOp(`تحويل فاتورة ${inv.invoiceNo} إلى مشتغلة`);
-          toast(`تم نقل الفاتورة ${inv.invoiceNo} تلقائياً إلى مجلد «فواتير مشتغلة»`, 'success');
+          toast(`برافو يا ${currentUser.name}! تم نقل الفاتورة ${inv.invoiceNo} إلى «فواتير مشتغلة» 🎉`, 'success');
           renderDataEntry(mc);
         };
       });
@@ -4271,13 +4748,15 @@
           inv.entryDoneByName = '';
           inv.updatedAt = now;
           await persistState();
-          queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى لم تشتغل`);
-          toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «فواتير لم تشتغل»`, 'warning');
+          queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى غير مشتغلة`);
+          toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «فواتير غير مشتغلة»`, 'warning');
           renderDataEntry(mc);
         };
       });
     };
 
+    const gotoPend = mc.querySelector('#de-goto-pend');
+    if (gotoPend) gotoPend.onclick = () => { dataEntryState.statusTab = 'pending'; renderDataEntry(mc); };
     mc.querySelectorAll('[data-de-tab]').forEach((b) => {
       b.onclick = () => { dataEntryState.statusTab = b.dataset.deTab; renderDataEntry(mc); };
     });
@@ -4318,34 +4797,71 @@
   }
 
   function renderReceiveItems(el) {
+    const isRestricted = getUserAllowedGroups() !== null;
+    const selectableGroups = getSelectableGroupsForUser();
+    const allowedItems = state.items.filter((it) => canAccessGroup(it));
+    if (receiveGroupFilter !== 'all' && receiveGroupFilter !== 'none' && !selectableGroups.some((g) => g.id === receiveGroupFilter)) {
+      receiveGroupFilter = 'all';
+    }
+    const list = receiveGroupFilter === 'all'
+      ? allowedItems
+      : (receiveGroupFilter === 'none'
+        ? allowedItems.filter((it) => !it.groupId && !it.groupName)
+        : allowedItems.filter((it) => {
+          const tg = getGroupById(receiveGroupFilter);
+          return it.groupId === receiveGroupFilter || (tg && !it.groupId && it.groupName === tg.name);
+        }));
+
     el.innerHTML = `
       ${!hasPerm('invoice_photo') ? `
         <div class="notice-box">
           تُعرض الأصناف واسم المورد والكمية الواصلة للمخازن. <strong>صورة الفاتورة مخفية عن هذا الحساب حسب الصلاحيات.</strong>
           أدخل الكمية الواصلة للقسم واضغط <strong>«استلام»</strong> ليتم الخصم مباشرة من المخزون.
         </div>` : ''}
+      ${isRestricted ? `
+        <div class="notice-box" style="margin-top:8px;background:#eef2ff;border-color:#c7d2fe;color:#3730a3">
+          أنت تشاهد فقط أصناف وصور <strong>${esc(selectableGroups.map((g) => `${g.no} - ${g.name}`).join('، '))}</strong> لمنع تداخل صور الأقسام.
+        </div>` : ''}
 
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">استلام الأقسام (${state.items.length} صنف)</h3>
-          <span class="badge badge-neutral tabular">المتبقي بالمخازن: ${fmtNum(state.items.reduce((s, i) => s + i.remainingQty, 0))}</span>
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+            <h3 class="panel-title">2- استلام المشرفين (${list.length} صنف)</h3>
+            <span class="badge badge-neutral tabular">المتبقي بالمخازن: ${fmtNum(list.reduce((s, i) => s + Number(i.remainingQty || 0), 0))}</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="rec-home-btn">← الرئيسية</button>
+        </div>
+        <div class="panel-body" style="padding-bottom:8px">
+          <div class="group-pills">
+            <button type="button" class="group-pill ${receiveGroupFilter === 'all' ? 'active' : ''}" data-rec-gf="all">الكل (${fmtNum(allowedItems.length)})</button>
+            ${selectableGroups.map((g) => {
+              const cnt = allowedItems.filter((it) => it.groupId === g.id || (!it.groupId && it.groupName === g.name)).length;
+              return `<button type="button" class="group-pill ${receiveGroupFilter === g.id ? 'active' : ''}" data-rec-gf="${esc(g.id)}">${esc(g.no)} - ${esc(g.name)} (${fmtNum(cnt)})</button>`;
+            }).join('')}
+            ${!isRestricted ? (() => {
+              const noGrpCnt = allowedItems.filter((it) => !it.groupId && !it.groupName).length;
+              return noGrpCnt > 0 ? `<button type="button" class="group-pill ${receiveGroupFilter === 'none' ? 'active' : ''}" data-rec-gf="none">بدون مجموعة (${fmtNum(noGrpCnt)})</button>` : '';
+            })() : ''}
+          </div>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>الصنف</th>
+                <th>المجموعة</th>
                 <th>صورة الصنف</th>
                 <th>اسم المورد</th>
-                <th>الكمية الواصلة للمخازن</th>
+                <th>الواصل للمخازن</th>
                 <th>المتبقي بالمخزون</th>
                 <th>الكمية الواصلة للقسم / استلام</th>
               </tr>
             </thead>
             <tbody>
-              ${state.items.length === 0 ? `<tr><td colspan="6" class="empty-state">لا توجد أصناف مسجلة بعد</td></tr>` : state.items.map((it) => {
+              ${list.length === 0 ? `<tr><td colspan="7" class="empty-state">لا توجد أصناف مسجلة في هذه المجموعة حالياً</td></tr>` : list.map((it) => {
                 const isDone = (it.receivedQty || 0) > 0 || it.supervisorConfirmed;
                 const noStock = it.remainingQty <= 0;
+                const gLbl = getGroupLabel(it);
                 return `
                 <tr>
                   <td>
@@ -4353,6 +4869,7 @@
                     <strong>${esc(it.name)}</strong>
                     <div class="muted" style="font-size:11px">${esc(it.invoiceNo)}</div>
                   </td>
+                  <td>${gLbl ? `<span class="group-badge">${esc(gLbl)}</span>` : '<span class="muted">—</span>'}</td>
                   <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
                   <td>${esc(it.supplierName)}</td>
                   <td class="tabular">${fmtNum(it.initialQty)}</td>
@@ -4370,6 +4887,11 @@
         </div>
       </div>
     `;
+
+    el.querySelector('#rec-home-btn').onclick = () => go('home');
+    el.querySelectorAll('[data-rec-gf]').forEach((btn) => {
+      btn.onclick = () => { receiveGroupFilter = btn.dataset.recGf; renderReceiveItems(el); };
+    });
 
     el.querySelectorAll('[data-recv-inp]').forEach((inp) => {
       inp.oninput = () => {
@@ -4412,9 +4934,10 @@
         it.remainingQty -= qty;
         it.receivedQty = (it.receivedQty || 0) + qty;
         it.supervisorConfirmed = true;
+        it.updatedAt = new Date().toISOString();
         state.receipts.unshift({
           id: uid('rc'), itemId: it.id, itemNo: it.itemNo, itemName: it.name, itemPhoto: it.photo || '',
-          supplierName: it.supplierName, invoiceNo: it.invoiceNo, qty,
+          supplierName: it.supplierName, invoiceNo: it.invoiceNo, groupId: it.groupId || '', groupName: it.groupName || '', qty,
           remainingAfter: it.remainingQty, byName: currentUser.name, createdAt: new Date().toISOString(),
         });
         queueOp(`استلام ${qty} من ${it.name}`);
@@ -4426,31 +4949,70 @@
     bindZoom(el);
   }
 
+  let returnFilterTab = 'pending'; // pending | loaded | all
+
   function renderAddReturn(el) {
     let returnPhoto = '';
+    const supplierOpts = getSuppliers().map((s) => `<option value="${esc(s)}"></option>`).join('');
+    const pendingRets = getPendingReturns();
+    const overdueRets = getOverdueReturns();
+    const loadedRets = (state.returns || []).filter((r) => isReturnLoaded(r));
+    const shownRets = returnFilterTab === 'pending'
+      ? pendingRets
+      : (returnFilterTab === 'loaded' ? loadedRets : (state.returns || []));
+
     el.innerHTML = `
+      ${pendingRets.length > 0 ? `
+        <div class="motiv-banner returns">
+          <div class="motiv-banner-text">
+            <strong>⚠ تنبيه يومي بالمرتجعات غير المحمّلة للمورد</strong>
+            <span>لديك <strong>${fmtNum(pendingRets.length)}</strong> مرتجع لم يُحمّل للمورد بعد${overdueRets.length > 0 ? ` — منها <strong>${fmtNum(overdueRets.length)} متأخرة ليوم أو أكثر!</strong>` : ' (مسجلة اليوم).'}</span>
+          </div>
+          ${('Notification' in window && Notification.permission === 'default') ? `<button type="button" class="btn btn-outline btn-xs" id="ret-notif-btn">تفعيل تنبيهات الجوال</button>` : ''}
+        </div>` : ''}
+
       <div class="panel">
-        <div class="panel-header"><h3 class="panel-title">إضافة أصناف مردودة</h3></div>
+        <div class="panel-header">
+          <h3 class="panel-title">2- إضافة مردود للمورد</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="ret-home-btn">← الرئيسية</button>
+        </div>
         <div class="panel-body">
           <form id="return-form" class="form-grid-2">
             <div class="input-group form-full">
-              <label for="ret-item">اختر الصنف *</label>
-              <select id="ret-item" class="form-control" required>
+              <label for="ret-item-link">ربط بصنف من المخزون (اختياري — للتعبئة التلقائية)</label>
+              <select id="ret-item-link" class="form-control">
+                <option value="">— إدخال حر بدون ربط بصنف —</option>
                 ${state.items.map((it) => `<option value="${it.id}">#${esc(it.itemNo)} ${esc(it.name)} — ${esc(it.supplierName)} (المتبقي: ${it.remainingQty})</option>`).join('')}
               </select>
+            </div>
+            <div class="input-group">
+              <label for="ret-supplier">اسم التاجر / المورد *</label>
+              <input id="ret-supplier" list="ret-sup-list" class="form-control" placeholder="اكتب اسم التاجر أو المورد" required />
+              <datalist id="ret-sup-list">${supplierOpts}</datalist>
+            </div>
+            <div class="input-group">
+              <label for="ret-itemname">اسم الصنف (اختياري)</label>
+              <input id="ret-itemname" class="form-control" placeholder="مثال: طقم أكواب / بنطلون" />
+            </div>
+            <div class="input-group">
+              <label for="ret-barcode">رقم الباركود *</label>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input id="ret-barcode" class="form-control tabular" dir="ltr" style="text-align:right;flex:1" placeholder="امسح أو اكتب رقم الباركود" required />
+                <button type="button" class="btn btn-orange btn-sm" id="ret-scan-btn" style="height:44px;white-space:nowrap">📷 مسح</button>
+              </div>
             </div>
             <div class="input-group">
               <label for="ret-qty">الكمية المردودة *</label>
               <input id="ret-qty" type="number" min="1" step="1" class="form-control tabular" placeholder="أدخل كمية المرتجع" required />
             </div>
             <div class="input-group">
-              <label for="ret-reason">أسباب المرتجع *</label>
+              <label for="ret-reason">سبب الإرجاع *</label>
               <select id="ret-reason" class="form-control">
                 ${RETURN_REASONS.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`).join('')}
               </select>
             </div>
-            <div class="input-group form-full">
-              <label for="ret-details">تفاصيل إضافية عن سبب المرتجع (اختياري)</label>
+            <div class="input-group">
+              <label for="ret-details">تفاصيل إضافية (اختياري)</label>
               <input id="ret-details" class="form-control" placeholder="اكتب توضيحاً أو ملاحظة حول المرتجع" />
             </div>
             <div class="input-group form-full">
@@ -4459,73 +5021,207 @@
                 <img id="ret-photo-prev" class="photo-upload-preview hidden" />
                 <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="ret-cam" /></label>
                 <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="ret-file" /></label>
+                <button type="button" class="btn btn-danger-outline btn-sm hidden" id="ret-photo-del">حذف الصورة</button>
               </div>
             </div>
-            <div class="input-group form-full">
+            <div class="input-group form-full hidden" id="ret-deduct-wrap">
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
                 <input type="checkbox" id="ret-deduct" checked style="width:18px;height:18px;accent-color:var(--brand-red)" />
                 <span>خصم كمية المرتجع من المخزون المتبقي مباشرة</span>
               </label>
             </div>
             <div class="form-full">
-              <button type="submit" class="btn btn-primary btn-lg" style="width:100%">حفظ الصنف المردود في تقرير المردودات</button>
+              <button type="submit" class="btn btn-primary btn-lg" style="width:100%">حفظ الصنف المردود وتفعيل المتابعة اليومية</button>
             </div>
           </form>
         </div>
       </div>
 
-      ${state.returns.length ? `
-        <div class="panel">
-          <div class="panel-header"><h3 class="panel-title">آخر المردودات المسجلة (${state.returns.length})</h3></div>
+      <div class="inv-status-tabs">
+        <button type="button" class="inv-status-tab ${returnFilterTab === 'pending' ? 'active-pending' : ''}" data-ret-tab="pending" style="${returnFilterTab === 'pending' ? 'background:linear-gradient(135deg,#dc2626,#991b1b);' : ''}">
+          <span>لم تُحمّل للمورد</span>
+          <span class="inv-status-count tabular">${fmtNum(pendingRets.length)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${returnFilterTab === 'loaded' ? 'active-received' : ''}" data-ret-tab="loaded" style="${returnFilterTab === 'loaded' ? 'background:linear-gradient(135deg,#059669,#047857);' : ''}">
+          <span>تم التحميل للمورد</span>
+          <span class="inv-status-count tabular">${fmtNum(loadedRets.length)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${returnFilterTab === 'all' ? 'active-received' : ''}" data-ret-tab="all">
+          <span>الكل</span>
+          <span class="inv-status-count tabular">${fmtNum((state.returns || []).length)}</span>
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h3 class="panel-title">سجل المردودات (${shownRets.length})</h3></div>
+        ${shownRets.length === 0 ? `<div class="empty-state">لا توجد مرتجعات في هذا القسم حالياً.</div>` : `
           <div class="table-wrap">
             <table>
-              <thead><tr><th>الصنف</th><th>المورد</th><th>الكمية المردودة</th><th>أسباب المرتجع</th><th>التاريخ</th></tr></thead>
+              <thead><tr><th>الصورة</th><th>التاجر / الصنف</th><th>الباركود</th><th>الكمية</th><th>سبب الإرجاع</th><th>حالة التحميل للمورد</th><th>إجراء</th></tr></thead>
               <tbody>
-                ${state.returns.slice(0, 5).map((r) => `
+                ${shownRets.map((r) => {
+                  const loaded = isReturnLoaded(r);
+                  const d = daysSince(r.createdAt);
+                  const ageBadge = loaded
+                    ? `<span class="badge badge-success">✓ تم التحميل للمورد</span>`
+                    : (d >= 1
+                      ? `<span class="timer-pill urgent">⚠ متأخر ${fmtNum(d)} ${d === 1 ? 'يوم' : 'أيام'}</span>`
+                      : `<span class="timer-pill warn">مسجل اليوم — لم يُحمّل</span>`);
+                  return `
                   <tr>
-                    <td><strong>${esc(r.itemName)}</strong></td>
-                    <td>${esc(r.supplierName)}</td>
+                    <td>${r.itemPhoto ? `<img src="${esc(r.itemPhoto)}" class="item-thumb-sm" data-zoom="${esc(r.itemPhoto)}" data-cap="${esc(r.itemName || r.supplierName)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
+                    <td><strong>${esc(r.supplierName || '—')}</strong>${r.itemName ? `<div class="muted" style="font-size:11.5px">${esc(r.itemName)}</div>` : ''}<div class="muted" style="font-size:11px">${fmtDT(r.createdAt)}</div></td>
+                    <td class="tabular" dir="ltr" style="text-align:center">${r.barcode ? `<span class="badge badge-neutral">${esc(r.barcode)}</span>` : '—'}</td>
                     <td class="tabular"><span class="badge badge-orange">${fmtNum(r.qty)}</span></td>
-                    <td>${esc(r.reason)}${r.details ? ` — <span class="muted">${esc(r.details)}</span>` : ''}</td>
-                    <td style="font-size:12px">${fmtDT(r.createdAt)}</td>
-                  </tr>`).join('')}
+                    <td>${esc(r.reason)}${r.details ? `<div class="muted" style="font-size:11.5px">${esc(r.details)}</div>` : ''}</td>
+                    <td style="white-space:nowrap">${ageBadge}${loaded && r.handedOverByName ? `<div class="muted" style="font-size:10.5px">${esc(r.handedOverByName)} · ${fmtDT(r.handedOverAt)}</div>` : ''}</td>
+                    <td>
+                      <button type="button" class="btn ${loaded ? 'btn-outline' : 'btn-success'} btn-xs" data-ret-handover="${r.id}">
+                        ${loaded ? 'إرجاع لمعلّق' : '✓ تم التحميل للمورد'}
+                      </button>
+                    </td>
+                  </tr>`;
+                }).join('')}
               </tbody>
             </table>
-          </div>
-        </div>` : ''}
+          </div>`}
+      </div>
     `;
+
+    bindZoom(el);
+    el.querySelector('#ret-home-btn').onclick = () => go('home');
+    const nb = el.querySelector('#ret-notif-btn');
+    if (nb && 'Notification' in window) {
+      nb.onclick = async () => {
+        try {
+          const perm = await Notification.requestPermission();
+          toast(perm === 'granted' ? 'تم تفعيل تنبيهات الجوال للمرتجعات اليومية' : 'لم يتم منح إذن التنبيهات', perm === 'granted' ? 'success' : 'warning');
+          nb.remove();
+        } catch {}
+      };
+    }
+
+    const linkSel = el.querySelector('#ret-item-link');
+    const supInp = el.querySelector('#ret-supplier');
+    const nameInp = el.querySelector('#ret-itemname');
+    const bcInp = el.querySelector('#ret-barcode');
+    const deductWrap = el.querySelector('#ret-deduct-wrap');
+    const pv = el.querySelector('#ret-photo-prev');
+    const delBtn = el.querySelector('#ret-photo-del');
+
+    linkSel.onchange = () => {
+      const it = state.items.find((x) => x.id === linkSel.value);
+      deductWrap.classList.toggle('hidden', !it);
+      if (it) {
+        if (!supInp.value.trim()) supInp.value = it.supplierName || '';
+        if (!nameInp.value.trim()) nameInp.value = it.name || '';
+        if (it.photo && !returnPhoto) {
+          pv.src = it.photo;
+          pv.classList.remove('hidden');
+          delBtn.classList.remove('hidden');
+        }
+      }
+    };
+
+    el.querySelector('#ret-scan-btn').onclick = () => {
+      openBarcodeScannerModal((code) => {
+        bcInp.value = normDigits(code);
+        toast(`تم قراءة الباركود: ${bcInp.value}`, 'success');
+      });
+    };
 
     const onFile = async (e) => {
       const f = e.target.files?.[0]; if (!f) return;
       returnPhoto = await compressImg(f, 540, 0.76);
-      const pv = el.querySelector('#ret-photo-prev'); pv.src = returnPhoto; pv.classList.remove('hidden');
+      pv.src = returnPhoto;
+      pv.classList.remove('hidden');
+      delBtn.classList.remove('hidden');
     };
     el.querySelector('#ret-cam').onchange = onFile;
     el.querySelector('#ret-file').onchange = onFile;
+    delBtn.onclick = () => {
+      returnPhoto = '';
+      pv.src = '';
+      pv.classList.add('hidden');
+      delBtn.classList.add('hidden');
+    };
+
+    el.querySelectorAll('[data-ret-tab]').forEach((b) => {
+      b.onclick = () => { returnFilterTab = b.dataset.retTab; renderAddReturn(el); };
+    });
+
+    el.querySelectorAll('[data-ret-handover]').forEach((b) => {
+      b.onclick = async () => {
+        const r = state.returns.find((x) => x.id === b.dataset.retHandover);
+        if (!r) return;
+        const now = new Date().toISOString();
+        if (isReturnLoaded(r)) {
+          r.handoverStatus = 'pending';
+          r.handedOverAt = '';
+          r.handedOverByName = '';
+          toast('تم إرجاع المرتجع إلى قائمة «لم تُحمّل للمورد»', 'warning');
+        } else {
+          r.handoverStatus = 'loaded';
+          r.handedOverAt = now;
+          r.handedOverByName = currentUser.name;
+          toast(`تم تأكيد تحميل المرتجع للتاجر «${r.supplierName}» ✓`, 'success');
+        }
+        r.updatedAt = now;
+        queueOp(`تحديث حالة تحميل مرتجع: ${r.supplierName} (${r.barcode || ''})`);
+        await persistState();
+        renderAddReturn(el);
+      };
+    });
 
     el.querySelector('#return-form').onsubmit = async (e) => {
       e.preventDefault();
-      const it = state.items.find((x) => x.id === el.querySelector('#ret-item').value);
-      if (!it) return toast('اختر الصنف أولاً', 'warning');
-      const qty = Math.floor(Number(el.querySelector('#ret-qty').value));
-      if (!qty || qty <= 0) return toast('أدخل كمية صحيحة للمرتجع', 'warning');
-      const deduct = el.querySelector('#ret-deduct').checked;
+      const it = linkSel.value ? state.items.find((x) => x.id === linkSel.value) : null;
+      const supplierName = supInp.value.trim();
+      const itemName = nameInp.value.trim() || (it ? it.name : `صنف باركود ${normDigits(bcInp.value).trim()}`);
+      const barcode = normDigits(bcInp.value).trim();
+      const qty = Math.floor(Number(normDigits(el.querySelector('#ret-qty').value)));
+      if (!supplierName) { toast('أدخل اسم التاجر / المورد', 'warning'); return supInp.focus(); }
+      if (!barcode) { toast('رقم الباركود إجباري للمرتجع', 'warning'); return bcInp.focus(); }
+      if (!qty || qty <= 0) { toast('أدخل كمية صحيحة للمرتجع', 'warning'); return el.querySelector('#ret-qty').focus(); }
+
+      const deduct = Boolean(it && el.querySelector('#ret-deduct').checked);
       if (deduct && qty > it.remainingQty) {
         return toast(`الكمية المردودة أكبر من المتبقي في المخزون (${it.remainingQty})`, 'error');
       }
-      if (deduct) it.remainingQty -= qty;
-      it.returnedQty = (it.returnedQty || 0) + qty;
+      const now = new Date().toISOString();
+      if (deduct && it) {
+        it.remainingQty -= qty;
+        it.returnedQty = (it.returnedQty || 0) + qty;
+        it.updatedAt = now;
+      }
       const reason = el.querySelector('#ret-reason').value;
       const details = el.querySelector('#ret-details').value.trim();
       state.returns.unshift({
-        id: uid('rt'), itemId: it.id, itemNo: it.itemNo, itemName: it.name,
-        itemPhoto: returnPhoto || it.photo || '', supplierName: it.supplierName,
-        invoiceNo: it.invoiceNo, qty, reason, details, deductedFromStock: deduct,
-        byName: currentUser.name, createdAt: new Date().toISOString(),
+        id: uid('rt'),
+        itemId: it ? it.id : '',
+        itemNo: it ? it.itemNo : '',
+        itemName,
+        barcode,
+        itemPhoto: returnPhoto || (it ? it.photo : '') || '',
+        supplierName,
+        invoiceNo: it ? it.invoiceNo : '',
+        groupId: it ? (it.groupId || '') : '',
+        groupName: it ? (it.groupName || '') : '',
+        qty,
+        reason,
+        details,
+        deductedFromStock: deduct,
+        handoverStatus: 'pending',
+        handedOverAt: '',
+        handedOverByName: '',
+        byName: currentUser.name,
+        createdAt: now,
+        updatedAt: now,
       });
-      queueOp(`مرتجع ${qty} من ${it.name} (${reason})`);
+      queueOp(`مرتجع ${qty} من ${itemName} (${supplierName}) — باركود ${barcode}`);
       await persistState();
-      toast('تم تسجيل الصنف المردود وتحديث التقرير بنجاح', 'success');
+      returnFilterTab = 'pending';
+      toast('تم تسجيل المرتجع وتفعيل التنبيه اليومي لحين تحميله للمورد', 'success');
       renderAddReturn(el);
     };
   }
@@ -4951,25 +5647,38 @@
   }
 
   function renderReportReturns(el) {
+    const pendCnt = getPendingReturns().length;
     el.innerHTML = `
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">تقرير المردودات وأسباب المرتجع (${state.returns.length})</h3>
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+            <h3 class="panel-title">تقرير المردودات وأسباب المرتجع (${state.returns.length})</h3>
+            ${pendCnt > 0 ? `<span class="badge badge-red">لم تُحمّل للمورد: ${fmtNum(pendCnt)}</span>` : '<span class="badge badge-success">جميع المرتجعات محمّلة</span>'}
+          </div>
           <button type="button" class="btn btn-primary btn-sm" id="ret-pdf-btn">طباعة PDF مع الصور</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>الصنف</th><th>صورة الصنف</th><th>اسم المورد</th><th>الكمية المردودة</th><th>أسباب المرتجع</th><th>بواسطة / التاريخ</th></tr></thead>
+            <thead><tr><th>الصنف</th><th>الباركود</th><th>صورة الصنف</th><th>اسم التاجر</th><th>الكمية</th><th>أسباب المرتجع</th><th>التحميل للمورد</th><th>بواسطة / التاريخ</th></tr></thead>
             <tbody>
-              ${state.returns.length === 0 ? `<tr><td colspan="6" class="empty-state">لا توجد أصناف مردودة مسجلة</td></tr>` : state.returns.map((r) => `
+              ${state.returns.length === 0 ? `<tr><td colspan="8" class="empty-state">لا توجد أصناف مردودة مسجلة</td></tr>` : state.returns.map((r) => {
+                const loaded = isReturnLoaded(r);
+                const d = daysSince(r.createdAt);
+                const stBadge = loaded
+                  ? '<span class="badge badge-success">✓ تم التحميل</span>'
+                  : (d >= 1 ? `<span class="timer-pill urgent">متأخر ${fmtNum(d)} ${d === 1 ? 'يوم' : 'أيام'}</span>` : '<span class="timer-pill warn">لم يُحمّل بعد</span>');
+                return `
                 <tr>
-                  <td><span class="badge badge-neutral">#${esc(r.itemNo)}</span> <strong>${esc(r.itemName)}</strong></td>
+                  <td>${r.itemNo ? `<span class="badge badge-neutral">#${esc(r.itemNo)}</span> ` : ''}<strong>${esc(r.itemName)}</strong></td>
+                  <td class="tabular" dir="ltr">${r.barcode ? `<span class="badge badge-neutral">${esc(r.barcode)}</span>` : '—'}</td>
                   <td>${r.itemPhoto ? `<img src="${esc(r.itemPhoto)}" class="item-thumb-sm" data-zoom="${esc(r.itemPhoto)}" data-cap="${esc(r.itemName)}" />` : '—'}</td>
                   <td>${esc(r.supplierName)}</td>
                   <td class="tabular"><span class="badge badge-orange">${fmtNum(r.qty)}</span></td>
                   <td><strong>${esc(r.reason)}</strong>${r.details ? `<div class="muted" style="font-size:11.5px">${esc(r.details)}</div>` : ''}</td>
-                  <td style="font-size:12px">${esc(r.byName)}<div class="muted">${fmtDT(r.createdAt)}</div></td>
-                </tr>`).join('')}
+                  <td style="white-space:nowrap">${stBadge}</td>
+                  <td style="font-size:12px">${esc(r.byName || '')}<div class="muted">${fmtDT(r.createdAt)}</div></td>
+                </tr>`;
+              }).join('')}
             </tbody>
           </table>
         </div>
@@ -5160,9 +5869,9 @@
     printHTML(`
       ${pdfHead('تقرير المردودات وأسباب المرتجع')}
       <table class="pdf-tbl">
-        <thead><tr><th>الصنف</th><th>المورد</th><th>الكمية</th><th>أسباب المرتجع</th><th>الصورة</th><th>التاريخ</th></tr></thead>
+        <thead><tr><th>الصنف</th><th>الباركود</th><th>التاجر</th><th>الكمية</th><th>أسباب المرتجع</th><th>حالة التحميل</th><th>الصورة</th><th>التاريخ</th></tr></thead>
         <tbody>
-          ${state.returns.map((r) => `<tr><td><strong>${esc(r.itemName)}</strong></td><td>${esc(r.supplierName)}</td><td>${fmtNum(r.qty)}</td><td>${esc(r.reason)} ${esc(r.details || '')}</td><td>${r.itemPhoto ? `<img src="${esc(r.itemPhoto)}" class="pdf-img"/>` : '—'}</td><td>${fmtDT(r.createdAt)}</td></tr>`).join('')}
+          ${state.returns.map((r) => `<tr><td><strong>${esc(r.itemName)}</strong></td><td>${esc(r.barcode || '—')}</td><td>${esc(r.supplierName)}</td><td>${fmtNum(r.qty)}</td><td>${esc(r.reason)} ${esc(r.details || '')}</td><td><strong>${isReturnLoaded(r) ? 'تم التحميل للمورد' : 'لم يُحمّل بعد'}</strong></td><td>${r.itemPhoto ? `<img src="${esc(r.itemPhoto)}" class="pdf-img"/>` : '—'}</td><td>${fmtDT(r.createdAt)}</td></tr>`).join('')}
         </tbody>
       </table>
     `, `تقرير المردودات - ${todayISO()}`);
@@ -5188,9 +5897,9 @@
     printHTML(`
       ${pdfHead('تقرير الأصناف المطلوبة للأقسام')}
       <table class="pdf-tbl">
-        <thead><tr><th>صورة الصنف</th><th>اسم الصنف المطلوب</th><th>القسم</th><th>رقم الوصف</th><th>الكمية</th><th>الحالة</th><th>الموظف / التاريخ</th></tr></thead>
+        <thead><tr><th>صورة الصنف</th><th>اسم الصنف المطلوب</th><th>المجموعة</th><th>رقم الوصف</th><th>الكمية</th><th>الحالة</th><th>الموظف / التاريخ</th></tr></thead>
         <tbody>
-          ${list.map((it) => `<tr><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td><td><strong>${esc(it.name)}</strong>${it.note ? `<div style="font-size:10px;color:#555">${esc(it.note)}</div>` : ''}</td><td>${esc(it.section || '—')}</td><td>${esc(it.descNo || '—')}</td><td>${fmtNum(it.qty || 1)}</td><td><strong>${it.status === 'done' ? 'تم التوفير' : (it.status === 'unavailable' ? 'غير متوفرة في المخازن' : 'قيد الطلب')}</strong></td><td>${esc(it.createdByName || '')}${it.createdAt ? `<div style="font-size:10px;color:#555">${fmtDT(it.createdAt)}</div>` : ''}</td></tr>`).join('')}
+          ${list.map((it) => `<tr><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td><td><strong>${esc(it.name)}</strong>${it.note ? `<div style="font-size:10px;color:#555">${esc(it.note)}</div>` : ''}</td><td>${esc(getGroupLabel(it) || it.section || '—')}</td><td>${esc(it.descNo || '—')}</td><td>${fmtNum(it.qty || 1)}</td><td><strong>${it.status === 'done' ? 'تم التوفير' : (it.status === 'unavailable' ? 'غير متوفرة في المخازن' : 'قيد الطلب')}</strong></td><td>${esc(it.createdByName || '')}${it.createdAt ? `<div style="font-size:10px;color:#555">${fmtDT(it.createdAt)}</div>` : ''}</td></tr>`).join('')}
         </tbody>
       </table>
       <div class="pdf-footer"><span>مشرف القسم: ______________</span><span>أمين المخازن: ______________</span><span>المدير: ______________</span></div>
@@ -5235,11 +5944,11 @@
     document.getElementById('app-shell').classList.remove('hidden');
     const role = getRole(currentUser.roleId);
     document.getElementById('header-user-info').textContent = `${currentUser.name} — ${role.name} (${currentUser.userNo})`;
-    // Smart landing view based on user permissions (hides فواتير المخازن if not allowed)
     activeView = getDefaultLandingView();
     renderTopNav();
     renderMain();
     updateNetUI();
+    setTimeout(() => maybeSendDailyBrowserReminder(), 700);
   }
 
   async function init() {
@@ -5280,6 +5989,20 @@
         else pullSyncFromServer(false);
       }
     }, 25000);
+    // Live timer updater (updates elapsed wait badges in place without touching forms)
+    setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      document.querySelectorAll('[data-live-timer]').forEach((el) => {
+        const iso = el.dataset.liveTimer;
+        if (!iso) return;
+        const prefix = el.dataset.livePrefix || '';
+        el.textContent = `${prefix}${fmtElapsed(iso)}`;
+        if (el.classList.contains('timer-pill')) {
+          el.classList.remove('ok', 'warn', 'urgent');
+          el.classList.add(elapsedLevel(iso));
+        }
+      });
+    }, 30000);
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       let swReloading = false;
