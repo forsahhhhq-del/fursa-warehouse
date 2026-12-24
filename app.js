@@ -746,7 +746,19 @@
   const reqState = { tab: 'pending', q: '', section: 'all' };
   const reqDraft = { section: '', name: '', descNo: '', qty: '1', note: '', photo: '' };
   const bcState = { tab: 'pending', q: '' };
-  const bcDraft = { barcode: '', name: '', copies: '1', photo: '' };
+  const bcDraft = { barcode: '', name: '', price: '', copies: '1', photo: '' };
+  const THERMAL_SIZES = [
+    { key: '40x25', w: 40, h: 25, label: '40 × 25 مم' },
+    { key: '38x25', w: 38, h: 25, label: '38 × 25 مم' },
+    { key: '40x30', w: 40, h: 30, label: '40 × 30 مم' },
+    { key: '50x25', w: 50, h: 25, label: '50 × 25 مم' },
+    { key: '50x30', w: 50, h: 30, label: '50 × 30 مم' },
+  ];
+  const thermalPrefs = {
+    sizeKey: (() => { try { return localStorage.getItem('forsah_thermal_size') || '40x25'; } catch { return '40x25'; } })(),
+    showDate: (() => { try { return localStorage.getItem('forsah_thermal_show_dt') !== '0'; } catch { return true; } })(),
+  };
+  const getThermalSize = () => THERMAL_SIZES.find((s) => s.key === thermalPrefs.sizeKey) || THERMAL_SIZES[0];
 
   /* ---------- Top Bar Navigation (العمليات dropdown + main sections) ---------- */
   function renderTopNav() {
@@ -2572,6 +2584,38 @@
     drawList();
   }
 
+  function formatLabelDateTime(iso) {
+    const d = iso ? new Date(iso) : new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function buildThermalLabelHTML(it, { w = 40, h = 25, showDate = true, isPreview = false } = {}) {
+    const code = String(normDigits(it.barcode || '')).trim();
+    const name = String(it.name || '').trim();
+    const price = String(normDigits(it.price || '')).trim();
+    const dtStr = formatLabelDateTime(it.createdAt);
+    const barSvg = generateBarcodeSVG(code, { height: 42, barW: 2, showText: false });
+    const sizeStyle = isPreview
+      ? `width:${w * 5.2}px;height:${h * 5.2}px;`
+      : `width:${w}mm;height:${h}mm;`;
+    return `
+      <div class="tl-label ${isPreview ? 'tl-preview' : ''}" style="${sizeStyle}">
+        ${showDate ? `<div class="tl-date" dir="ltr">${esc(dtStr)}</div>` : ''}
+        <div class="tl-body">
+          <div class="tl-store">مركز فرصة للتخفيضات</div>
+          ${name ? `<div class="tl-name">${esc(name)}</div>` : ''}
+          <div class="tl-barcode">${barSvg}</div>
+          <div class="tl-footer">
+            <div class="tl-meta">
+              <div class="tl-code" dir="ltr">${esc(code)}</div>
+              ${price ? `<div class="tl-price" dir="ltr">${esc(price)}</div>` : ''}
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
   /* ---------- شاشة: طباعة الباركود (قسم خاص بطباعة البراكيد) ---------- */
   function renderBarcodePrint(mc) {
     if (!hasPerm('barcode_print')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية طباعة الباركود.</div>`; return; }
@@ -2580,6 +2624,7 @@
 
     const pendingCnt = state.barcodeQueue.filter((x) => x.status !== 'printed').length;
     const printedCnt = state.barcodeQueue.length - pendingCnt;
+    const curSize = getThermalSize();
 
     mc.innerHTML = `
       <div class="panel">
@@ -2601,14 +2646,18 @@
           <div class="muted" style="font-size:12px;margin:-4px 0 14px">وجّه كاميرا الجوال نحو باركود الصنف ليقرأه تلقائياً مطابقاً لأونكس برو بدون أي أخطاء كتابية — أو أدخل الرقم يدوياً أدناه.</div>
 
           <form id="bc-add-form">
-            <div class="form-grid-3">
+            <div class="form-grid-4">
               <div class="input-group">
                 <label for="bc-code">رقم باركود الصنف *</label>
-                <input id="bc-code" class="form-control tabular" dir="ltr" style="text-align:right;font-weight:800" placeholder="امسح بالكاميرا أو اكتب الرقم" value="${esc(bcDraft.barcode)}" required />
+                <input id="bc-code" class="form-control tabular" dir="ltr" style="text-align:right;font-weight:800" placeholder="مثال: 0025296" value="${esc(bcDraft.barcode)}" required />
               </div>
               <div class="input-group">
-                <label for="bc-name">اسم الصنف (اختياري)</label>
-                <input id="bc-name" class="form-control" placeholder="مثال: طقم قدور" value="${esc(bcDraft.name)}" />
+                <label for="bc-name">اسم الصنف</label>
+                <input id="bc-name" class="form-control" placeholder="مثال: صحون حراري زجاج" value="${esc(bcDraft.name)}" />
+              </div>
+              <div class="input-group">
+                <label for="bc-price">السعر (اختياري)</label>
+                <input id="bc-price" type="text" inputmode="decimal" class="form-control tabular" dir="ltr" style="text-align:right;font-weight:800" placeholder="مثال: 3000" value="${esc(bcDraft.price)}" />
               </div>
               <div class="input-group">
                 <label for="bc-copies">عدد الملصقات</label>
@@ -2651,12 +2700,25 @@
         <div class="panel-header">
           <h3 class="panel-title">قسم طباعة البراكيد (<span id="bc-list-cnt">0</span>)</h3>
           <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button type="button" class="btn btn-primary btn-sm" id="bc-thermal-all-btn">طباعة حرارية للكل</button>
+            <button type="button" class="btn btn-outline btn-sm" id="bc-print-all-btn">A4 PDF</button>
             <button type="button" class="btn btn-outline btn-sm" id="bc-dl-all-imgs-btn" title="تحميل كل الصور داخل ملف مضغوط ZIP باسم رقم الباركود">تحميل الصور لأونكس (ZIP)</button>
             ${pendingCnt > 0 ? `<button type="button" class="btn btn-success btn-sm" id="bc-mark-all-btn">تحديد الكل كمطبوع</button>` : ''}
-            <button type="button" class="btn btn-primary btn-sm" id="bc-print-all-btn">طباعة البراكيد PDF</button>
           </div>
         </div>
         <div class="panel-body">
+          <div class="tl-settings-bar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <label for="bc-thermal-size" style="font-size:12.5px;font-weight:800;color:var(--ink-900)">مقاس الملصق الحراري:</label>
+              <select id="bc-thermal-size" class="form-control" style="width:auto;min-width:135px;height:36px;padding:4px 10px;font-size:13px">
+                ${THERMAL_SIZES.map((s) => `<option value="${s.key}" ${s.key === curSize.key ? 'selected' : ''}>${s.label}</option>`).join('')}
+              </select>
+            </div>
+            <label class="tl-check-label">
+              <input type="checkbox" id="bc-thermal-dt" ${thermalPrefs.showDate ? 'checked' : ''} />
+              <span>طباعة التاريخ والوقت على طرف الملصق</span>
+            </label>
+          </div>
           <div style="margin-bottom:14px;display:flex;gap:8px;flex-wrap:wrap">
             <input type="search" class="form-control" id="bc-search" style="flex:1;min-width:200px" placeholder="بحث برقم الباركود أو اسم الصنف..." value="${esc(bcState.q)}" />
           </div>
@@ -2678,17 +2740,20 @@
       if (!code) { box.classList.add('hidden'); box.innerHTML = ''; return; }
       const fmtLabel = getBarcodeFormatLabel(code);
       const dup = state.barcodeQueue.find((x) => x.status !== 'printed' && normDigits(x.barcode) === code);
+      const sz = getThermalSize();
       box.classList.remove('hidden');
       box.innerHTML = `
         <div class="bc-live-preview-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">
-            <div style="display:flex;align-items:center;gap:6px">
-              <strong style="font-size:12.5px">معاينة الباركود:</strong>
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="font-size:12.5px">معاينة الملصق الحراري (${sz.label}):</strong>
               <span class="badge ${fmtLabel === 'EAN-13' ? 'badge-success' : 'badge-neutral'}">${fmtLabel}</span>
             </div>
             ${dup ? `<span class="badge badge-warning">موجود بالفعل في بانتظار الطباعة (${fmtNum(dup.copies || 1)} ملصق)</span>` : ''}
           </div>
-          <div class="barcode-svg-wrap">${generateBarcodeSVG(code, { height: 48, barW: 2, showText: true })}</div>
+          <div class="tl-preview-wrap">
+            ${buildThermalLabelHTML({ barcode: code, name: bcDraft.name, price: bcDraft.price, createdAt: new Date().toISOString() }, { w: sz.w, h: sz.h, showDate: thermalPrefs.showDate, isPreview: true })}
+          </div>
         </div>`;
     };
     drawLivePreview();
@@ -2698,7 +2763,7 @@
       if (bcState.tab === 'pending') list = list.filter((x) => x.status !== 'printed');
       if (bcState.tab === 'printed') list = list.filter((x) => x.status === 'printed');
       const q = (bcState.q || '').trim().toLowerCase();
-      if (q) list = list.filter((x) => `${x.barcode || ''} ${x.name || ''} ${x.photoName || ''}`.toLowerCase().includes(q));
+      if (q) list = list.filter((x) => `${x.barcode || ''} ${x.name || ''} ${x.price || ''} ${x.photoName || ''}`.toLowerCase().includes(q));
       return list;
     };
 
@@ -2711,6 +2776,7 @@
         host.innerHTML = `<div class="empty-state">لا توجد أصناف في قسم طباعة البراكيد حالياً — امسح الباركود بالكاميرا وأرفق صورة الصنف بالأعلى ثم اضغط «حفظ».</div>`;
         return;
       }
+      const sz = getThermalSize();
       host.innerHTML = `
         <div class="barcode-grid">
           ${list.map((it) => {
@@ -2727,12 +2793,15 @@
                       <span class="badge ${isPrinted ? 'badge-success' : 'badge-warning'}">${isPrinted ? '✓ مطبوع' : 'بانتظار الطباعة'}</span>
                     </div>
                     ${it.name ? `<div style="font-weight:700;font-size:13px;margin-top:2px">${esc(it.name)}</div>` : ''}
+                    ${it.price ? `<div style="font-weight:800;font-size:13px;color:var(--ink-900);margin-top:1px">السعر: <span class="tabular" dir="ltr">${esc(it.price)}</span></div>` : ''}
                     ${it.photo ? `<div class="muted tabular" dir="ltr" style="font-size:11px;margin-top:2px;text-align:right">📁 ${esc(fname)}</div>` : ''}
                     <div class="muted" style="font-size:11px;margin-top:2px">${fmtLabel} · ${esc(it.createdByName || '')}${it.createdAt ? ` · ${fmtDT(it.createdAt)}` : ''}</div>
                   </div>
                 </div>
 
-                <div class="barcode-svg-wrap">${generateBarcodeSVG(it.barcode, { height: 50, barW: 2, showText: true })}</div>
+                <div class="tl-preview-wrap tl-card-preview">
+                  ${buildThermalLabelHTML(it, { w: sz.w, h: sz.h, showDate: thermalPrefs.showDate, isPreview: true })}
+                </div>
 
                 <div class="barcode-copies-row">
                   <span style="font-size:12px;font-weight:700;color:var(--text-secondary)">عدد الملصقات:</span>
@@ -2744,7 +2813,7 @@
                 </div>
 
                 <div style="display:flex;flex-wrap:wrap;gap:6px">
-                  <button type="button" class="btn btn-primary btn-xs" style="flex:1" data-bc-print="${it.id}">طباعة</button>
+                  <button type="button" class="btn btn-primary btn-xs" style="flex:1;min-width:92px" data-bc-thermal="${it.id}">طباعة حرارية</button>
                   ${it.photo ? `<button type="button" class="btn btn-outline btn-xs" data-bc-dl-img="${it.id}" title="حفظ الصورة باسم ${esc(fname)}">حفظ الصورة</button>` : ''}
                   <button type="button" class="btn ${isPrinted ? 'btn-outline' : 'btn-success'} btn-xs" style="flex:1" data-bc-toggle="${it.id}">${isPrinted ? 'إرجاع' : '✓ تمت الطباعة'}</button>
                   <button type="button" class="btn btn-danger-outline btn-xs" data-bc-del="${it.id}">حذف</button>
@@ -2776,10 +2845,10 @@
           await persistState(); drawGrid();
         };
       });
-      host.querySelectorAll('[data-bc-print]').forEach((b) => {
+      host.querySelectorAll('[data-bc-thermal]').forEach((b) => {
         b.onclick = () => {
-          const it = state.barcodeQueue.find((x) => x.id === b.dataset.bcPrint);
-          if (it) printBarcodesPDF([it]);
+          const it = state.barcodeQueue.find((x) => x.id === b.dataset.bcThermal);
+          if (it) printBarcodesThermal([it]);
         };
       });
       host.querySelectorAll('[data-bc-toggle]').forEach((b) => {
@@ -2844,8 +2913,21 @@
 
     mc.querySelector('#bc-home-btn').onclick = () => go(getDefaultLandingView());
     mc.querySelector('#bc-code').oninput = (e) => { bcDraft.barcode = e.target.value; drawLivePreview(); };
-    mc.querySelector('#bc-name').oninput = (e) => { bcDraft.name = e.target.value; };
+    mc.querySelector('#bc-name').oninput = (e) => { bcDraft.name = e.target.value; drawLivePreview(); };
+    mc.querySelector('#bc-price').oninput = (e) => { bcDraft.price = e.target.value; drawLivePreview(); };
     mc.querySelector('#bc-copies').oninput = (e) => { bcDraft.copies = e.target.value; };
+    mc.querySelector('#bc-thermal-size').onchange = (e) => {
+      thermalPrefs.sizeKey = e.target.value;
+      try { localStorage.setItem('forsah_thermal_size', thermalPrefs.sizeKey); } catch {}
+      drawLivePreview();
+      drawGrid();
+    };
+    mc.querySelector('#bc-thermal-dt').onchange = (e) => {
+      thermalPrefs.showDate = Boolean(e.target.checked);
+      try { localStorage.setItem('forsah_thermal_show_dt', thermalPrefs.showDate ? '1' : '0'); } catch {}
+      drawLivePreview();
+      drawGrid();
+    };
 
     const handleBcPhoto = async (e) => {
       const f = e.target.files?.[0]; if (!f) return;
@@ -2872,6 +2954,7 @@
         id: uid('bc'),
         barcode,
         name: bcDraft.name.trim(),
+        price: normDigits(bcDraft.price),
         copies: Math.min(100, Math.max(1, Math.floor(Number(normDigits(bcDraft.copies)) || 1))),
         photo: bcDraft.photo,
         photoName,
@@ -2882,7 +2965,7 @@
       });
       queueOp(`إضافة باركود للطباعة: ${barcode} (${photoName})`);
       await persistState();
-      bcDraft.barcode = ''; bcDraft.name = ''; bcDraft.copies = '1'; bcDraft.photo = '';
+      bcDraft.barcode = ''; bcDraft.name = ''; bcDraft.price = ''; bcDraft.copies = '1'; bcDraft.photo = '';
       bcState.tab = 'pending';
       toast(`تم حفظ الباركود ${barcode} مع الصورة باسم ${photoName}`, 'success');
       renderBarcodePrint(mc);
@@ -2892,6 +2975,11 @@
       b.onclick = () => { bcState.tab = b.dataset.bcTab; renderBarcodePrint(mc); };
     });
     mc.querySelector('#bc-search').oninput = (e) => { bcState.q = e.target.value; drawGrid(); };
+    mc.querySelector('#bc-thermal-all-btn').onclick = () => {
+      const list = getFiltered();
+      if (!list.length) return toast('لا توجد باركودات للطباعة', 'warning');
+      printBarcodesThermal(list);
+    };
     mc.querySelector('#bc-dl-all-imgs-btn').onclick = () => {
       downloadAllBarcodePhotosZip(getFiltered());
     };
@@ -3893,7 +3981,7 @@
     document.title = name || APP_DEFAULT_TITLE;
   }
 
-  async function printHTML(html, pdfTitle = '') {
+  async function printHTML(html, pdfTitle = '', opts = {}) {
     const safeTitle = sanitizePdfName(pdfTitle);
     // Set title immediately so iOS Safari Print Preview & Share Sheet always pick it up
     if (safeTitle) {
@@ -3901,7 +3989,20 @@
       document.title = safeTitle;
     }
 
+    let dynPage = document.getElementById('dynamic-print-page');
+    if (opts && opts.thermal && opts.w && opts.h) {
+      if (!dynPage) {
+        dynPage = document.createElement('style');
+        dynPage.id = 'dynamic-print-page';
+        document.head.appendChild(dynPage);
+      }
+      dynPage.textContent = `@media print { @page { size: ${opts.w}mm ${opts.h}mm; margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }`;
+    } else if (dynPage) {
+      dynPage.textContent = '';
+    }
+
     const sh = document.getElementById('print-sheet');
+    sh.classList.toggle('is-thermal-print', Boolean(opts && opts.thermal));
     sh.innerHTML = html;
     const imgs = [...sh.querySelectorAll('img')];
     await Promise.all(imgs.map((i) => i.complete ? Promise.resolve() : new Promise((res) => { i.onload = res; i.onerror = res; })));
@@ -4031,6 +4132,19 @@
       ${pdfHead(`قسم طباعة البراكيد (${fmtNum(labels.length)} ملصق)`)}
       <div class="pdf-barcode-grid">${labels.join('')}</div>
     `, `طباعة البراكيد - ${todayISO()}`);
+  }
+
+  function printBarcodesThermal(list) {
+    const sz = getThermalSize();
+    const showDate = thermalPrefs.showDate;
+    const labels = [];
+    for (const it of list) {
+      const count = Math.min(100, Math.max(1, Math.floor(Number(it.copies) || 1)));
+      const one = buildThermalLabelHTML(it, { w: sz.w, h: sz.h, showDate, isPreview: false });
+      for (let i = 0; i < count; i++) labels.push(one);
+    }
+    if (!labels.length) return toast('لا توجد باركودات للطباعة', 'warning');
+    printHTML(labels.join(''), `ملصق باركود - ${todayISO()}`, { thermal: true, w: sz.w, h: sz.h });
   }
 
   /* ---------- Auth & Bootstrap ---------- */
