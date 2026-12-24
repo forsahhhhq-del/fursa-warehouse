@@ -1,6 +1,6 @@
-const CACHE_NAME = 'forsah-wms-v38';
+const CACHE_NAME = 'forsah-wms-v39';
 const CORE_ASSETS = [
-  './', './index.html', './style.css?v=38', './app.js?v=38', './manifest.json',
+  './', './index.html', './style.css?v=39', './app.js?v=39', './manifest.json?v=39',
   './assets/logo.png', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon.png'
 ];
 
@@ -24,6 +24,12 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
+
+  // Always check version.json live without caching
+  if (url.pathname.endsWith('/version.json')) {
+    e.respondWith(fetch(e.request, { cache: 'no-store' }));
+    return;
+  }
 
   // Network-first for HTML/JS/CSS/JSON so phones never get stuck on old versions
   const isCodeOrNav = e.request.mode === 'navigate' || /\.(html|js|css|json)$/i.test(url.pathname) || url.pathname.endsWith('/');

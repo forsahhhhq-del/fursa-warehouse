@@ -6,6 +6,7 @@
 (() => {
   'use strict';
 
+  const APP_VERSION = 39;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -933,6 +934,58 @@
     if (td) td.classList.toggle('offline', !on);
     if (chip) chip.classList.toggle('offline', !on);
     if (tt) tt.textContent = short;
+  }
+
+  let versionBannerShown = false;
+  let updatingAppNow = false;
+
+  async function forceAppUpdate(silent = false) {
+    if (updatingAppNow) return;
+    if (!isOnline()) {
+      if (!silent) toast('لا يوجد اتصال بالإنترنت حالياً — اتصل ثم اضغط تحديث.', 'warning');
+      return;
+    }
+    updatingAppNow = true;
+    if (!silent) toast('جاري جلب أحدث نسخة بدون حذف بياناتك...', 'success');
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => {})));
+      }
+    } catch {}
+    try {
+      const nextUrl = new URL(location.href);
+      nextUrl.searchParams.set('v', String(Date.now()));
+      location.replace(nextUrl.toString());
+    } catch {
+      location.reload();
+    }
+  }
+
+  async function checkServerVersion() {
+    if (!isOnline() || updatingAppNow) return;
+    try {
+      const res = await fetch(`./version.json?_t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const srvVer = Number(data && data.version);
+      if (!srvVer || srvVer <= APP_VERSION) return;
+      const label = data.label || `v${srvVer}`;
+      const loginBtn = document.getElementById('login-update-btn');
+      if (loginBtn) loginBtn.textContent = `↻ تحديث إلى ${label}`;
+      const banner = document.getElementById('version-update-banner');
+      if (banner && !versionBannerShown) {
+        versionBannerShown = true;
+        banner.innerHTML = `<span>يتوفر تحديث جديد للتطبيق (${esc(label)})</span><button type="button">تحديث الآن</button>`;
+        banner.classList.remove('hidden');
+        banner.onclick = () => forceAppUpdate(false);
+        banner.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') forceAppUpdate(false); };
+      }
+    } catch {}
   }
 
   function toast(msg, type = '') {
@@ -7828,6 +7881,15 @@
       });
     }, 30000);
 
+    const lvBadge = document.getElementById('login-version-badge');
+    const avBadge = document.getElementById('app-version-badge');
+    if (lvBadge) lvBadge.textContent = `v${APP_VERSION}`;
+    if (avBadge) avBadge.textContent = `v${APP_VERSION}`;
+    const lUpdBtn = document.getElementById('login-update-btn');
+    const aUpdBtn = document.getElementById('app-update-btn');
+    if (lUpdBtn) lUpdBtn.onclick = () => forceAppUpdate(false);
+    if (aUpdBtn) aUpdBtn.onclick = () => forceAppUpdate(false);
+
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       let swReloading = false;
       const hadController = Boolean(navigator.serviceWorker.controller);
@@ -7839,12 +7901,17 @@
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
         reg.update().catch(() => {});
         document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible' && navigator.onLine) reg.update().catch(() => {});
+          if (document.visibilityState === 'visible' && navigator.onLine) {
+            reg.update().catch(() => {});
+            checkServerVersion();
+          }
         });
       }).catch(() => {});
     }
+    setTimeout(() => checkServerVersion(), 1500);
     window.addEventListener('online', async () => {
       updateNetUI();
+      checkServerVersion();
       if (getActiveSyncMode() !== 'none') {
         if (state.syncQueue.length > 0) {
           const ok = await pushSyncToServer(false);

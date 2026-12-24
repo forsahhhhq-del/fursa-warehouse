@@ -8,11 +8,11 @@
   <title>مركز فرصة للتخفيضات — نظام إدارة المخازن</title>
   <link rel="icon" type="image/png" href="assets/favicon.png" />
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
-  <link rel="manifest" href="manifest.json" />
+  <link rel="manifest" href="manifest.json?v=39" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=38" />
+  <link rel="stylesheet" href="style.css?v=39" />
 </head>
 <body>
 
@@ -51,10 +51,15 @@
       <span class="status-dot" id="login-status-dot"></span>
       <span id="login-status-text">متصل بالشبكة · العمليات المعلقة: 0</span>
     </div>
+    <div class="login-meta-row">
+      <span class="version-badge" id="login-version-badge">v39</span>
+      <button type="button" id="login-update-btn" class="btn-update-app" title="جلب أحدث نسخة من التطبيق">↻ تحديث النسخة</button>
+    </div>
   </section>
 
   <!-- ===================== هيكل التطبيق بشريط علوي ===================== -->
   <div id="app-shell" class="top-shell hidden">
+    <div id="version-update-banner" class="version-update-banner hidden" role="button" tabindex="0"></div>
     <header class="app-header">
       <div class="header-top-row">
         <button type="button" id="brand-home-btn" class="header-brand" title="الشاشة الرئيسية">
@@ -68,6 +73,10 @@
         </button>
 
         <div class="header-actions">
+          <button type="button" id="app-update-btn" class="btn-update-header" title="تحديث التطبيق إلى أحدث نسخة">
+            <span id="app-version-badge">v39</span>
+            <span>↻</span>
+          </button>
           <button type="button" id="sync-status-btn" class="sync-chip" title="حالة المزامنة والعمل بدون إنترنت">
             <span class="status-dot" id="topbar-status-dot"></span>
             <span id="topbar-status-text">متصل · 0 معلّق</span>
@@ -95,6 +104,6 @@
   <!-- ===================== قالب طباعة A4 PDF مع صور الأصناف ===================== -->
   <section id="print-sheet" class="print-sheet"></section>
 
-  <script src="app.js?v=38"></script>
+  <script src="app.js?v=39"></script>
 </body>
 </html>
