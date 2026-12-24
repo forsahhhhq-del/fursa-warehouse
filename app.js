@@ -35,6 +35,8 @@
     { key: 'report_stock', label: 'عرض التقارير' },
     { key: 'export_pdf', label: 'تصدير PDF / Excel' },
     { key: 'admin_messages', label: 'رسائل الإدارة (إرسال ومتابعة)' },
+    { key: 'eval_supervise', label: 'تقييم الأداء (مشرف قسم)' },
+    { key: 'eval_admin', label: 'لوحة تحكم تقييم الأداء' },
     { key: 'manage_users', label: 'إدارة المستخدمين' },
   ];
 
@@ -478,6 +480,8 @@
     if (k === 'print_approval') return perms.includes('print_approval') || perms.includes('manage_users');
     if (k === 'offer_sheets') return perms.includes('offer_sheets') || perms.includes('manage_users');
     if (k === 'admin_messages') return perms.includes('admin_messages') || perms.includes('manage_users');
+    if (k === 'eval_supervise') return perms.includes('eval_supervise') || perms.includes('eval_admin') || perms.includes('manage_users');
+    if (k === 'eval_admin') return perms.includes('eval_admin') || perms.includes('manage_users');
     return perms.includes(k);
   };
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
@@ -568,6 +572,10 @@
       deletedOfferTemplateIds: state.deletedOfferTemplateIds || [],
       deletedMessageIds: state.deletedMessageIds || [],
       deletedItemIds: state.deletedItemIds || [],
+      deletedEvalSupIds: state.deletedEvalSupIds || [],
+      deletedEvalEmpIds: state.deletedEvalEmpIds || [],
+      deletedEvalCritIds: state.deletedEvalCritIds || [],
+      deletedEvalIds: state.deletedEvalIds || [],
       cleanStartAt: state.cleanStartAt || '',
       invoices: state.invoices || [],
       items: state.items || [],
@@ -578,6 +586,11 @@
       offerTemplates: state.offerTemplates || [],
       adminMessages: state.adminMessages || [],
       customGroups: state.customGroups || [],
+      evalConfig: state.evalConfig || { period: 'weekly', startDate: '', updatedAt: '' },
+      evalSupervisors: state.evalSupervisors || [],
+      evalEmployees: state.evalEmployees || [],
+      evalCriteria: state.evalCriteria || [],
+      evaluations: state.evaluations || [],
     };
   }
 
@@ -592,6 +605,10 @@
     const deletedOfferTemplateIds = [...new Set([...(serverSnap.deletedOfferTemplateIds || []), ...(localSnap.deletedOfferTemplateIds || [])])];
     const deletedMessageIds = [...new Set([...(serverSnap.deletedMessageIds || []), ...(localSnap.deletedMessageIds || [])])];
     const deletedItemIds = [...new Set([...(serverSnap.deletedItemIds || []), ...(localSnap.deletedItemIds || [])])];
+    const deletedEvalSupIds = [...new Set([...(serverSnap.deletedEvalSupIds || []), ...(localSnap.deletedEvalSupIds || [])])];
+    const deletedEvalEmpIds = [...new Set([...(serverSnap.deletedEvalEmpIds || []), ...(localSnap.deletedEvalEmpIds || [])])];
+    const deletedEvalCritIds = [...new Set([...(serverSnap.deletedEvalCritIds || []), ...(localSnap.deletedEvalCritIds || [])])];
+    const deletedEvalIds = [...new Set([...(serverSnap.deletedEvalIds || []), ...(localSnap.deletedEvalIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -612,6 +629,15 @@
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedAdminMessages = mergeAdminMessages(serverSnap.adminMessages, localSnap.adminMessages, deletedMessageIds);
     const mergedCustomGroups = mergeById(serverSnap.customGroups, localSnap.customGroups);
+    const sCfg = serverSnap.evalConfig || { period: 'weekly', startDate: '', updatedAt: '' };
+    const lCfg = localSnap.evalConfig || { period: 'weekly', startDate: '', updatedAt: '' };
+    const mergedEvalConfig = String(lCfg.updatedAt || '') >= String(sCfg.updatedAt || '') ? lCfg : sCfg;
+    const mergedEvalSupervisors = mergeById(serverSnap.evalSupervisors, localSnap.evalSupervisors, deletedEvalSupIds);
+    const mergedEvalEmployees = mergeById(serverSnap.evalEmployees, localSnap.evalEmployees, deletedEvalEmpIds);
+    const mergedEvalCriteria = mergeById(serverSnap.evalCriteria, localSnap.evalCriteria, deletedEvalCritIds)
+      .sort((x, y) => (Number(x.order || 0) - Number(y.order || 0)) || String(x.createdAt || '').localeCompare(String(y.createdAt || '')));
+    const mergedEvaluations = mergeById(serverSnap.evaluations, localSnap.evaluations, deletedEvalIds)
+      .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
     const recTotals = new Map();
@@ -647,6 +673,10 @@
       deletedOfferTemplateIds,
       deletedMessageIds,
       deletedItemIds,
+      deletedEvalSupIds,
+      deletedEvalEmpIds,
+      deletedEvalCritIds,
+      deletedEvalIds,
       cleanStartAt,
       invoices: mergedInvoices,
       items: mergedItems,
@@ -657,6 +687,11 @@
       offerTemplates: mergedOfferTemplates,
       adminMessages: mergedAdminMessages,
       customGroups: mergedCustomGroups,
+      evalConfig: mergedEvalConfig,
+      evalSupervisors: mergedEvalSupervisors,
+      evalEmployees: mergedEvalEmployees,
+      evalCriteria: mergedEvalCriteria,
+      evaluations: mergedEvaluations,
     };
   }
 
@@ -671,6 +706,10 @@
     if (Array.isArray(snap.deletedOfferTemplateIds)) state.deletedOfferTemplateIds = snap.deletedOfferTemplateIds;
     if (Array.isArray(snap.deletedMessageIds)) state.deletedMessageIds = snap.deletedMessageIds;
     if (Array.isArray(snap.deletedItemIds)) state.deletedItemIds = snap.deletedItemIds;
+    if (Array.isArray(snap.deletedEvalSupIds)) state.deletedEvalSupIds = snap.deletedEvalSupIds;
+    if (Array.isArray(snap.deletedEvalEmpIds)) state.deletedEvalEmpIds = snap.deletedEvalEmpIds;
+    if (Array.isArray(snap.deletedEvalCritIds)) state.deletedEvalCritIds = snap.deletedEvalCritIds;
+    if (Array.isArray(snap.deletedEvalIds)) state.deletedEvalIds = snap.deletedEvalIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (Array.isArray(snap.invoices)) state.invoices = snap.invoices;
     if (Array.isArray(snap.items)) state.items = snap.items;
@@ -681,6 +720,11 @@
     if (Array.isArray(snap.offerTemplates)) state.offerTemplates = snap.offerTemplates;
     if (Array.isArray(snap.adminMessages)) state.adminMessages = snap.adminMessages;
     if (Array.isArray(snap.customGroups)) state.customGroups = snap.customGroups;
+    if (snap.evalConfig && typeof snap.evalConfig === 'object') state.evalConfig = snap.evalConfig;
+    if (Array.isArray(snap.evalSupervisors)) state.evalSupervisors = snap.evalSupervisors;
+    if (Array.isArray(snap.evalEmployees)) state.evalEmployees = snap.evalEmployees;
+    if (Array.isArray(snap.evalCriteria)) state.evalCriteria = snap.evalCriteria;
+    if (Array.isArray(snap.evaluations)) state.evaluations = snap.evaluations;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -1058,12 +1102,22 @@
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
     msg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
   };
 
   let usersPermsTab = 'users'; // users | permissions
   let opsMenuOpen = false;
   const msgState = { tab: 'active' }; // active | archived | all
   const msgDraft = { type: 'task', targetType: 'all', targetGroupId: '', targetUserId: '', isPublicPraise: true, title: '', body: '', expiresAt: '' };
+  const evalState = { tab: 'rate', groupFilter: 'all', logGroupFilter: 'all' };
+  const evalForm = { date: todayISO(), employeeId: '', scores: {}, note: '' };
+  let starsDisplayActive = false;
+  let starsDisplayScope = 'all'; // 'all' or groupId
+  let starsAutoRotate = true;
+  let starsClockTimer = null;
+  let starsRotateTimer = null;
+  let starsSyncTimer = null;
+  let starsWakeLock = null;
   const dataEntryState = { statusTab: 'pending', supplier: '', date: '', openedId: null };
   let entryReportFilter = 'ALL'; // ALL | DONE | PENDING
   const reqState = { tab: 'pending', q: '', section: 'all', groupId: 'all' };
@@ -1130,6 +1184,7 @@
     if (hasPerm('print_approval')) tabs.push({ id: 'print-queue', label: pqPendingCnt > 0 ? `8- الطباعة (${pqPendingCnt})` : '8- الطباعة', icon: OPS_ICONS.printer, active: activeView === 'print-queue' });
     if (hasPerm('offer_sheets')) tabs.push({ id: 'offer-sheets', label: '9- أوراق العرض', icon: OPS_ICONS.offer, active: activeView === 'offer-sheets' });
     if (hasPerm('admin_messages')) tabs.push({ id: 'admin-messages', label: '10- رسائل الإدارة', icon: OPS_ICONS.msg, active: activeView === 'admin-messages' });
+    if (hasPerm('eval_supervise')) tabs.push({ id: 'eval-hub', label: '11- تقييم الأداء', icon: OPS_ICONS.trophy, active: activeView === 'eval-hub' });
 
     nav.classList.remove('hidden');
     nav.innerHTML = tabs.map((t) => `
@@ -1247,6 +1302,338 @@
       toast(`تم استرجاع الفاتورة ${inv.invoiceNo} إلى «فواتير غير مستلمة» لتصحيح الاستلام`, 'warning');
       if (typeof onDone === 'function') onDone(inv);
     };
+  }
+
+  function openEditPendingInvoiceModal(invId, onDone) {
+    if (!canReceiveInvoice() && !hasPerm('manage_users')) { toast('ليس لديك صلاحية تعديل الفاتورة', 'warning'); return; }
+    const inv = state.invoices.find((i) => i.id === invId);
+    if (!inv) return;
+    const canPhoto = hasPerm('invoice_photo');
+    let nextPhoto = inv.photo || '';
+    const supplierOpts = getSuppliers().map((s) => `<option value="${esc(s)}"></option>`).join('');
+    const root = document.getElementById('modal-root');
+
+    const renderModal = () => {
+      root.innerHTML = `<div class="modal-backdrop"><div class="modal">
+        <div class="modal-header">
+          <h3>✎ تعديل الفاتورة غير المستلمة</h3>
+          <button type="button" class="btn btn-outline btn-xs" id="ep-x">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-grid-2">
+            <div class="input-group">
+              <label for="ep-sup">اسم المورد *</label>
+              <input id="ep-sup" list="ep-sup-list" class="form-control" value="${esc(inv.supplierName || '')}" />
+              <datalist id="ep-sup-list">${supplierOpts}</datalist>
+            </div>
+            <div class="input-group">
+              <label for="ep-no">رقم الفاتورة *</label>
+              <input id="ep-no" class="form-control tabular" value="${esc(inv.invoiceNo || '')}" />
+            </div>
+            <div class="input-group">
+              <label for="ep-cartons">عدد الكراتين *</label>
+              <input id="ep-cartons" type="number" min="1" step="1" class="form-control tabular" value="${esc(inv.cartons ?? '')}" />
+            </div>
+            <div class="input-group">
+              <label for="ep-date">تاريخ الوصول</label>
+              <input id="ep-date" type="date" class="form-control tabular" value="${esc(inv.date || todayISO())}" />
+            </div>
+            ${canPhoto ? `
+              <div class="input-group form-full">
+                <label>صورة الفاتورة (اختياري)</label>
+                <div class="photo-upload-box">
+                  ${nextPhoto ? `<img src="${esc(nextPhoto)}" class="photo-upload-preview" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">فاتورة</div>`}
+                  <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="ep-cam" /></label>
+                  <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="ep-file" /></label>
+                  ${nextPhoto ? `<button type="button" class="btn btn-danger-outline btn-sm" id="ep-del-ph">حذف الصورة</button>` : ''}
+                </div>
+              </div>` : ''}
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="ep-cancel">إلغاء</button>
+          <button type="button" class="btn btn-primary" id="ep-save">حفظ التعديلات</button>
+        </div>
+      </div></div>`;
+      const close = () => { root.innerHTML = ''; };
+      root.querySelector('#ep-x').onclick = close;
+      root.querySelector('#ep-cancel').onclick = close;
+      const onPh = async (e) => {
+        const f = e.target.files?.[0]; if (!f) return;
+        nextPhoto = await compressImg(f, 1000, 0.78);
+        renderModal();
+      };
+      const c = root.querySelector('#ep-cam'); if (c) c.onchange = onPh;
+      const fl = root.querySelector('#ep-file'); if (fl) fl.onchange = onPh;
+      const dp = root.querySelector('#ep-del-ph'); if (dp) dp.onclick = () => { nextPhoto = ''; renderModal(); };
+
+      root.querySelector('#ep-save').onclick = async () => {
+        const sup = root.querySelector('#ep-sup').value.trim();
+        const no = root.querySelector('#ep-no').value.trim();
+        const cartons = Math.floor(Number(normDigits(root.querySelector('#ep-cartons').value)));
+        const date = root.querySelector('#ep-date').value || todayISO();
+        if (!sup) return toast('أدخل اسم المورد', 'warning');
+        if (!no) return toast('أدخل رقم الفاتورة', 'warning');
+        if (!cartons || cartons <= 0) return toast('أدخل عدد الكراتين بشكل صحيح', 'warning');
+        const now = new Date().toISOString();
+        inv.supplierName = sup;
+        inv.invoiceNo = no;
+        inv.cartons = cartons;
+        inv.date = date;
+        if (canPhoto) inv.photo = nextPhoto;
+        inv.updatedAt = now;
+        queueOp(`تعديل فاتورة غير مستلمة ${no} — ${sup}`);
+        await persistState();
+        close();
+        toast(`تم تعديل الفاتورة ${no} بنجاح`, 'success');
+        if (typeof onDone === 'function') onDone(inv);
+      };
+    };
+    renderModal();
+  }
+
+  function openEditReceivedInvoiceModal(invId, onDone) {
+    if (!canRevertInvoice()) { toast('ليس لديك صلاحية تعديل الفاتورة المستلمة', 'warning'); return; }
+    const inv = state.invoices.find((i) => i.id === invId);
+    if (!inv) return;
+    if (!Array.isArray(state.deletedItemIds)) state.deletedItemIds = [];
+    const canPhoto = hasPerm('invoice_photo');
+    const allGroups = getGroups();
+    const supplierOpts = getSuppliers().map((s) => `<option value="${esc(s)}"></option>`).join('');
+
+    let nextSupplier = inv.supplierName || '';
+    let nextNo = inv.invoiceNo || '';
+    let nextCartons = String(inv.cartons ?? '');
+    let nextDate = inv.date || todayISO();
+    let nextGroupId = inv.groupId || '';
+    let nextPhoto = inv.photo || '';
+    const touchedIds = new Set();
+    for (const r of (state.receipts || [])) if (r.itemId) touchedIds.add(r.itemId);
+    for (const rt of (state.returns || [])) if (rt.itemId) touchedIds.add(rt.itemId);
+
+    const editableItems = state.items.filter((x) => x.invoiceId === inv.id).map((x) => ({
+      id: x.id,
+      isNew: false,
+      itemNo: x.itemNo || '',
+      name: x.name || '',
+      qty: String(x.initialQty ?? 1),
+      cost: (x.unitCost !== null && x.unitCost !== undefined && x.unitCost !== '') ? String(x.unitCost) : '',
+      groupId: x.groupId || inv.groupId || '',
+      photo: x.photo || '',
+      receivedQty: Number(x.receivedQty || 0),
+      returnedQty: Number(x.returnedQty || 0),
+      touched: touchedIds.has(x.id) || Number(x.receivedQty || 0) > 0 || Number(x.returnedQty || 0) > 0,
+    }));
+    const removedIds = new Set();
+    const root = document.getElementById('modal-root');
+
+    const captureInputs = () => {
+      const s = root.querySelector('#er-sup'); if (s) nextSupplier = s.value;
+      const n = root.querySelector('#er-no'); if (n) nextNo = n.value;
+      const c = root.querySelector('#er-cartons'); if (c) nextCartons = c.value;
+      const d = root.querySelector('#er-date'); if (d) nextDate = d.value;
+      const g = root.querySelector('#er-grp'); if (g) nextGroupId = g.value;
+      root.querySelectorAll('[data-er-idx]').forEach((card) => {
+        const i = Number(card.dataset.erIdx);
+        const it = editableItems[i];
+        if (!it) return;
+        const nm = card.querySelector('.js-er-name'); if (nm) it.name = nm.value;
+        const qt = card.querySelector('.js-er-qty'); if (qt) it.qty = qt.value;
+        const cs = card.querySelector('.js-er-cost'); if (cs) it.cost = cs.value;
+        const gp = card.querySelector('.js-er-grp'); if (gp) it.groupId = gp.value;
+      });
+    };
+
+    const renderModal = () => {
+      root.innerHTML = `<div class="modal-backdrop"><div class="modal" style="max-width:760px">
+        <div class="modal-header">
+          <h3>✎ تعديل الفاتورة المستلمة (${esc(inv.invoiceNo)})</h3>
+          <button type="button" class="btn btn-outline btn-xs" id="er-x">✕</button>
+        </div>
+        <div class="modal-body" style="max-height:74vh;overflow-y:auto">
+          <div class="form-grid-2">
+            <div class="input-group">
+              <label for="er-sup">اسم المورد *</label>
+              <input id="er-sup" list="er-sup-list" class="form-control" value="${esc(nextSupplier)}" />
+              <datalist id="er-sup-list">${supplierOpts}</datalist>
+            </div>
+            <div class="input-group">
+              <label for="er-no">رقم الفاتورة *</label>
+              <input id="er-no" class="form-control tabular" value="${esc(nextNo)}" />
+            </div>
+            <div class="input-group">
+              <label for="er-cartons">عدد الكراتين</label>
+              <input id="er-cartons" type="number" min="0" step="1" class="form-control tabular" value="${esc(nextCartons)}" />
+            </div>
+            <div class="input-group">
+              <label for="er-date">تاريخ الفاتورة</label>
+              <input id="er-date" type="date" class="form-control tabular" value="${esc(nextDate)}" />
+            </div>
+            <div class="input-group form-full">
+              <label for="er-grp">المجموعة الرئيسية</label>
+              <select id="er-grp" class="form-control">
+                <option value="">— بدون مجموعة —</option>
+                ${allGroups.map((g) => `<option value="${esc(g.id)}" ${nextGroupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+              </select>
+            </div>
+            ${canPhoto ? `
+              <div class="input-group form-full">
+                <label>صورة الفاتورة</label>
+                <div class="photo-upload-box">
+                  ${nextPhoto ? `<img src="${esc(nextPhoto)}" class="photo-upload-preview" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">فاتورة</div>`}
+                  <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="er-cam" /></label>
+                  <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="er-file" /></label>
+                  ${nextPhoto ? `<button type="button" class="btn btn-danger-outline btn-sm" id="er-del-ph">حذف الصورة</button>` : ''}
+                </div>
+              </div>` : ''}
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:16px 0 8px">
+            <strong style="font-size:14px">الأصناف داخل الفاتورة (${editableItems.length})</strong>
+            <button type="button" class="btn btn-orange btn-xs" id="er-add-item">+ إضافة صنف</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${editableItems.length === 0 ? `<div class="empty-state" style="padding:14px">لا توجد أصناف مسجلة في هذه الفاتورة.</div>` : editableItems.map((it, idx) => `
+              <div class="eval-edit-item-card" data-er-idx="${idx}">
+                <div class="form-grid-4">
+                  <div class="input-group span-2-desktop">
+                    <label>اسم الصنف</label>
+                    <input class="form-control js-er-name" value="${esc(it.name)}" />
+                  </div>
+                  <div class="input-group">
+                    <label>الكمية</label>
+                    <input type="number" min="${Math.max(1, it.receivedQty + it.returnedQty)}" step="1" class="form-control tabular js-er-qty" value="${esc(it.qty)}" />
+                  </div>
+                  <div class="input-group">
+                    <label>التكلفة</label>
+                    <input type="number" min="0" step="any" class="form-control tabular js-er-cost" value="${esc(it.cost)}" />
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+                  <select class="form-control js-er-grp" style="flex:1;min-width:150px">
+                    <option value="">— نفس مجموعة الفاتورة —</option>
+                    ${allGroups.map((g) => `<option value="${esc(g.id)}" ${it.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                  </select>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    ${it.photo ? `<img src="${esc(it.photo)}" style="width:36px;height:36px;object-fit:cover;border-radius:6px;border:1px solid var(--border)" />` : ''}
+                    <label class="file-btn" style="padding:5px 9px;font-size:11.5px">📷 صورة<input type="file" accept="image/*" data-er-ph="${idx}" /></label>
+                    ${it.touched
+                      ? `<span class="badge badge-warning" title="استُلم منه أو أُرجع">مرتبط بحركة</span>`
+                      : `<button type="button" class="btn btn-danger-outline btn-xs" data-er-rm="${idx}">حذف</button>`}
+                  </div>
+                </div>
+              </div>`).join('')}
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="er-cancel">إلغاء</button>
+          <button type="button" class="btn btn-primary" id="er-save">حفظ جميع التعديلات</button>
+        </div>
+      </div></div>`;
+
+      const close = () => { root.innerHTML = ''; };
+      root.querySelector('#er-x').onclick = close;
+      root.querySelector('#er-cancel').onclick = close;
+      const onInvPh = async (e) => {
+        const f = e.target.files?.[0]; if (!f) return;
+        captureInputs();
+        nextPhoto = await compressImg(f, 1000, 0.78);
+        renderModal();
+      };
+      const c = root.querySelector('#er-cam'); if (c) c.onchange = onInvPh;
+      const fl = root.querySelector('#er-file'); if (fl) fl.onchange = onInvPh;
+      const dp = root.querySelector('#er-del-ph'); if (dp) dp.onclick = () => { captureInputs(); nextPhoto = ''; renderModal(); };
+
+      root.querySelector('#er-add-item').onclick = () => {
+        captureInputs();
+        editableItems.push({ id: uid('it'), isNew: true, itemNo: String(editableItems.length + 1), name: '', qty: '1', cost: '', groupId: nextGroupId, photo: '', receivedQty: 0, returnedQty: 0, touched: false });
+        renderModal();
+      };
+      root.querySelectorAll('[data-er-ph]').forEach((inp) => {
+        inp.onchange = async (e) => {
+          const f = e.target.files?.[0]; if (!f) return;
+          captureInputs();
+          editableItems[Number(inp.dataset.erPh)].photo = await compressImg(f, 540, 0.76);
+          renderModal();
+        };
+      });
+      root.querySelectorAll('[data-er-rm]').forEach((btn) => {
+        btn.onclick = () => {
+          captureInputs();
+          const idx = Number(btn.dataset.erRm);
+          const rm = editableItems.splice(idx, 1)[0];
+          if (rm && !rm.isNew) removedIds.add(rm.id);
+          renderModal();
+        };
+      });
+
+      root.querySelector('#er-save').onclick = async () => {
+        captureInputs();
+        const sup = nextSupplier.trim();
+        const no = nextNo.trim();
+        const cartons = Math.max(0, Math.floor(Number(normDigits(nextCartons)) || 0));
+        if (!sup) return toast('أدخل اسم المورد', 'warning');
+        if (!no) return toast('أدخل رقم الفاتورة', 'warning');
+
+        const now = new Date().toISOString();
+        const invGrp = nextGroupId ? getGroupById(nextGroupId) : null;
+        inv.supplierName = sup;
+        inv.invoiceNo = no;
+        inv.cartons = cartons;
+        inv.date = nextDate || todayISO();
+        inv.groupId = invGrp ? invGrp.id : '';
+        inv.groupName = invGrp ? invGrp.name : '';
+        if (canPhoto) inv.photo = nextPhoto;
+        inv.updatedAt = now;
+
+        if (removedIds.size) {
+          state.items = state.items.filter((x) => !removedIds.has(x.id));
+          for (const id of removedIds) if (!state.deletedItemIds.includes(id)) state.deletedItemIds.push(id);
+        }
+
+        for (let i = 0; i < editableItems.length; i++) {
+          const ed = editableItems[i];
+          const nm = ed.name.trim();
+          if (!nm) continue;
+          const initQty = Math.max(ed.receivedQty + ed.returnedQty, Math.floor(Number(normDigits(ed.qty)) || 1));
+          const rawC = normDigits(ed.cost).replace(/,/g, '');
+          const unitCost = rawC === '' ? null : (Number.isNaN(Number(rawC)) ? null : Number(rawC));
+          const gid = ed.groupId || (invGrp ? invGrp.id : '');
+          const grp = gid ? getGroupById(gid) : null;
+
+          if (ed.isNew) {
+            state.items.unshift({
+              id: ed.id, invoiceId: inv.id, invoiceNo: no, supplierName: sup,
+              itemNo: ed.itemNo || String(i + 1), name: nm, initialQty: initQty,
+              receivedQty: 0, returnedQty: 0, remainingQty: initQty, unitCost,
+              groupId: grp ? grp.id : '', groupName: grp ? grp.name : '',
+              photo: ed.photo || '', createdAt: now, updatedAt: now,
+            });
+          } else {
+            const orig = state.items.find((x) => x.id === ed.id);
+            if (orig) {
+              orig.invoiceNo = no;
+              orig.supplierName = sup;
+              orig.name = nm;
+              orig.initialQty = initQty;
+              orig.remainingQty = Math.max(0, initQty - Number(orig.receivedQty || 0) - Number(orig.returnedQty || 0));
+              orig.unitCost = unitCost;
+              orig.groupId = grp ? grp.id : '';
+              orig.groupName = grp ? grp.name : '';
+              orig.photo = ed.photo || '';
+              orig.updatedAt = now;
+            }
+          }
+        }
+
+        queueOp(`تعديل فاتورة مستلمة ${no} — ${sup}`);
+        await persistState();
+        close();
+        toast(`تم حفظ تعديلات الفاتورة المستلمة ${no} بنجاح`, 'success');
+        if (typeof onDone === 'function') onDone(inv);
+      };
+    };
+    renderModal();
   }
 
   function go(view) {
@@ -1935,6 +2322,7 @@
     if (hasPerm('print_approval')) items.push({ num: '8', id: 'print-queue', title: 'الطباعة', sub: 'مراجعة المحاسب وطباعة الملصقات', icon: OPS_ICONS.printer, color: '', badge: pqPendingCnt > 0 ? pqPendingCnt : 0 });
     if (hasPerm('offer_sheets')) items.push({ num: '9', id: 'offer-sheets', title: 'أوراق العرض', sub: 'طباعة عروض A4 ونصف A4', icon: OPS_ICONS.offer, color: 'emerald', badge: 0 });
     if (hasPerm('admin_messages')) items.push({ num: '10', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال مهام وطلبات وتحفيز', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt > 0 ? activeMsgsCnt : 0 });
+    if (hasPerm('eval_supervise')) items.push({ num: '11', id: 'eval-hub', title: 'تقييم الأداء', sub: 'لوحة التحكم وشاشة متميزين فرصة', icon: OPS_ICONS.trophy, color: '', badge: 0 });
 
     if (!items.length) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
@@ -2299,7 +2687,8 @@
                 ${inv.createdByName ? `<div class="muted" style="font-size:11px">أُضيفت بواسطة: ${esc(inv.createdByName)}</div>` : ''}
                 ${canRecv
                   ? `<div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:4px">
-                      <button type="button" class="btn btn-success btn-sm" style="flex:1.5" data-recv-inv="${inv.id}">استلام الفاتورة</button>
+                      <button type="button" class="btn btn-success btn-sm" style="flex:1.4" data-recv-inv="${inv.id}">استلام الفاتورة</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-edit-pend="${inv.id}" title="تعديل بيانات الفاتورة">✎ تعديل</button>
                       <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-quick-recv="${inv.id}" title="استلام مباشر بدون إضافة أصناف الآن">استلام سريع</button>
                     </div>`
                   : `<div class="muted" style="font-size:11.5px;margin-top:4px;font-weight:700">بانتظار استلام أمين المخزن</div>`}
@@ -2307,6 +2696,9 @@
             }).join('')}
           </div>`;
 
+        gridHost.querySelectorAll('[data-edit-pend]').forEach((btn) => {
+          btn.onclick = () => openEditPendingInvoiceModal(btn.dataset.editPend, () => rerender());
+        });
         gridHost.querySelectorAll('[data-quick-recv]').forEach((btn) => {
           btn.onclick = async () => {
             const inv = state.invoices.find((i) => i.id === btn.dataset.quickRecv);
@@ -2367,8 +2759,9 @@
                   <span class="badge badge-orange tabular">${count} أصناف</span>
                 </span>
                 <div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:6px">
-                  <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-open-inv="${inv.id}">عرض</button>
-                  ${canRev ? `<button type="button" class="btn btn-danger-outline btn-sm" style="flex:1.2" data-rev-inv="${inv.id}">↩ استرجاع</button>` : ''}
+                  <button type="button" class="btn btn-outline btn-sm" style="flex:0.8" data-open-inv="${inv.id}">عرض</button>
+                  ${canRev ? `<button type="button" class="btn btn-outline btn-sm" style="flex:1" data-edit-recv="${inv.id}">✎ تعديل</button>` : ''}
+                  ${canRev ? `<button type="button" class="btn btn-danger-outline btn-sm" style="flex:1.1" data-rev-inv="${inv.id}">↩ إرجاع</button>` : ''}
                 </div>
               </div>`;
           }).join('')}
@@ -2376,10 +2769,16 @@
 
       gridHost.querySelectorAll('[data-open-inv]').forEach((card) => {
         card.onclick = (e) => {
-          if (e.target.closest('[data-rev-inv]')) return;
+          if (e.target.closest('[data-rev-inv]') || e.target.closest('[data-edit-recv]')) return;
           stateObj.openedId = card.dataset.openInv;
           rerender();
           window.scrollTo({ top: 0, behavior: 'instant' });
+        };
+      });
+      gridHost.querySelectorAll('[data-edit-recv]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          openEditReceivedInvoiceModal(btn.dataset.editRecv, () => rerender());
         };
       });
       gridHost.querySelectorAll('[data-rev-inv]').forEach((btn) => {
@@ -5250,7 +5649,8 @@
                     ? `<button type="button" class="btn btn-outline btn-sm" style="flex:1;color:var(--success);border-color:var(--success-border);background:var(--success-bg);" data-de-undo="${inv.id}">✓ مشتغلة (تراجع)</button>`
                     : `<button type="button" class="btn btn-success btn-sm" style="flex:1;" data-de-done="${inv.id}">✓ مشتغلة</button>`}
                   <button type="button" class="btn btn-outline btn-sm" data-de-open="${inv.id}">عرض</button>
-                  ${canRevertInvoice() ? `<button type="button" class="btn btn-danger-outline btn-sm" data-de-rev="${inv.id}" title="استرجاع الفاتورة إلى غير مستلمة">↩ استرجاع</button>` : ''}
+                  ${canRevertInvoice() ? `<button type="button" class="btn btn-outline btn-sm" data-de-edit="${inv.id}" title="تعديل الفاتورة">✎ تعديل</button>` : ''}
+                  ${canRevertInvoice() ? `<button type="button" class="btn btn-danger-outline btn-sm" data-de-rev="${inv.id}" title="استرجاع الفاتورة إلى غير مستلمة">↩ إرجاع</button>` : ''}
                 </div>
               </div>`;
           }).join('')}
@@ -5262,6 +5662,9 @@
           renderDataEntry(mc);
           window.scrollTo({ top: 0, behavior: 'instant' });
         };
+      });
+      host.querySelectorAll('[data-de-edit]').forEach((btn) => {
+        btn.onclick = () => openEditReceivedInvoiceModal(btn.dataset.deEdit, () => renderDataEntry(mc));
       });
       host.querySelectorAll('[data-de-rev]').forEach((btn) => {
         btn.onclick = () => openRevertInvoiceModal(btn.dataset.deRev, () => renderDataEntry(mc));
@@ -6481,6 +6884,873 @@
     printHTML(labels.join(''), `ملصق باركود - ${todayISO()}`, { thermal: true, w: sz.w, h: sz.h });
   }
 
+  /* ==========================================================================
+     v36: 11- تقييم الأداء + لوحة التحكم + شاشة «متميزين فرصة» الكبيرة
+     ========================================================================== */
+  function ensureEvalState() {
+    if (!state.evalConfig || typeof state.evalConfig !== 'object') {
+      state.evalConfig = { period: 'weekly', startDate: '', updatedAt: '' };
+    }
+    if (!Array.isArray(state.evalSupervisors)) state.evalSupervisors = [];
+    if (!Array.isArray(state.evalEmployees)) state.evalEmployees = [];
+    if (!Array.isArray(state.evalCriteria)) state.evalCriteria = [];
+    if (!Array.isArray(state.evaluations)) state.evaluations = [];
+    if (!Array.isArray(state.deletedEvalSupIds)) state.deletedEvalSupIds = [];
+    if (!Array.isArray(state.deletedEvalEmpIds)) state.deletedEvalEmpIds = [];
+    if (!Array.isArray(state.deletedEvalCritIds)) state.deletedEvalCritIds = [];
+    if (!Array.isArray(state.deletedEvalIds)) state.deletedEvalIds = [];
+  }
+
+  function getActiveEvalCriteria() {
+    ensureEvalState();
+    return state.evalCriteria
+      .filter((c) => c && c.active !== false)
+      .sort((a, b) => (Number(a.order || 0) - Number(b.order || 0)) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  }
+
+  function getCritMaxScore(count) {
+    if (!count || count <= 0) return 0;
+    return Math.round((100 / count) * 100) / 100;
+  }
+
+  function fmtCritPts(n) {
+    const num = Number(n || 0);
+    return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, '');
+  }
+
+  function getEvalPeriodWindow() {
+    ensureEvalState();
+    const period = state.evalConfig.period || 'weekly'; // weekly (default) | daily | monthly
+    const now = new Date();
+    const isoOf = (dt) => {
+      const p = (v) => String(v).padStart(2, '0');
+      return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`;
+    };
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let start = new Date(today);
+    let end = new Date(today);
+    let label = 'الأسبوعي';
+
+    if (period === 'daily') {
+      label = 'اليومي';
+      start = new Date(today);
+      end = new Date(today);
+    } else if (period === 'monthly') {
+      label = 'الشهري';
+      start = new Date(today.getFullYear(), today.getMonth(), 1);
+      end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    } else {
+      label = 'الأسبوعي';
+      // Yemen week starts Saturday (getDay()===6 -> offset 0, Sun=0 -> offset 1, ..., Fri=5 -> offset 6)
+      const customStart = state.evalConfig.startDate;
+      if (customStart && /^\d{4}-\d{2}-\d{2}$/.test(customStart)) {
+        const [sy, sm, sd] = customStart.split('-').map(Number);
+        const anchor = new Date(sy, sm - 1, sd);
+        const diffDays = Math.floor((today - anchor) / 86400000);
+        const cycleIdx = diffDays >= 0 ? Math.floor(diffDays / 7) : 0;
+        start = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + cycleIdx * 7);
+        end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+      } else {
+        const satOffset = (today.getDay() + 1) % 7;
+        start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - satOffset);
+        end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+      }
+    }
+
+    const totalDays = Math.max(1, Math.floor((end - start) / 86400000) + 1);
+    const elapsedDays = Math.max(1, Math.min(totalDays, Math.floor((today - start) / 86400000) + 1));
+    const remainingDays = Math.max(0, Math.floor((end - today) / 86400000));
+    return {
+      period,
+      label,
+      startISO: isoOf(start),
+      endISO: isoOf(end),
+      totalDays,
+      elapsedDays,
+      remainingDays,
+    };
+  }
+
+  function getSupervisorGroupsForUser(u = currentUser) {
+    ensureEvalState();
+    if (!u) return [];
+    if (hasPerm('eval_admin')) return null; // unrestricted
+    const linked = state.evalSupervisors.filter((s) => s.active !== false && s.userId === u.id && s.groupId).map((s) => s.groupId);
+    const allowed = Array.isArray(u.allowedGroups) ? u.allowedGroups : [];
+    const merged = [...new Set([...linked, ...allowed])];
+    return merged.length ? merged : null;
+  }
+
+  function getVisibleEvalEmployees(groupId = 'all', respectUserScope = true) {
+    ensureEvalState();
+    let list = state.evalEmployees.filter((e) => e && e.active !== false);
+    if (respectUserScope) {
+      const scope = getSupervisorGroupsForUser();
+      if (scope !== null) list = list.filter((e) => scope.includes(e.groupId));
+    }
+    if (groupId && groupId !== 'all') list = list.filter((e) => e.groupId === groupId);
+    return list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar'));
+  }
+
+  function computeStarsLeaderboard(scopeGroupId = 'all') {
+    ensureEvalState();
+    const win = getEvalPeriodWindow();
+    const periodEvals = state.evaluations.filter((ev) => {
+      if (!ev || !ev.date) return false;
+      const d = String(ev.date).slice(0, 10);
+      return d >= win.startISO && d <= win.endISO;
+    });
+    const emps = state.evalEmployees.filter((e) => e && e.active !== false && (scopeGroupId === 'all' || e.groupId === scopeGroupId));
+    const map = new Map();
+    for (const e of emps) {
+      map.set(e.id, {
+        employeeId: e.id,
+        name: e.name,
+        groupId: e.groupId || '',
+        groupName: e.groupName || (getGroupById(e.groupId)?.name || ''),
+        sum: 0,
+        count: 0,
+        avg: 0,
+      });
+    }
+    for (const ev of periodEvals) {
+      if (scopeGroupId !== 'all' && ev.groupId !== scopeGroupId) continue;
+      let row = map.get(ev.employeeId);
+      if (!row) {
+        row = {
+          employeeId: ev.employeeId,
+          name: ev.employeeName || 'موظف',
+          groupId: ev.groupId || '',
+          groupName: ev.groupName || '',
+          sum: 0,
+          count: 0,
+          avg: 0,
+        };
+        map.set(ev.employeeId, row);
+      }
+      row.sum += Number(ev.totalScore || 0);
+      row.count += 1;
+    }
+    const ranked = [...map.values()].map((r) => ({
+      ...r,
+      avg: r.count > 0 ? Math.round((r.sum / r.count) * 10) / 10 : 0,
+    })).sort((a, b) => {
+      if (b.avg !== a.avg) return b.avg - a.avg;
+      if (b.count !== a.count) return b.count - a.count;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'ar');
+    });
+    return { win, ranked, totalPeriodEvals: periodEvals.length };
+  }
+
+  function starsTrophySVG(rank = 1) {
+    const color = rank === 1 ? '#fbbf24' : (rank === 2 ? '#e2e8f0' : '#fb923c');
+    const dark = rank === 1 ? '#b45309' : (rank === 2 ? '#64748b' : '#9a3412');
+    return `<svg class="podium-trophy" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M18 10H46V26C46 34.8 39.7 42 32 42C24.3 42 18 34.8 18 26V10Z" fill="${color}" stroke="${dark}" stroke-width="2.5"/>
+      <path d="M18 14H10C10 24 13 28 18 29" stroke="${color}" stroke-width="4" stroke-linecap="round"/>
+      <path d="M46 14H54C54 24 51 28 46 29" stroke="${color}" stroke-width="4" stroke-linecap="round"/>
+      <rect x="28" y="42" width="8" height="9" fill="${dark}"/>
+      <rect x="19" y="51" width="26" height="6" rx="3" fill="${color}" stroke="${dark}" stroke-width="2"/>
+      <text x="32" y="30" text-anchor="middle" font-family="Cairo,Tahoma,sans-serif" font-size="16" font-weight="800" fill="${dark}">${rank}</text>
+    </svg>`;
+  }
+
+  function getRaceMotivation(row, idx, topScore) {
+    if (!row.count) return '✨ بانتظار أول تقييم لك هذا الأسبوع — انطلق!';
+    if (idx === 0) return '🔥 متصدر السباق — حافظ على القمة والكأس الذهبي!';
+    const gap = Math.round((topScore - row.avg) * 10) / 10;
+    if (gap <= 5 && gap > 0) return `⚡ قريب جداً! باقي ${gap} نقطة فقط للصدارة!`;
+    if (gap === 0) return '🏆 متعادل على القمة — تقييم واحد يفصلك عن الانفراد!';
+    if (row.avg >= 85) return '🚀 أداء مذهل — أنت في دائرة التتويج!';
+    if (row.avg >= 70) return '💪 واصل التقدم — قدها وقدود!';
+    return '🌟 الفرصة أمامك — شد حيلك لترتقي للمراكز الأولى!';
+  }
+
+  const STARS_TICKER_PHRASES = [
+    '🏆 التميز لا يأتي بالصدفة — كل يوم فرصة جديدة لتعتلي منصة التتويج!',
+    '🔥 سباق متميزين فرصة مستمر — أبدع في قسمك وحقق العلامة الكاملة!',
+    '⭐ الابتسامة، الانضباط، والنظافة هي طريقك نحو الكأس الذهبي!',
+    '🚀 معاً نصنع أفضل تجربة تسوق لعملاء مركز فرصة للتخفيضات!',
+  ];
+
+  async function requestStarsWakeLock() {
+    try {
+      if ('wakeLock' in navigator && !starsWakeLock) {
+        starsWakeLock = await navigator.wakeLock.request('screen');
+        starsWakeLock.addEventListener('release', () => { starsWakeLock = null; });
+      }
+    } catch {}
+  }
+
+  function closeStarsDisplay() {
+    starsDisplayActive = false;
+    if (starsClockTimer) { clearInterval(starsClockTimer); starsClockTimer = null; }
+    if (starsRotateTimer) { clearInterval(starsRotateTimer); starsRotateTimer = null; }
+    if (starsSyncTimer) { clearInterval(starsSyncTimer); starsSyncTimer = null; }
+    try { if (starsWakeLock) { starsWakeLock.release(); starsWakeLock = null; } } catch {}
+    const root = document.getElementById('stars-display-root');
+    if (root) { root.classList.add('hidden'); root.innerHTML = ''; }
+    try {
+      const sp = new URLSearchParams(location.search);
+      if (sp.get('display') === 'stars') {
+        sp.delete('display');
+        const nextUrl = location.pathname + (sp.toString() ? `?${sp}` : '') + location.hash;
+        history.replaceState(null, '', nextUrl);
+      }
+    } catch {}
+  }
+
+  function renderStarsDisplayContent() {
+    const root = document.getElementById('stars-display-root');
+    if (!root || !starsDisplayActive) return;
+    ensureEvalState();
+    const groupsWithEmps = getGroups().filter((g) => state.evalEmployees.some((e) => e.active !== false && e.groupId === g.id));
+    if (starsDisplayScope !== 'all' && !groupsWithEmps.some((g) => g.id === starsDisplayScope)) {
+      starsDisplayScope = 'all';
+    }
+    const { win, ranked } = computeStarsLeaderboard(starsDisplayScope);
+    const activeRanked = ranked.filter((r) => r.count > 0);
+    const top3 = [0, 1, 2].map((i) => activeRanked[i] || null);
+    const topScore = activeRanked[0]?.avg || 100;
+    const scopeTitle = starsDisplayScope === 'all'
+      ? 'أبطال مركز فرصة (الترتيب العام)'
+      : `أبطال قسم: ${getGroupLabel(starsDisplayScope)}`;
+
+    const now = new Date();
+    const pad = (v) => String(v).padStart(2, '0');
+    const clockStr = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    const dateStr = now.toLocaleDateString('ar-YE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    const daysTxt = win.period === 'daily'
+      ? `سباق اليوم · ${win.startISO}`
+      : (win.remainingDays === 0
+        ? `🏁 اليوم الختامي للتتويج (${win.label})`
+        : `⏳ باقي ${fmtNum(win.remainingDays)} ${win.remainingDays === 1 ? 'يوم' : (win.remainingDays === 2 ? 'يومان' : (win.remainingDays <= 10 ? 'أيام' : 'يوماً'))} على التتويج`);
+
+    const publicPraises = (state.adminMessages || []).filter((m) => isMessageActive(m) && m.type === 'praise' && (m.isPublicPraise || m.targetType === 'all'));
+    const tickerText = publicPraises.length
+      ? `⭐ ${publicPraises[0].title ? `${publicPraises[0].title}: ` : ''}${publicPraises[0].body}`
+      : STARS_TICKER_PHRASES[Math.floor(Date.now() / 12000) % STARS_TICKER_PHRASES.length];
+
+    root.innerHTML = `
+      <div class="stars-wrap">
+        <div class="stars-topbar">
+          <div class="stars-brand">
+            <div class="stars-logo-box"><img src="assets/logo.png" alt="فرصة" /></div>
+            <div>
+              <h1 class="stars-title">متميزين فرصة 🏆</h1>
+              <div class="stars-subtitle">${esc(scopeTitle)} · السباق ${esc(win.label)} (${esc(win.startISO)} ← ${esc(win.endISO)})</div>
+            </div>
+          </div>
+          <div class="stars-clock-box">
+            <div class="stars-days-pill">${esc(daysTxt)}</div>
+            <div class="stars-clock" id="stars-live-clock">${clockStr}</div>
+          </div>
+          <div class="stars-controls">
+            <button type="button" class="stars-ctrl-btn ${starsDisplayScope === 'all' ? 'active' : ''}" data-st-scope="all">الكل</button>
+            ${groupsWithEmps.map((g) => `<button type="button" class="stars-ctrl-btn ${starsDisplayScope === g.id ? 'active' : ''}" data-st-scope="${esc(g.id)}">${esc(g.name)}</button>`).join('')}
+            <button type="button" class="stars-ctrl-btn ${starsAutoRotate ? 'active' : ''}" id="st-rot-btn">${starsAutoRotate ? '⟳ تقليب تلقائي' : '⏸ مثبّت'}</button>
+            <button type="button" class="stars-ctrl-btn" id="st-fs-btn">⛶ ملء الشاشة</button>
+            <button type="button" class="stars-ctrl-btn" id="st-close-btn">✕ خروج</button>
+          </div>
+        </div>
+
+        <div style="text-align:center;font-size:14px;color:#fde68a;font-weight:700">${esc(dateStr)} · اليوم ${fmtNum(win.elapsedDays)} من ${fmtNum(win.totalDays)}</div>
+
+        <div class="stars-podium">
+          ${[1, 0, 2].map((pos) => {
+            const rank = pos + 1;
+            const w = top3[pos];
+            return `
+              <div class="podium-card rank-${rank}">
+                ${starsTrophySVG(rank)}
+                <span class="podium-rank-badge">${rank === 1 ? '🥇 المركز الأول' : (rank === 2 ? '🥈 المركز الثاني' : '🥉 المركز الثالث')}</span>
+                ${w
+                  ? `<div class="podium-name">${esc(w.name)}</div>
+                     <div class="podium-dept">${esc(w.groupName || 'مركز فرصة')} · ${fmtNum(w.count)} ${w.count === 1 ? 'تقييم' : 'تقييمات'}</div>
+                     <div class="podium-score">${w.avg} <small>/ 100</small></div>`
+                  : `<div class="podium-name" style="opacity:0.65">مقعد شاغر</div>
+                     <div class="podium-dept">بانتظار تقييمات المشرفين</div>
+                     <div class="podium-score" style="opacity:0.5">—</div>`}
+              </div>`;
+          }).join('')}
+        </div>
+
+        <div class="stars-race-panel">
+          <div class="stars-race-head">
+            <h3>🏁 سباق الأداء المباشر للموظفين</h3>
+            <span style="font-size:13px;color:#fdecec;font-weight:700">المتوسط من 100 نقطة</span>
+          </div>
+          ${ranked.length === 0 ? `<div style="text-align:center;padding:28px;color:#fde68a;font-size:16px;font-weight:700">لم تتم إضافة موظفين أو تقييمات بعد — ابدأ من «لوحة التحكم» داخل بند «11- تقييم الأداء».</div>` : ranked.map((r, idx) => {
+            const rank = idx + 1;
+            const widthPct = r.count > 0 ? Math.max(8, Math.min(100, r.avg)) : 0;
+            const fillCls = idx === 0 ? 'r1' : (idx === 1 ? 'r2' : (idx === 2 ? 'r3' : ''));
+            const rkCls = idx === 0 ? 'top1' : (idx === 1 ? 'top2' : (idx === 2 ? 'top3' : ''));
+            return `
+              <div class="race-row">
+                <div class="race-rank ${rkCls}">${r.count > 0 ? rank : '—'}</div>
+                <div class="race-emp">
+                  <strong>${esc(r.name)}</strong>
+                  <small>${esc(r.groupName || '—')} · ${fmtNum(r.count)} تقييم</small>
+                </div>
+                <div class="race-bar-col">
+                  <div class="race-track">
+                    <div class="race-fill ${fillCls}" style="width:${widthPct}%">${widthPct >= 14 ? (idx === 0 ? '👑' : '🏃') : ''}</div>
+                  </div>
+                  <div class="race-motiv">${esc(getRaceMotivation(r, idx, topScore))}</div>
+                </div>
+                <div class="race-score">${r.count > 0 ? r.avg : '—'}<small>/ 100</small></div>
+              </div>`;
+          }).join('')}
+        </div>
+
+        <div class="stars-ticker">${esc(tickerText)}</div>
+      </div>
+    `;
+
+    root.querySelectorAll('[data-st-scope]').forEach((b) => {
+      b.onclick = () => { starsDisplayScope = b.dataset.stScope; starsAutoRotate = false; renderStarsDisplayContent(); };
+    });
+    root.querySelector('#st-rot-btn').onclick = () => { starsAutoRotate = !starsAutoRotate; renderStarsDisplayContent(); };
+    root.querySelector('#st-fs-btn').onclick = () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+      else document.exitFullscreen?.().catch(() => {});
+    };
+    root.querySelector('#st-close-btn').onclick = closeStarsDisplay;
+  }
+
+  function openStarsDisplay(initialScope = 'all') {
+    starsDisplayActive = true;
+    starsDisplayScope = initialScope || 'all';
+    const root = document.getElementById('stars-display-root');
+    if (root) root.classList.remove('hidden');
+    requestStarsWakeLock();
+    renderStarsDisplayContent();
+
+    if (starsClockTimer) clearInterval(starsClockTimer);
+    starsClockTimer = setInterval(() => {
+      const el = document.getElementById('stars-live-clock');
+      if (!el) return;
+      const n = new Date();
+      const p = (v) => String(v).padStart(2, '0');
+      el.textContent = `${p(n.getHours())}:${p(n.getMinutes())}:${p(n.getSeconds())}`;
+    }, 1000);
+
+    if (starsRotateTimer) clearInterval(starsRotateTimer);
+    starsRotateTimer = setInterval(() => {
+      if (!starsDisplayActive || !starsAutoRotate) return;
+      const groupsWithEmps = getGroups().filter((g) => state.evalEmployees.some((e) => e.active !== false && e.groupId === g.id));
+      const scopes = ['all', ...groupsWithEmps.map((g) => g.id)];
+      const idx = scopes.indexOf(starsDisplayScope);
+      starsDisplayScope = scopes[(idx + 1) % scopes.length] || 'all';
+      renderStarsDisplayContent();
+    }, 15000);
+
+    if (starsSyncTimer) clearInterval(starsSyncTimer);
+    starsSyncTimer = setInterval(() => {
+      if (starsDisplayActive && isOnline() && getActiveSyncMode() !== 'none') {
+        pullSyncFromServer(false);
+      }
+    }, 20000);
+  }
+
+  function renderEvalHub(mc) {
+    if (!hasPerm('eval_supervise')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية تقييم الأداء.</div>`; return; }
+    ensureEvalState();
+    const canAdmin = hasPerm('eval_admin');
+    if (evalState.tab === 'panel' && !canAdmin) evalState.tab = 'rate';
+    const win = getEvalPeriodWindow();
+
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">11- تقييم الأداء ومتميزين فرصة</h3>
+            <div class="muted" style="font-size:12px">السباق الحالي: <strong>${esc(win.label)}</strong> (${esc(win.startISO)} ← ${esc(win.endISO)}) · باقي <strong>${fmtNum(win.remainingDays)}</strong> أيام على التتويج</div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button type="button" class="btn btn-primary btn-sm" id="ev-open-stars">🏆 تشغيل شاشة «متميزين فرصة»</button>
+            <button type="button" class="btn btn-outline btn-sm" id="ev-copy-stars">نسخ رابط شاشة الصالة</button>
+            <button type="button" class="btn btn-outline btn-sm" id="ev-home-btn">← الرئيسية</button>
+          </div>
+        </div>
+        <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
+          <div class="sub-tabs" style="margin:0">
+            <button type="button" class="sub-tab-btn ${evalState.tab === 'rate' ? 'active' : ''}" data-ev-tab="rate">تقييم موظف</button>
+            <button type="button" class="sub-tab-btn ${evalState.tab === 'log' ? 'active' : ''}" data-ev-tab="log">سجل التقييمات (${fmtNum(state.evaluations.length)})</button>
+            ${canAdmin ? `<button type="button" class="sub-tab-btn ${evalState.tab === 'panel' ? 'active' : ''}" data-ev-tab="panel">لوحة التحكم (المشرفين / الموظفين / المعايير)</button>` : ''}
+          </div>
+        </div>
+      </div>
+      <div id="ev-body"></div>
+    `;
+
+    mc.querySelector('#ev-home-btn').onclick = () => go('home');
+    mc.querySelector('#ev-open-stars').onclick = () => openStarsDisplay('all');
+    mc.querySelector('#ev-copy-stars').onclick = async () => {
+      const url = `${location.origin}${location.pathname}?display=stars`;
+      try { await navigator.clipboard.writeText(url); toast('تم نسخ رابط شاشة «متميزين فرصة» — افتحه على شاشة الصالة!', 'success'); }
+      catch { prompt('انسخ هذا الرابط لشاشة الصالة:', url); }
+    };
+    mc.querySelectorAll('[data-ev-tab]').forEach((b) => {
+      b.onclick = () => { evalState.tab = b.dataset.evTab; renderEvalHub(mc); };
+    });
+
+    const body = mc.querySelector('#ev-body');
+    if (evalState.tab === 'rate') renderEvalRateTab(body, mc);
+    else if (evalState.tab === 'log') renderEvalLogTab(body, mc);
+    else if (evalState.tab === 'panel' && canAdmin) renderEvalControlPanel(body, mc);
+  }
+
+  function renderEvalRateTab(body, hubMc) {
+    const criteria = getActiveEvalCriteria();
+    const perCrit = getCritMaxScore(criteria.length);
+    const scope = getSupervisorGroupsForUser();
+    const allEmps = getVisibleEvalEmployees(evalState.groupFilter, true);
+    const availGroups = getGroups().filter((g) => scope === null || scope.includes(g.id));
+
+    if (!criteria.length || !getVisibleEvalEmployees('all', true).length) {
+      body.innerHTML = `<div class="panel"><div class="empty-state">
+        ${!criteria.length ? 'لم تُضف معايير التقييم بعد. ' : ''}
+        ${!getVisibleEvalEmployees('all', true).length ? 'لم يُضف موظفون في هذا القسم بعد. ' : ''}
+        ${hasPerm('eval_admin') ? `<div style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" id="ev-goto-panel">الانتقال إلى لوحة التحكم للإعداد</button></div>` : ''}
+      </div></div>`;
+      const gp = body.querySelector('#ev-goto-panel');
+      if (gp) gp.onclick = () => { evalState.tab = 'panel'; renderEvalHub(hubMc); };
+      return;
+    }
+
+    if (!evalForm.employeeId || !allEmps.some((e) => e.id === evalForm.employeeId)) {
+      evalForm.employeeId = allEmps[0]?.id || '';
+    }
+    const existingEval = state.evaluations.find((ev) => ev.employeeId === evalForm.employeeId && ev.date === evalForm.date);
+    // Sync draft scores from existing evaluation for this day if switching employee/date
+    const loadKey = `${evalForm.employeeId}|${evalForm.date}`;
+    if (evalForm._loadedKey !== loadKey) {
+      evalForm._loadedKey = loadKey;
+      evalForm.scores = {};
+      if (existingEval) {
+        for (const c of criteria) evalForm.scores[c.id] = existingEval.scores?.[c.id] ?? '';
+        evalForm.note = existingEval.note || '';
+      } else {
+        for (const c of criteria) evalForm.scores[c.id] = perCrit;
+        evalForm.note = '';
+      }
+    }
+
+    const calcTotal = () => {
+      let sum = 0;
+      for (const c of criteria) {
+        const v = Number(evalForm.scores[c.id]);
+        if (!Number.isNaN(v) && v > 0) sum += Math.min(perCrit, v);
+      }
+      return Math.min(100, Math.round(sum * 10) / 10);
+    };
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">شاشة تقييم المشرف</h3>
+          <span class="group-badge">${criteria.length} معايير · لكل معيار ${fmtCritPts(perCrit)} من 100</span>
+        </div>
+        <div class="panel-body">
+          ${existingEval ? `<div class="notice-box" style="margin-bottom:12px;background:#fffbeb;border-color:#fde68a;color:#92400e">تم تقييم هذا الموظف مسبقاً بتاريخ <strong>${esc(evalForm.date)}</strong> بدرجة <strong>${existingEval.totalScore}/100</strong> — الحفظ الآن سيُحدِّث التقييم.</div>` : ''}
+          <form id="eval-rate-form">
+            <div class="form-grid-3" style="margin-bottom:14px">
+              <div class="input-group">
+                <label for="ev-date">تاريخ التقييم *</label>
+                <input id="ev-date" type="date" class="form-control tabular" value="${esc(evalForm.date)}" required />
+              </div>
+              <div class="input-group">
+                <label for="ev-gf">القسم / المجموعة</label>
+                <select id="ev-gf" class="form-control">
+                  <option value="all">كل الأقسام المتاحة</option>
+                  ${availGroups.map((g) => `<option value="${esc(g.id)}" ${evalState.groupFilter === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="ev-emp">اسم الموظف *</label>
+                <select id="ev-emp" class="form-control" required>
+                  ${allEmps.map((e) => `<option value="${esc(e.id)}" ${evalForm.employeeId === e.id ? 'selected' : ''}>${esc(e.name)} — ${esc(e.groupName || getGroupById(e.groupId)?.name || '')}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px">
+              ${criteria.map((c, idx) => {
+                const cur = evalForm.scores[c.id] ?? '';
+                const presets = [
+                  { lbl: 'ممتاز', val: Math.round(perCrit * 100) / 100 },
+                  { lbl: 'جيد جداً', val: Math.round(perCrit * 0.85 * 100) / 100 },
+                  { lbl: 'جيد', val: Math.round(perCrit * 0.7 * 100) / 100 },
+                  { lbl: 'ضعيف', val: Math.round(perCrit * 0.4 * 100) / 100 },
+                ];
+                return `
+                  <div class="eval-crit-row">
+                    <div class="eval-crit-head">
+                      <span class="eval-crit-title">المعيار ${idx + 1}: ${esc(c.name)}</span>
+                      <div style="display:flex;align-items:center;gap:6px">
+                        <input type="number" min="0" max="${perCrit}" step="any" class="form-control tabular" style="width:94px;text-align:center;font-weight:800" data-ev-sc="${esc(c.id)}" value="${esc(cur)}" required />
+                        <span class="muted" style="font-size:12.5px;font-weight:700">/ ${fmtCritPts(perCrit)}</span>
+                      </div>
+                    </div>
+                    <div class="eval-quick-btns">
+                      ${presets.map((p) => `<button type="button" class="eval-quick-btn ${Number(cur) === p.val ? 'active' : ''}" data-ev-q="${esc(c.id)}" data-ev-qv="${p.val}">${p.lbl} (${fmtCritPts(p.val)})</button>`).join('')}
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>
+
+            <div class="input-group" style="margin-bottom:14px">
+              <label for="ev-note">ملاحظة / سبب التميز أو الخصم (اختياري)</label>
+              <input id="ev-note" class="form-control" placeholder="اكتب ملاحظة قصيرة إن وجدت..." value="${esc(evalForm.note)}" />
+            </div>
+
+            <div class="eval-total-box" style="margin-bottom:14px">
+              <div>
+                <div style="font-size:13px;font-weight:700;opacity:0.9">إجمالي درجة التقييم تلقائياً</div>
+                <div style="font-size:12px;opacity:0.8">تُحفظ مباشرة في سباق «متميزين فرصة»</div>
+              </div>
+              <div class="eval-total-score" id="ev-total-live">${calcTotal()} / 100</div>
+            </div>
+
+            <button type="submit" class="btn btn-success btn-lg" style="width:100%">✓ حفظ تقييم المشرف</button>
+          </form>
+        </div>
+      </div>
+    `;
+
+    const refreshLive = () => {
+      const el = body.querySelector('#ev-total-live');
+      if (el) el.textContent = `${calcTotal()} / 100`;
+    };
+    body.querySelector('#ev-date').onchange = (e) => { evalForm.date = e.target.value; evalForm._loadedKey = ''; renderEvalRateTab(body, hubMc); };
+    body.querySelector('#ev-gf').onchange = (e) => { evalState.groupFilter = e.target.value; evalForm._loadedKey = ''; renderEvalRateTab(body, hubMc); };
+    body.querySelector('#ev-emp').onchange = (e) => { evalForm.employeeId = e.target.value; evalForm._loadedKey = ''; renderEvalRateTab(body, hubMc); };
+    body.querySelector('#ev-note').oninput = (e) => { evalForm.note = e.target.value; };
+    body.querySelectorAll('[data-ev-sc]').forEach((inp) => {
+      inp.oninput = () => {
+        let v = Number(normDigits(inp.value));
+        if (Number.isNaN(v)) v = 0;
+        if (v > perCrit) { v = perCrit; inp.value = v; }
+        if (v < 0) { v = 0; inp.value = 0; }
+        evalForm.scores[inp.dataset.evSc] = v;
+        refreshLive();
+      };
+    });
+    body.querySelectorAll('[data-ev-q]').forEach((btn) => {
+      btn.onclick = () => {
+        const cid = btn.dataset.evQ;
+        const val = Number(btn.dataset.evQv);
+        evalForm.scores[cid] = val;
+        const inp = body.querySelector(`[data-ev-sc="${cid}"]`);
+        if (inp) inp.value = val;
+        body.querySelectorAll(`[data-ev-q="${cid}"]`).forEach((x) => x.classList.toggle('active', x === btn));
+        refreshLive();
+      };
+    });
+
+    body.querySelector('#eval-rate-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const emp = state.evalEmployees.find((x) => x.id === evalForm.employeeId);
+      if (!emp) return toast('اختر الموظف أولاً', 'warning');
+      const totalScore = calcTotal();
+      const now = new Date().toISOString();
+      const cleanScores = {};
+      for (const c of criteria) cleanScores[c.id] = Math.max(0, Math.min(perCrit, Number(evalForm.scores[c.id] || 0)));
+
+      if (existingEval) {
+        existingEval.scores = cleanScores;
+        existingEval.maxPerCrit = perCrit;
+        existingEval.totalScore = totalScore;
+        existingEval.note = evalForm.note.trim();
+        existingEval.supervisorName = currentUser.name;
+        existingEval.updatedAt = now;
+        queueOp(`تحديث تقييم ${emp.name}: ${totalScore}/100`);
+        toast(`تم تحديث تقييم «${emp.name}» بنجاح (${totalScore}/100)`, 'success');
+      } else {
+        state.evaluations.unshift({
+          id: uid('ev'),
+          date: evalForm.date,
+          employeeId: emp.id,
+          employeeName: emp.name,
+          groupId: emp.groupId || '',
+          groupName: emp.groupName || (getGroupById(emp.groupId)?.name || ''),
+          supervisorId: currentUser.id,
+          supervisorName: currentUser.name,
+          scores: cleanScores,
+          maxPerCrit: perCrit,
+          totalScore,
+          note: evalForm.note.trim(),
+          createdById: currentUser.id,
+          createdByName: currentUser.name,
+          createdAt: now,
+          updatedAt: now,
+        });
+        queueOp(`تقييم ${emp.name}: ${totalScore}/100`);
+        toast(`تم حفظ تقييم «${emp.name}» (${totalScore}/100) وتحديث شاشة «متميزين فرصة» 🏆`, 'success');
+      }
+      await persistState();
+      evalForm._loadedKey = '';
+      renderEvalRateTab(body, hubMc);
+    };
+  }
+
+  function renderEvalControlPanel(body, hubMc) {
+    const groups = getGroups();
+    const criteria = getActiveEvalCriteria();
+    const perCrit = getCritMaxScore(criteria.length);
+    const cfg = state.evalConfig || { period: 'weekly', startDate: '' };
+    const { ranked } = computeStarsLeaderboard('all');
+    const topWinners = ranked.filter((r) => r.count > 0).slice(0, 3);
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">إعدادات دورة السباق (أسبوعي افتراضياً)</h3>
+          ${topWinners.length ? `<button type="button" class="btn btn-orange btn-xs" id="ev-praise-top3">⭐ تهنئة الفائزين الثلاثة في رسائل الإدارة</button>` : ''}
+        </div>
+        <div class="panel-body">
+          <div class="form-grid-3">
+            <div class="input-group">
+              <label for="ec-period">مدة السباق</label>
+              <select id="ec-period" class="form-control">
+                <option value="weekly" ${cfg.period === 'weekly' ? 'selected' : ''}>أسبوعي (السبت ← الجمعة)</option>
+                <option value="daily" ${cfg.period === 'daily' ? 'selected' : ''}>يومي</option>
+                <option value="monthly" ${cfg.period === 'monthly' ? 'selected' : ''}>شهري</option>
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="ec-start">تاريخ بداية السباق (اختياري)</label>
+              <input id="ec-start" type="date" class="form-control tabular" value="${esc(cfg.startDate || '')}" />
+            </div>
+            <div class="input-group" style="justify-content:flex-end">
+              <button type="button" class="btn btn-primary" id="ec-save-cfg" style="height:44px">حفظ إعدادات السباق</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">معايير التقييم (تُقسّم تلقائياً من 100)</h3>
+          <span class="badge badge-success">${criteria.length ? `لكل معيار: ${fmtCritPts(perCrit)} من 100` : 'لم تُضف معايير بعد'}</span>
+        </div>
+        <div class="panel-body">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+            <input id="ec-crit-name" class="form-control" style="flex:1;min-width:200px" placeholder="اسم المعيار الجديد (مثال: الالتزام بالمواعيد / النظافة / المبيعات)" />
+            <button type="button" class="btn btn-orange" id="ec-crit-add">+ إضافة معيار</button>
+            ${criteria.length === 0 ? `<button type="button" class="btn btn-outline" id="ec-crit-seed">إضافة 3 معايير جاهزة</button>` : ''}
+          </div>
+          ${criteria.length === 0 ? `<div class="empty-state" style="padding:16px">أضف معايير التقييم أعلاه ليتم تقسيم الدرجة تلقائياً من 100.</div>` : `
+            <div class="table-wrap"><table>
+              <thead><tr><th>#</th><th>اسم المعيار</th><th>الوزن التلقائي من 100</th><th>حذف</th></tr></thead>
+              <tbody>
+                ${criteria.map((c, idx) => `<tr>
+                  <td class="tabular"><strong>${idx + 1}</strong></td>
+                  <td><strong>${esc(c.name)}</strong></td>
+                  <td class="tabular"><span class="badge badge-red">${fmtCritPts(perCrit)} درجة</span></td>
+                  <td><button type="button" class="btn btn-danger-outline btn-xs" data-ec-cdel="${esc(c.id)}">حذف</button></td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>`}
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h3 class="panel-title">المشرفين حسب القسم (${state.evalSupervisors.length})</h3></div>
+        <div class="panel-body">
+          <div class="form-grid-4" style="margin-bottom:12px">
+            <div class="input-group"><label>اسم المشرف *</label><input id="ec-sup-name" class="form-control" placeholder="اسم مشرف القسم" /></div>
+            <div class="input-group"><label>القسم / المجموعة *</label><select id="ec-sup-grp" class="form-control">${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
+            <div class="input-group"><label>ربط بحساب مستخدم (اختياري)</label><select id="ec-sup-usr" class="form-control"><option value="">— بدون ربط —</option>${state.users.map((u) => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.userNo)})</option>`).join('')}</select></div>
+            <div class="input-group" style="justify-content:flex-end"><button type="button" class="btn btn-primary" id="ec-sup-add" style="height:44px">+ إضافة مشرف</button></div>
+          </div>
+          ${state.evalSupervisors.length === 0 ? `<div class="empty-state" style="padding:14px">لا يوجد مشرفين مضافين بعد.</div>` : `
+            <div class="table-wrap"><table>
+              <thead><tr><th>المشرف</th><th>القسم</th><th>الحساب المرتبط</th><th>حذف</th></tr></thead>
+              <tbody>${state.evalSupervisors.map((s) => {
+                const u = s.userId ? state.users.find((x) => x.id === s.userId) : null;
+                return `<tr><td><strong>${esc(s.name)}</strong></td><td><span class="group-badge">${esc(getGroupLabel(s))}</span></td><td>${u ? esc(u.name) : '—'}</td><td><button type="button" class="btn btn-danger-outline btn-xs" data-ec-sdel="${esc(s.id)}">حذف</button></td></tr>`;
+              }).join('')}</tbody>
+            </table></div>`}
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h3 class="panel-title">الموظفين حسب القسم (${state.evalEmployees.length})</h3></div>
+        <div class="panel-body">
+          <div class="form-grid-4" style="margin-bottom:12px">
+            <div class="input-group"><label>اسم الموظف *</label><input id="ec-emp-name" class="form-control" placeholder="اسم الموظف" /></div>
+            <div class="input-group"><label>القسم / المجموعة *</label><select id="ec-emp-grp" class="form-control">${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
+            <div class="input-group"><label>مشرف القسم (اختياري)</label><select id="ec-emp-sup" class="form-control"><option value="">— تلقائي حسب القسم —</option>${state.evalSupervisors.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.groupName || '')})</option>`).join('')}</select></div>
+            <div class="input-group" style="justify-content:flex-end"><button type="button" class="btn btn-success" id="ec-emp-add" style="height:44px">+ إضافة موظف</button></div>
+          </div>
+          ${state.evalEmployees.length === 0 ? `<div class="empty-state" style="padding:14px">لا يوجد موظفين مضافين للتقييم بعد.</div>` : `
+            <div class="table-wrap"><table>
+              <thead><tr><th>اسم الموظف</th><th>القسم</th><th>المشرف</th><th>حذف</th></tr></thead>
+              <tbody>${state.evalEmployees.map((e) => {
+                const sp = e.supervisorId ? state.evalSupervisors.find((x) => x.id === e.supervisorId) : null;
+                return `<tr><td><strong>${esc(e.name)}</strong></td><td><span class="group-badge">${esc(getGroupLabel(e))}</span></td><td>${sp ? esc(sp.name) : '—'}</td><td><button type="button" class="btn btn-danger-outline btn-xs" data-ec-edel="${esc(e.id)}">حذف</button></td></tr>`;
+              }).join('')}</tbody>
+            </table></div>`}
+        </div>
+      </div>
+    `;
+
+    body.querySelector('#ec-save-cfg').onclick = async () => {
+      state.evalConfig = {
+        period: body.querySelector('#ec-period').value,
+        startDate: body.querySelector('#ec-start').value || '',
+        updatedAt: new Date().toISOString(),
+      };
+      queueOp(`تحديث إعدادات سباق التقييم (${state.evalConfig.period})`);
+      await persistState();
+      toast('تم حفظ إعدادات فترة السباق بنجاح', 'success');
+      renderEvalHub(hubMc);
+    };
+
+    const praiseBtn = body.querySelector('#ev-praise-top3');
+    if (praiseBtn) praiseBtn.onclick = async () => {
+      const names = topWinners.map((w, i) => `${i === 0 ? '🥇' : (i === 1 ? '🥈' : '🥉')} ${w.name} (${w.avg}/100)`).join(' · ');
+      const now = new Date().toISOString();
+      if (!Array.isArray(state.adminMessages)) state.adminMessages = [];
+      state.adminMessages.unshift({
+        id: uid('msg'), type: 'praise', title: '🏆 أبطال متميزين فرصة!',
+        body: `ألف مبروك لنجومنا المتصدرين هذا السباق: ${names} — شكراً لتميزكم وإبداعكم!`,
+        targetType: 'all', targetGroupId: '', targetUserId: '', targetLabel: 'جميع الموظفين',
+        isPublicPraise: true, expiresAt: '', active: true,
+        createdById: currentUser.id, createdByName: currentUser.name, createdAt: now, updatedAt: now,
+        reads: {}, completions: {},
+      });
+      queueOp('إرسال تهنئة الفائزين الثلاثة في رسائل الإدارة');
+      await persistState();
+      toast('تم نشر تهنئة الفائزين الثلاثة لجميع الموظفين في الشاشة الرئيسية ⭐', 'success');
+    };
+
+    body.querySelector('#ec-crit-add').onclick = async () => {
+      const nm = body.querySelector('#ec-crit-name').value.trim();
+      if (!nm) return toast('اكتب اسم المعيار', 'warning');
+      const now = new Date().toISOString();
+      state.evalCriteria.push({ id: uid('cr'), name: nm, order: state.evalCriteria.length + 1, active: true, createdAt: now, updatedAt: now });
+      queueOp(`إضافة معيار تقييم: ${nm}`);
+      await persistState();
+      toast(`تمت إضافة المعيار وتقسيم الدرجة تلقائياً من 100`, 'success');
+      renderEvalHub(hubMc);
+    };
+    const seedBtn = body.querySelector('#ec-crit-seed');
+    if (seedBtn) seedBtn.onclick = async () => {
+      const now = new Date().toISOString();
+      ['الالتزام والانضباط', 'النظافة والترتيب', 'التعاون وخدمة العملاء'].forEach((nm, i) => {
+        state.evalCriteria.push({ id: uid('cr'), name: nm, order: i + 1, active: true, createdAt: now, updatedAt: now });
+      });
+      queueOp('إضافة 3 معايير تقييم افتراضية');
+      await persistState();
+      toast('تمت إضافة 3 معايير جاهزة (33.33 لكل معيار)', 'success');
+      renderEvalHub(hubMc);
+    };
+    body.querySelectorAll('[data-ec-cdel]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.ecCdel;
+        state.evalCriteria = state.evalCriteria.filter((x) => x.id !== id);
+        if (!state.deletedEvalCritIds.includes(id)) state.deletedEvalCritIds.push(id);
+        queueOp('حذف معيار تقييم');
+        await persistState();
+        renderEvalHub(hubMc);
+      };
+    });
+
+    body.querySelector('#ec-sup-add').onclick = async () => {
+      const name = body.querySelector('#ec-sup-name').value.trim();
+      const grp = getGroupById(body.querySelector('#ec-sup-grp').value);
+      const userId = body.querySelector('#ec-sup-usr').value || '';
+      if (!name || !grp) return toast('أدخل اسم المشرف والقسم', 'warning');
+      const now = new Date().toISOString();
+      state.evalSupervisors.push({ id: uid('es'), name, userId, groupId: grp.id, groupName: grp.name, active: true, createdAt: now, updatedAt: now });
+      queueOp(`إضافة مشرف تقييم: ${name} (${grp.name})`);
+      await persistState();
+      toast(`تمت إضافة المشرف «${name}» لقسم ${grp.name}`, 'success');
+      renderEvalHub(hubMc);
+    };
+    body.querySelectorAll('[data-ec-sdel]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.ecSdel;
+        state.evalSupervisors = state.evalSupervisors.filter((x) => x.id !== id);
+        if (!state.deletedEvalSupIds.includes(id)) state.deletedEvalSupIds.push(id);
+        queueOp('حذف مشرف تقييم');
+        await persistState();
+        renderEvalHub(hubMc);
+      };
+    });
+
+    body.querySelector('#ec-emp-add').onclick = async () => {
+      const name = body.querySelector('#ec-emp-name').value.trim();
+      const grp = getGroupById(body.querySelector('#ec-emp-grp').value);
+      const supervisorId = body.querySelector('#ec-emp-sup').value || '';
+      if (!name || !grp) return toast('أدخل اسم الموظف والقسم', 'warning');
+      const now = new Date().toISOString();
+      state.evalEmployees.push({ id: uid('ee'), name, groupId: grp.id, groupName: grp.name, supervisorId, active: true, createdAt: now, updatedAt: now });
+      queueOp(`إضافة موظف للتقييم: ${name} (${grp.name})`);
+      await persistState();
+      toast(`تمت إضافة الموظف «${name}» لقسم ${grp.name}`, 'success');
+      renderEvalHub(hubMc);
+    };
+    body.querySelectorAll('[data-ec-edel]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.ecEdel;
+        state.evalEmployees = state.evalEmployees.filter((x) => x.id !== id);
+        if (!state.deletedEvalEmpIds.includes(id)) state.deletedEvalEmpIds.push(id);
+        queueOp('حذف موظف من التقييم');
+        await persistState();
+        renderEvalHub(hubMc);
+      };
+    });
+  }
+
+  function renderEvalLogTab(body, hubMc) {
+    const scope = getSupervisorGroupsForUser();
+    const availGroups = getGroups().filter((g) => scope === null || scope.includes(g.id));
+    let list = [...state.evaluations].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    if (scope !== null) list = list.filter((ev) => scope.includes(ev.groupId));
+    if (evalState.logGroupFilter !== 'all') list = list.filter((ev) => ev.groupId === evalState.logGroupFilter);
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">سجل التقييمات (${fmtNum(list.length)})</h3>
+          <select id="ev-log-gf" class="form-control" style="max-width:220px">
+            <option value="all">كل الأقسام المتاحة</option>
+            ${availGroups.map((g) => `<option value="${esc(g.id)}" ${evalState.logGroupFilter === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+          </select>
+        </div>
+        ${list.length === 0 ? `<div class="empty-state">لا توجد تقييمات مسجلة بعد.</div>` : `
+          <div class="table-wrap"><table>
+            <thead><tr><th>التاريخ</th><th>الموظف</th><th>القسم</th><th>الدرجة</th><th>المشرف</th><th>ملاحظة</th><th>حذف</th></tr></thead>
+            <tbody>${list.map((ev) => `<tr>
+              <td class="tabular" style="white-space:nowrap">${esc(ev.date)}</td>
+              <td><strong>${esc(ev.employeeName)}</strong></td>
+              <td><span class="group-badge">${esc(getGroupLabel(ev))}</span></td>
+              <td class="tabular"><span class="badge ${ev.totalScore >= 85 ? 'badge-success' : (ev.totalScore >= 70 ? 'badge-warning' : 'badge-red')}">${ev.totalScore} / 100</span></td>
+              <td>${esc(ev.supervisorName || '—')}</td>
+              <td>${esc(ev.note || '—')}</td>
+              <td>${hasPerm('eval_admin') ? `<button type="button" class="btn btn-danger-outline btn-xs" data-ev-del="${esc(ev.id)}">حذف</button>` : '—'}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>`}
+      </div>
+    `;
+    body.querySelector('#ev-log-gf').onchange = (e) => { evalState.logGroupFilter = e.target.value; renderEvalLogTab(body, hubMc); };
+    body.querySelectorAll('[data-ev-del]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.evDel;
+        if (!confirm('حذف هذا التقييم؟')) return;
+        state.evaluations = state.evaluations.filter((x) => x.id !== id);
+        if (!state.deletedEvalIds.includes(id)) state.deletedEvalIds.push(id);
+        queueOp('حذف تقييم موظف');
+        await persistState();
+        renderEvalHub(hubMc);
+      };
+    });
+  }
+
   /* ---------- Auth & Bootstrap ---------- */
   function showApp() {
     document.getElementById('login-screen').classList.add('hidden');
@@ -6617,6 +7887,17 @@
       if (hasPerm('manage_users')) { usersPermsTab = 'permissions'; go('users-perms'); }
       else toast(isOnline() ? `متصل · العمليات المعلقة: ${state.syncQueue.length}` : 'وضع بدون إنترنت — الحفظ محلياً', isOnline() ? 'success' : 'warning');
     };
+
+    // Support direct Hall TV Display launch: ?display=stars (read-only, auto-synced)
+    let isStarsKiosk = false;
+    try {
+      const sp = new URLSearchParams(location.search);
+      if (sp.get('display') === 'stars') isStarsKiosk = true;
+    } catch {}
+    if (isStarsKiosk) {
+      openStarsDisplay('all');
+      if (isOnline() && getActiveSyncMode() !== 'none') pullSyncFromServer(false).then(() => renderStarsDisplayContent());
+    }
 
     const saved = localStorage.getItem(SESSION_KEY);
     if (saved) {
