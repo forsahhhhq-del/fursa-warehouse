@@ -24,6 +24,8 @@
     { key: 'add_invoice', label: 'إضافة فاتورة جديدة' },
     { key: 'keeper_receive', label: 'استلام أمين مخزن' },
     { key: 'section_receive', label: 'استلام مشرف قسم' },
+    { key: 'requested_items', label: 'الأصناف المطلوبة' },
+    { key: 'barcode_print', label: 'طباعة الباركود' },
     { key: 'data_entry', label: 'قسم الإدخال' },
     { key: 'add_return', label: 'إضافة أصناف مردودة' },
     { key: 'invoice_photo', label: 'صورة فاتورة', sensitive: true },
@@ -69,8 +71,8 @@
       roles: [
         { id: 'r_admin', name: 'مدير النظام', permissions: PERMISSIONS.map((p) => p.key), updatedAt: now },
         { id: 'r_keeper', name: 'أمين مخزن', permissions: ['view_invoices', 'add_invoice', 'keeper_receive', 'add_return', 'invoice_photo', 'report_stock', 'export_pdf'], updatedAt: now },
-        { id: 'r_sup', name: 'مشرف قسم', permissions: ['section_receive'], updatedAt: now },
-        { id: 'r_gen', name: 'مشرف عام', permissions: ['view_invoices', 'section_receive', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
+        { id: 'r_sup', name: 'مشرف قسم', permissions: ['section_receive', 'requested_items', 'barcode_print'], updatedAt: now },
+        { id: 'r_gen', name: 'مشرف عام', permissions: ['view_invoices', 'section_receive', 'requested_items', 'barcode_print', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
         { id: 'r_aud', name: 'مراجع', permissions: ['view_invoices', 'invoice_photo', 'view_cost', 'report_stock', 'export_pdf'], updatedAt: now },
       ],
       users: [
@@ -80,6 +82,10 @@
       items: [],
       receipts: [],
       returns: [],
+      requestedItems: [],
+      barcodeQueue: [],
+      deletedRequestedIds: [],
+      deletedBarcodeIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -200,6 +206,8 @@
     if (k === 'view_invoices') return userHasViewInvoices(currentUser, perms);
     if (k === 'report_receipts') return perms.includes('report_stock') || perms.includes('report_receipts');
     if (k === 'data_entry') return perms.includes('data_entry') || perms.includes('manage_users');
+    if (k === 'requested_items') return perms.includes('requested_items') || perms.includes('manage_users');
+    if (k === 'barcode_print') return perms.includes('barcode_print') || perms.includes('manage_users');
     return perms.includes(k);
   };
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
@@ -207,6 +215,8 @@
   const getDefaultLandingView = () => {
     if (hasPerm('view_invoices')) return 'home';
     if (hasPerm('section_receive')) return 'receive';
+    if (hasPerm('requested_items')) return 'requested-items';
+    if (hasPerm('barcode_print')) return 'barcode-print';
     if (hasPerm('data_entry')) return 'data-entry';
     if (hasPerm('add_return')) return 'returns';
     if (canViewReports()) return 'reports';
@@ -273,11 +283,15 @@
       users: state.users || [],
       deletedRoleIds: state.deletedRoleIds || [],
       deletedUserIds: state.deletedUserIds || [],
+      deletedRequestedIds: state.deletedRequestedIds || [],
+      deletedBarcodeIds: state.deletedBarcodeIds || [],
       cleanStartAt: state.cleanStartAt || '',
       invoices: state.invoices || [],
       items: state.items || [],
       receipts: state.receipts || [],
       returns: state.returns || [],
+      requestedItems: state.requestedItems || [],
+      barcodeQueue: state.barcodeQueue || [],
     };
   }
 
@@ -287,6 +301,8 @@
 
     const deletedUserIds = [...new Set([...(serverSnap.deletedUserIds || []), ...(localSnap.deletedUserIds || [])])];
     const deletedRoleIds = [...new Set([...(serverSnap.deletedRoleIds || []), ...(localSnap.deletedRoleIds || [])])];
+    const deletedRequestedIds = [...new Set([...(serverSnap.deletedRequestedIds || []), ...(localSnap.deletedRequestedIds || [])])];
+    const deletedBarcodeIds = [...new Set([...(serverSnap.deletedBarcodeIds || []), ...(localSnap.deletedBarcodeIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -298,6 +314,10 @@
     const mergedReceipts = mergeById(keepAfterClean(serverSnap.receipts), keepAfterClean(localSnap.receipts))
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedReturns = mergeById(keepAfterClean(serverSnap.returns), keepAfterClean(localSnap.returns))
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedRequestedItems = mergeById(serverSnap.requestedItems, localSnap.requestedItems, deletedRequestedIds)
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedBarcodeQueue = mergeById(serverSnap.barcodeQueue, localSnap.barcodeQueue, deletedBarcodeIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items));
@@ -329,11 +349,15 @@
       users: mergeById(serverSnap.users, localSnap.users, deletedUserIds),
       deletedRoleIds,
       deletedUserIds,
+      deletedRequestedIds,
+      deletedBarcodeIds,
       cleanStartAt,
       invoices: mergedInvoices,
       items: mergedItems,
       receipts: mergedReceipts,
       returns: mergedReturns,
+      requestedItems: mergedRequestedItems,
+      barcodeQueue: mergedBarcodeQueue,
     };
   }
 
@@ -343,11 +367,15 @@
     if (Array.isArray(snap.users)) state.users = snap.users;
     if (Array.isArray(snap.deletedRoleIds)) state.deletedRoleIds = snap.deletedRoleIds;
     if (Array.isArray(snap.deletedUserIds)) state.deletedUserIds = snap.deletedUserIds;
+    if (Array.isArray(snap.deletedRequestedIds)) state.deletedRequestedIds = snap.deletedRequestedIds;
+    if (Array.isArray(snap.deletedBarcodeIds)) state.deletedBarcodeIds = snap.deletedBarcodeIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (Array.isArray(snap.invoices)) state.invoices = snap.invoices;
     if (Array.isArray(snap.items)) state.items = snap.items;
     if (Array.isArray(snap.receipts)) state.receipts = snap.receipts;
     if (Array.isArray(snap.returns)) state.returns = snap.returns;
+    if (Array.isArray(snap.requestedItems)) state.requestedItems = snap.requestedItems;
+    if (Array.isArray(snap.barcodeQueue)) state.barcodeQueue = snap.barcodeQueue;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -400,7 +428,7 @@
   function isEditingForm() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
-    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'returns';
+    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print';
   }
 
   let syncInFlight = false;
@@ -445,11 +473,13 @@
         }
         if (serverSnap) {
           const invSig = () => state.invoices.map((x) => `${x.id}:${invStatus(x)}:${invEntryStatus(x)}:${x.updatedAt || ''}`).join('|');
-          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
+          const reqSig = () => (state.requestedItems || []).map((x) => `${x.id}:${x.status || ''}:${x.updatedAt || ''}`).join('|');
+          const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.updatedAt || ''}`).join('|');
+          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, rq: reqSig(), bc: bcSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
           applyMergedSnapshot(merged);
           await persistState();
-          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, c: state.cleanStartAt || '' });
+          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: state.returns.length, rq: reqSig(), bc: bcSig(), c: state.cleanStartAt || '' });
           if (currentUser && (forceRender || (beforeStr !== afterStr && !isEditingForm()))) {
             renderTopNav();
             renderMain();
@@ -702,6 +732,8 @@
     invoice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>',
     ret: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>',
     receive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><polyline points="9 12 11 14 15 10"/></svg>',
+    requested: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>',
+    barcode: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14"/><path d="M7 5v14"/><path d="M10 5v14"/><path d="M14 5v14"/><path d="M17 5v14"/><path d="M21 5v14"/></svg>',
     entry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
     users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
     reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
@@ -711,6 +743,10 @@
   let opsMenuOpen = false;
   const dataEntryState = { statusTab: 'pending', supplier: '', date: '', openedId: null };
   let entryReportFilter = 'ALL'; // ALL | DONE | PENDING
+  const reqState = { tab: 'pending', q: '', section: 'all' };
+  const reqDraft = { section: '', name: '', descNo: '', qty: '1', note: '', photo: '' };
+  const bcState = { tab: 'pending', q: '' };
+  const bcDraft = { barcode: '', name: '', copies: '1', photo: '' };
 
   /* ---------- Top Bar Navigation (العمليات dropdown + main sections) ---------- */
   function renderTopNav() {
@@ -720,6 +756,8 @@
     const tabs = [];
     if (hasOps) tabs.push({ id: 'ops-toggle', label: 'العمليات ▾', icon: OPS_ICONS.invoice, active: opsActive });
     if (hasPerm('section_receive')) tabs.push({ id: 'receive', label: 'الاستلام للمشرفين', icon: OPS_ICONS.receive, active: activeView === 'receive' });
+    if (hasPerm('requested_items')) tabs.push({ id: 'requested-items', label: 'الأصناف المطلوبة', icon: OPS_ICONS.requested, active: activeView === 'requested-items' });
+    if (hasPerm('barcode_print')) tabs.push({ id: 'barcode-print', label: 'طباعة الباركود', icon: OPS_ICONS.barcode, active: activeView === 'barcode-print' });
     if (hasPerm('data_entry')) tabs.push({ id: 'data-entry', label: 'الإدخال', icon: OPS_ICONS.entry, active: activeView === 'data-entry' });
     if (hasPerm('manage_users')) tabs.push({ id: 'users-perms', label: 'المستخدمين والصلاحيات', icon: OPS_ICONS.users, active: activeView === 'users-perms' });
     if (canViewReports()) tabs.push({ id: 'reports', label: 'التقارير', icon: OPS_ICONS.reports, active: activeView === 'reports' });
@@ -795,6 +833,8 @@
     if (activeView === 'today-invoices') return renderTodayInvoices(mc);
     if (activeView === 'add-invoice') return renderAddInvoice(mc);
     if (activeView === 'receive-invoice') return renderReceiveInvoiceDetails(mc);
+    if (activeView === 'requested-items') return renderRequestedItems(mc);
+    if (activeView === 'barcode-print') return renderBarcodePrint(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -1080,32 +1120,61 @@
 
   /* ---------- FIRST SCREEN AFTER LOGIN: ONLY "فواتير المخازن" Button ---------- */
   function renderHome(mc) {
-    if (!hasPerm('view_invoices')) {
+    const canInv = hasPerm('view_invoices');
+    const canReq = hasPerm('requested_items');
+    const canBc = hasPerm('barcode_print');
+    if (!canInv && !canReq && !canBc) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
       return;
     }
     mainFoldersState.openedId = null;
     const pendingCount = state.invoices.filter((i) => invStatus(i) === 'pending').length;
     const receivedCount = state.invoices.length - pendingCount;
+    const reqPendingCount = (state.requestedItems || []).filter((x) => x.status !== 'done').length;
+    const bcPendingCount = (state.barcodeQueue || []).filter((x) => x.status !== 'printed').length;
+
     mc.innerHTML = `
-      <div class="today-folder-wrap">
-        <button type="button" id="open-today-folder-btn" class="today-folder-btn">
-          <span class="folder-icon-badge">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          </span>
-          <span class="today-folder-title">فواتير المخازن</span>
-          <span class="home-folder-badges">
-            <span class="today-folder-meta tabular">${fmtNum(receivedCount)} مستلمة</span>
-            <span class="today-folder-meta pending-pill tabular">${fmtNum(pendingCount)} غير مستلمة</span>
-          </span>
-        </button>
+      <div class="today-folder-wrap home-cards-grid">
+        ${canInv ? `
+          <button type="button" id="open-today-folder-btn" class="today-folder-btn">
+            <span class="folder-icon-badge">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            </span>
+            <span class="today-folder-title">فواتير المخازن</span>
+            <span class="home-folder-badges">
+              <span class="today-folder-meta pending-pill tabular">${fmtNum(pendingCount)} غير مستلمة</span>
+              <span class="today-folder-meta tabular">${fmtNum(receivedCount)} مستلمة</span>
+            </span>
+          </button>` : ''}
+        ${canReq ? `
+          <button type="button" id="open-requested-btn" class="today-folder-btn">
+            <span class="folder-icon-badge badge-orange-grad">
+              ${OPS_ICONS.requested}
+            </span>
+            <span class="today-folder-title">الأصناف المطلوبة</span>
+            <span class="home-folder-badges">
+              <span class="today-folder-meta pending-pill tabular">${fmtNum(reqPendingCount)} قيد الطلب</span>
+            </span>
+          </button>` : ''}
+        ${canBc ? `
+          <button type="button" id="open-barcode-btn" class="today-folder-btn">
+            <span class="folder-icon-badge badge-dark-grad">
+              ${OPS_ICONS.barcode}
+            </span>
+            <span class="today-folder-title">طباعة الباركود</span>
+            <span class="home-folder-badges">
+              <span class="today-folder-meta tabular">${fmtNum(bcPendingCount)} بانتظار الطباعة</span>
+            </span>
+          </button>` : ''}
       </div>
     `;
 
-    mc.querySelector('#open-today-folder-btn').onclick = () => {
-      mainFoldersState.openedId = null;
-      go('today-invoices');
-    };
+    const invBtn = mc.querySelector('#open-today-folder-btn');
+    if (invBtn) invBtn.onclick = () => { mainFoldersState.openedId = null; go('today-invoices'); };
+    const reqBtn = mc.querySelector('#open-requested-btn');
+    if (reqBtn) reqBtn.onclick = () => go('requested-items');
+    const bcBtn = mc.querySelector('#open-barcode-btn');
+    if (bcBtn) bcBtn.onclick = () => go('barcode-print');
   }
 
   function sortInvoicesNewestFirst(list) {
@@ -1145,7 +1214,7 @@
         ${photoBanner}
         ${modeBar}
         ${rows.length === 0
-          ? `<div class="empty-state">لا توجد أصناف مسجلة في هذه الفاتورة.</div>`
+          ? `<div class="empty-state">لا توجد أصناف مسجلة في هذه الفاتورة (تم استلامها/ترحيلها بدون أصناف).</div>`
           : `<div class="inv-gallery-grid">
               ${rows.map((it) => {
                 const c = invCostVal(it);
@@ -1180,21 +1249,23 @@
         <table>
           <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الكمية الواصلة</th>${canCost ? '<th>التكلفة</th><th>إجمالي التكلفة</th>' : ''}<th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th><th>صورة الصنف</th></tr></thead>
           <tbody>
-            ${rows.map((it) => {
-              const c = invCostVal(it);
-              const sub = c !== null ? c * Number(it.initialQty || 0) : null;
-              return `
-              <tr>
-                <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
-                <td>${esc(inv.supplierName)}</td>
-                <td class="tabular"><strong>${fmtNum(it.initialQty)}</strong></td>
-                ${canCost ? `<td class="tabular">${fmtCost(c)}</td><td class="tabular"><strong>${fmtCost(sub)}</strong></td>` : ''}
-                <td class="tabular">${fmtNum(it.receivedQty || 0)}</td>
-                <td class="tabular">${fmtNum(it.returnedQty || 0)}</td>
-                <td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(it.remainingQty)}</strong></td>
-                <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="#${esc(it.itemNo)} ${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
-              </tr>`;
-            }).join('')}
+            ${rows.length === 0
+              ? `<tr><td colspan="${canCost ? 9 : 7}" class="empty-state">لا توجد أصناف مسجلة في هذه الفاتورة (تم استلامها/ترحيلها بدون أصناف).</td></tr>`
+              : rows.map((it) => {
+                const c = invCostVal(it);
+                const sub = c !== null ? c * Number(it.initialQty || 0) : null;
+                return `
+                <tr>
+                  <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
+                  <td>${esc(inv.supplierName)}</td>
+                  <td class="tabular"><strong>${fmtNum(it.initialQty)}</strong></td>
+                  ${canCost ? `<td class="tabular">${fmtCost(c)}</td><td class="tabular"><strong>${fmtCost(sub)}</strong></td>` : ''}
+                  <td class="tabular">${fmtNum(it.receivedQty || 0)}</td>
+                  <td class="tabular">${fmtNum(it.returnedQty || 0)}</td>
+                  <td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(it.remainingQty)}</strong></td>
+                  <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="#${esc(it.itemNo)} ${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
+                </tr>`;
+              }).join('')}
           </tbody>
         </table>
       </div>`;
@@ -1240,7 +1311,7 @@
               ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
               <span class="badge badge-orange tabular">${rows.length} أصناف</span>
               ${canCost && totalInvCost > 0 ? `<span class="badge badge-red tabular">إجمالي التكلفة: ${fmtCost(totalInvCost)}</span>` : ''}
-              <span class="badge badge-success">مستلمة في المخازن</span>
+              <span class="badge ${invStatus(inv) === 'received' ? 'badge-success' : 'badge-warning'}">${invStatus(inv) === 'received' ? 'مستلمة في المخازن' : 'غير مستلمة'}</span>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               <button type="button" class="btn btn-primary btn-sm" id="inv-det-pdf">حفظ / طباعة PDF باسم المورد</button>
@@ -1348,11 +1419,30 @@
                 </span>
                 ${inv.createdByName ? `<div class="muted" style="font-size:11px">أُضيفت بواسطة: ${esc(inv.createdByName)}</div>` : ''}
                 ${canRecv
-                  ? `<button type="button" class="btn btn-success btn-sm inv-folder-action" data-recv-inv="${inv.id}">استلام فاتورة</button>`
+                  ? `<div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:4px">
+                      <button type="button" class="btn btn-success btn-sm" style="flex:1" data-quick-recv="${inv.id}">استلام</button>
+                      <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-recv-inv="${inv.id}">إضافة أصناف/صور</button>
+                    </div>`
                   : `<div class="muted" style="font-size:11.5px;margin-top:4px;font-weight:700">بانتظار استلام أمين المخزن</div>`}
               </div>`).join('')}
           </div>`;
 
+        gridHost.querySelectorAll('[data-quick-recv]').forEach((btn) => {
+          btn.onclick = async () => {
+            const inv = state.invoices.find((i) => i.id === btn.dataset.quickRecv);
+            if (!inv) return;
+            const now = new Date().toISOString();
+            inv.status = 'received';
+            if (!inv.entryStatus) inv.entryStatus = 'pending';
+            inv.receivedAt = now;
+            inv.receivedByName = currentUser.name;
+            inv.updatedAt = now;
+            queueOp(`استلام سريع للفاتورة ${inv.invoiceNo} — ${inv.supplierName}`);
+            await persistState();
+            toast(`تم استلام الفاتورة ${inv.invoiceNo} ونقلها إلى «فواتير مستلمة في المخازن» و«الإدخال ← فواتير لم تشتغل»`, 'success');
+            rerender();
+          };
+        });
         gridHost.querySelectorAll('[data-recv-inv]').forEach((btn) => {
           btn.onclick = () => startReceiveInvoice(btn.dataset.recvInv);
         });
@@ -1363,12 +1453,16 @@
         <div class="inv-folders-grid">
           ${list.map((inv) => {
             const count = state.items.filter((i) => i.invoiceId === inv.id).length;
+            const isEntryDone = invEntryStatus(inv) === 'done';
             return `
               <button type="button" class="inv-folder-card" data-open-inv="${inv.id}">
                 <span class="inv-folder-icon">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                 </span>
-                <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
+                <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
+                  <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
+                  <span class="badge ${isEntryDone ? 'badge-success' : 'badge-warning'}">${isEntryDone ? '✓ مشتغلة' : 'لم تشتغل'}</span>
+                </div>
                 <span class="inv-folder-supplier">${esc(inv.supplierName)}</span>
                 <span class="inv-folder-meta">
                   <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
@@ -1411,7 +1505,7 @@
     drawGrid();
   }
 
-  const mainFoldersState = { supplier: '', date: '', openedId: null, statusTab: 'received' };
+  const mainFoldersState = { supplier: '', date: '', openedId: null, statusTab: 'pending' };
   const reportFoldersState = { supplier: '', date: '', openedId: null, statusTab: 'received' };
 
   /* ---------- فواتير المخازن: مجلدات غير مستلمة + مستلمة مرتبة من الأحدث للأقدم ---------- */
@@ -1556,7 +1650,7 @@
 
           ${canInvPhoto ? `
             <div class="input-group" style="margin-top:16px">
-              <label>صورة الفاتورة (تظهر فقط لمن يملك صلاحية «صورة فاتورة»)</label>
+              <label>صورة الفاتورة (اختياري — تظهر فقط لمن يملك صلاحية «صورة فاتورة»)</label>
               <div class="photo-upload-box">
                 ${draftInv.photo ? `<img src="${esc(draftInv.photo)}" class="photo-upload-preview" data-zoom="${esc(draftInv.photo)}" data-cap="صورة الفاتورة" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">فاتورة</div>`}
                 <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="f-inv-cam" /></label>
@@ -1569,8 +1663,8 @@
 
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title"><span class="step-badge">1</span> إضافة صنف إلى الفاتورة</h3>
-          <span class="badge badge-orange">اضغط «إضافة الصنف» ليظهر مباشرة بالأسفل</span>
+          <h3 class="panel-title"><span class="step-badge">1</span> إضافة صنف إلى الفاتورة (اختياري)</h3>
+          <span class="badge badge-orange">يمكنك الحفظ والترحيل مباشرة بدون صور أو أصناف</span>
         </div>
         <div class="panel-body">
           <div class="form-grid-4">
@@ -1591,9 +1685,9 @@
               <input id="f-itemcost" type="number" min="0" step="any" inputmode="decimal" class="form-control tabular" placeholder="أدخل التكلفة" value="${esc(draftInv.itemCost)}" />
             </div>
             <div class="input-group form-full">
-              <label>صورة الصنف</label>
+              <label>صورة الصنف (اختياري)</label>
               <div class="photo-upload-box">
-                ${draftInv.itemPhoto ? `<img src="${esc(draftInv.itemPhoto)}" class="photo-upload-preview" data-zoom="${esc(draftInv.itemPhoto)}" data-cap="${esc(draftInv.itemName || 'صورة الصنف')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">صورة الصنف</div>`}
+                ${draftInv.itemPhoto ? `<img src="${esc(draftInv.itemPhoto)}" class="photo-upload-preview" data-zoom="${esc(draftInv.itemPhoto)}" data-cap="${esc(draftInv.itemName || 'صورة الصنف')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">بدون صورة</div>`}
                 <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="f-item-cam" /></label>
                 <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="f-item-file" /></label>
                 ${draftInv.itemPhoto ? `<button type="button" class="btn btn-danger-outline btn-sm" id="f-item-del">حذف</button>` : ''}
@@ -1614,8 +1708,8 @@
             <h3 class="panel-title"><span class="step-badge">2</span> الأصناف المضافة للفاتورة (${draftInv.items.length})</h3>
             ${draftTotalCost > 0 ? `<span class="badge badge-red tabular">إجمالي التكلفة: ${fmtCost(draftTotalCost)}</span>` : ''}
           </div>
-          <button type="button" id="save-invoice-final-btn" class="btn btn-primary" ${draftInv.items.length === 0 ? 'disabled' : ''}>
-            حفظ الفاتورة وترحيل الكميات للمخزون
+          <button type="button" id="save-invoice-final-btn" class="btn btn-primary">
+            حفظ وترحيل الفاتورة
           </button>
         </div>
         <div class="table-wrap">
@@ -1633,7 +1727,7 @@
             </thead>
             <tbody>
               ${draftInv.items.length === 0
-                ? `<tr><td colspan="7" class="empty-state">لم تُضف أصناف بعد — املأ الحقول بالأعلى ثم اضغط «إضافة الصنف» ليظهر هنا.</td></tr>`
+                ? `<tr><td colspan="7" class="empty-state">لم تُضف أصناف بعد — يمكنك الضغط على «حفظ وترحيل الفاتورة» مباشرة بدون أصناف أو صور.</td></tr>`
                 : draftInv.items.map((it) => {
                   const hasC = it.cost !== null && it.cost !== undefined && it.cost !== '';
                   const sub = hasC ? Number(it.cost) * Number(it.qty || 0) : null;
@@ -1694,7 +1788,7 @@
       if (!qty || qty <= 0) { toast('أدخل الكمية الواصلة', 'warning'); return mc.querySelector('#f-itemqty').focus(); }
       if (cost !== null && (Number.isNaN(cost) || cost < 0)) { toast('أدخل التكلفة بشكل صحيح', 'warning'); return mc.querySelector('#f-itemcost').focus(); }
 
-      draftInv.items.push({ key: uid('d'), itemNo, name, supplierName: inv.supplierName, qty, cost, photo: draftInv.itemPhoto });
+      draftInv.items.push({ key: uid('d'), itemNo, name, supplierName: inv.supplierName, qty, cost, photo: draftInv.itemPhoto || '' });
       draftInv.itemNo = String(draftInv.items.length + 1);
       draftInv.itemName = '';
       draftInv.itemQty = '';
@@ -1714,7 +1808,23 @@
     });
 
     mc.querySelector('#save-invoice-final-btn').onclick = async () => {
-      if (draftInv.items.length === 0) return toast('أضف صنفاً واحداً على الأقل', 'warning');
+      // Auto-include an item if the user typed name+qty without pressing "+ إضافة الصنف"
+      const pendingName = (draftInv.itemName || '').trim();
+      const pendingQty = Math.floor(Number(normDigits(draftInv.itemQty)));
+      if (pendingName && pendingQty > 0) {
+        const rawCost = normDigits(draftInv.itemCost).replace(/,/g, '');
+        const pendingCost = rawCost === '' ? null : Number(rawCost);
+        draftInv.items.push({
+          key: uid('d'),
+          itemNo: normDigits(draftInv.itemNo) || String(draftInv.items.length + 1),
+          name: pendingName,
+          supplierName: inv.supplierName,
+          qty: pendingQty,
+          cost: (pendingCost !== null && !Number.isNaN(pendingCost) && pendingCost >= 0) ? pendingCost : null,
+          photo: draftInv.itemPhoto || '',
+        });
+      }
+
       const now = new Date().toISOString();
       inv.status = 'received';
       if (!inv.entryStatus) inv.entryStatus = 'pending';
@@ -1729,11 +1839,11 @@
         remainingQty: x.qty, unitCost: (x.cost !== null && x.cost !== undefined && x.cost !== '') ? Number(x.cost) : null,
         photo: x.photo || '', createdAt: now,
       }));
-      state.items.unshift(...posted);
+      if (posted.length) state.items.unshift(...posted);
       queueOp(`استلام فاتورة ${inv.invoiceNo} — ${inv.supplierName} (${posted.length} أصناف)`);
       await persistState();
       resetDraftInv();
-      toast(`تم استلام الفاتورة ${inv.invoiceNo} وترحيلها إلى «فواتير مستلمة في المخازن» وتبويب «الإدخال»`, 'success');
+      toast(`تم استلام وترحيل الفاتورة ${inv.invoiceNo} إلى «فواتير مستلمة في المخازن» و«الإدخال ← فواتير لم تشتغل»`, 'success');
       mainFoldersState.statusTab = 'received';
       mainFoldersState.openedId = null;
       go('today-invoices');
@@ -1742,7 +1852,554 @@
     bindZoom(mc);
   }
 
-  /* ---------- تبويب الإدخال: الفواتير المستلمة (غير مشتغلة / فواتير مشتغلة) ---------- */
+  /* ---------- Code 128B Pure-JS Offline SVG Barcode Generator ---------- */
+  const C128_PATTERNS = [
+    '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
+    '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
+    '221231','213212','223112','312131','311222','321122','321221','312212','322112','322211',
+    '212123','212321','232121','111323','131123','131321','112313','132113','132311','211313',
+    '231113','231311','112133','112331','132131','113123','113321','133121','313121','211331',
+    '231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+    '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214',
+    '112412','122114','122411','142112','142211','241211','221114','413111','241112','134111',
+    '111242','121142','121241','114212','124112','124211','411212','421112','421211','212141',
+    '214121','412121','111143','111341','131141','114113','114311','411113','411311','113141',
+    '114131','311141','411131','211412','211214','211232','2331112'
+  ];
+
+  function generateCode128SVG(rawText, { height = 56, barW = 2, showText = true } = {}) {
+    const clean = String(normDigits(rawText)).replace(/[^\x20-\x7E]/g, '').trim();
+    if (!clean) return '<div class="muted" style="font-size:11px;padding:12px">رقم باركود غير صالح للترميز</div>';
+    const codes = [104]; // Start B
+    let checksum = 104;
+    for (let i = 0; i < clean.length; i++) {
+      const val = clean.charCodeAt(i) - 32;
+      codes.push(val);
+      checksum += val * (i + 1);
+    }
+    codes.push(checksum % 103);
+    codes.push(106); // Stop
+
+    const quiet = 10;
+    let x = quiet;
+    let rects = '';
+    for (const c of codes) {
+      const pat = C128_PATTERNS[c];
+      for (let i = 0; i < pat.length; i++) {
+        const w = Number(pat[i]) * barW;
+        if (i % 2 === 0) rects += `<rect x="${x}" y="4" width="${w}" height="${height}" fill="#111111"/>`;
+        x += w;
+      }
+    }
+    const totalW = x + quiet;
+    const textH = showText ? 18 : 4;
+    const totalH = height + 4 + textH;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} ${totalH}" class="barcode-svg" role="img" aria-label="${esc(clean)}">
+      <rect width="${totalW}" height="${totalH}" fill="#ffffff"/>
+      ${rects}
+      ${showText ? `<text x="${totalW / 2}" y="${height + 17}" text-anchor="middle" font-family="monospace,Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="1" fill="#111111">${esc(clean)}</text>` : ''}
+    </svg>`;
+  }
+
+  function getKnownSections() {
+    const s = new Set(['الإدارة', 'المنظفات', 'الأدوات المنزلية', 'المواد الغذائية', 'العطور والتجميل', 'الملابس', 'الألعاب', 'الكهربائيات']);
+    (state.users || []).forEach((u) => { if (u.section && u.section.trim()) s.add(u.section.trim()); });
+    (state.requestedItems || []).forEach((r) => { if (r.section && r.section.trim()) s.add(r.section.trim()); });
+    return [...s].sort((a, b) => a.localeCompare(b, 'ar'));
+  }
+
+  /* ---------- شاشة: الأصناف المطلوبة (للمشرفين والإدارة) ---------- */
+  function renderRequestedItems(mc) {
+    if (!hasPerm('requested_items')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الأصناف المطلوبة.</div>`; return; }
+    if (!Array.isArray(state.requestedItems)) state.requestedItems = [];
+    if (!Array.isArray(state.deletedRequestedIds)) state.deletedRequestedIds = [];
+    if (!reqDraft.section && currentUser?.section) reqDraft.section = currentUser.section;
+
+    const allSections = getKnownSections();
+    const secOpts = allSections.map((s) => `<option value="${esc(s)}"></option>`).join('');
+    const pendingCnt = state.requestedItems.filter((x) => x.status !== 'done').length;
+    const doneCnt = state.requestedItems.length - pendingCnt;
+
+    mc.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">تسجيل صنف مطلوب</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="rq-home-btn">← الرئيسية</button>
+        </div>
+        <div class="panel-body">
+          <form id="req-item-form">
+            <div class="form-grid-3">
+              <div class="input-group">
+                <label for="rq-section">القسم *</label>
+                <input id="rq-section" list="rq-sec-list" class="form-control" placeholder="اكتب أو اختر القسم" value="${esc(reqDraft.section)}" required />
+                <datalist id="rq-sec-list">${secOpts}</datalist>
+              </div>
+              <div class="input-group">
+                <label for="rq-name">اسم الصنف المطلوب *</label>
+                <input id="rq-name" class="form-control" placeholder="مثال: طقم أكواب زجاج" value="${esc(reqDraft.name)}" required />
+              </div>
+              <div class="input-group">
+                <label for="rq-descno">رقم الوصف (إن وجد)</label>
+                <input id="rq-descno" class="form-control tabular" dir="ltr" style="text-align:right" placeholder="اختياري — مثال: 4582" value="${esc(reqDraft.descNo)}" />
+              </div>
+              <div class="input-group">
+                <label for="rq-qty">الكمية المطلوبة (اختياري)</label>
+                <input id="rq-qty" type="number" min="1" step="1" class="form-control tabular" placeholder="1" value="${esc(reqDraft.qty)}" />
+              </div>
+              <div class="input-group" style="grid-column:span 2">
+                <label for="rq-note">ملاحظة (اختياري)</label>
+                <input id="rq-note" class="form-control" placeholder="أي تفاصيل إضافية..." value="${esc(reqDraft.note)}" />
+              </div>
+              <div class="input-group form-full">
+                <label>صورة الصنف (اختياري)</label>
+                <div class="photo-upload-box">
+                  ${reqDraft.photo ? `<img src="${esc(reqDraft.photo)}" class="photo-upload-preview" data-zoom="${esc(reqDraft.photo)}" data-cap="${esc(reqDraft.name || 'صورة الصنف المطلوب')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">بدون صورة</div>`}
+                  <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="rq-cam" /></label>
+                  <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="rq-file" /></label>
+                  ${reqDraft.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="rq-photo-del">حذف</button>` : ''}
+                  <button type="submit" class="btn btn-orange" style="margin-right:auto;min-width:170px">+ حفظ الصنف المطلوب</button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="inv-status-tabs">
+        <button type="button" class="inv-status-tab ${reqState.tab === 'pending' ? 'active-pending' : ''}" data-rq-tab="pending">
+          <span>قيد الطلب</span>
+          <span class="inv-status-count tabular">${fmtNum(pendingCnt)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${reqState.tab === 'done' ? 'active-received' : ''}" data-rq-tab="done" style="${reqState.tab === 'done' ? 'background:linear-gradient(135deg,#059669,#047857);' : ''}">
+          <span>تم التوفير</span>
+          <span class="inv-status-count tabular">${fmtNum(doneCnt)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${reqState.tab === 'all' ? 'active-received' : ''}" data-rq-tab="all">
+          <span>الكل</span>
+          <span class="inv-status-count tabular">${fmtNum(state.requestedItems.length)}</span>
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">قائمة الأصناف المطلوبة (<span id="rq-list-cnt">0</span>)</h3>
+          <button type="button" class="btn btn-primary btn-sm" id="rq-pdf-btn">طباعة PDF</button>
+        </div>
+        <div class="panel-body">
+          <div class="folder-search-bar">
+            <div class="input-group">
+              <label>بحث بالاسم أو رقم الوصف</label>
+              <input type="search" class="form-control" id="rq-search" placeholder="ابحث هنا..." value="${esc(reqState.q)}" />
+            </div>
+            <div class="input-group">
+              <label>تصفية حسب القسم</label>
+              <select class="form-control" id="rq-sec-filter">
+                <option value="all">كل الأقسام</option>
+                ${allSections.map((s) => `<option value="${esc(s)}" ${reqState.section === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+              </select>
+            </div>
+            <button type="button" class="btn btn-outline" id="rq-clear" style="height:44px">عرض الكل</button>
+          </div>
+        </div>
+        <div id="rq-table-host"></div>
+      </div>
+    `;
+
+    const getFiltered = () => {
+      let list = [...state.requestedItems].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      if (reqState.tab === 'pending') list = list.filter((x) => x.status !== 'done');
+      if (reqState.tab === 'done') list = list.filter((x) => x.status === 'done');
+      if (reqState.section !== 'all') list = list.filter((x) => x.section === reqState.section);
+      const q = (reqState.q || '').trim().toLowerCase();
+      if (q) list = list.filter((x) => `${x.name || ''} ${x.descNo || ''} ${x.section || ''} ${x.note || ''}`.toLowerCase().includes(q));
+      return list;
+    };
+
+    const drawList = () => {
+      const list = getFiltered();
+      const cntEl = mc.querySelector('#rq-list-cnt');
+      if (cntEl) cntEl.textContent = list.length;
+      const host = mc.querySelector('#rq-table-host');
+      if (!list.length) {
+        host.innerHTML = `<div class="empty-state">لا توجد أصناف مطلوبة في هذا القسم حالياً.</div>`;
+        return;
+      }
+      host.innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>صورة الصنف</th>
+                <th>الصنف المطلوب</th>
+                <th>القسم</th>
+                <th>رقم الوصف</th>
+                <th>الكمية</th>
+                <th>الحالة</th>
+                <th>بواسطة / التاريخ</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.map((it) => {
+                const isDone = it.status === 'done';
+                return `
+                  <tr>
+                    <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
+                    <td><strong>${esc(it.name)}</strong>${it.note ? `<div class="muted" style="font-size:11.5px">${esc(it.note)}</div>` : ''}</td>
+                    <td><span class="badge badge-neutral">${esc(it.section || '—')}</span></td>
+                    <td class="tabular" style="white-space:nowrap">${it.descNo ? `<span class="badge badge-orange">${esc(it.descNo)}</span>` : '—'}</td>
+                    <td class="tabular"><strong>${fmtNum(it.qty || 1)}</strong></td>
+                    <td>${isDone ? '<span class="badge badge-success">✓ تم التوفير</span>' : '<span class="badge badge-warning">قيد الطلب</span>'}</td>
+                    <td style="font-size:11.5px;white-space:nowrap"><strong>${esc(it.createdByName || '')}</strong><div class="muted">${it.createdAt ? fmtDT(it.createdAt) : ''}</div></td>
+                    <td>
+                      <div style="display:flex;gap:5px;flex-wrap:nowrap">
+                        <button type="button" class="btn ${isDone ? 'btn-outline' : 'btn-success'} btn-xs" data-rq-toggle="${it.id}">${isDone ? 'إعادة' : '✓ تم التوفير'}</button>
+                        <button type="button" class="btn btn-danger-outline btn-xs" data-rq-del="${it.id}">حذف</button>
+                      </div>
+                    </td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+      bindZoom(host);
+      host.querySelectorAll('[data-rq-toggle]').forEach((b) => {
+        b.onclick = async () => {
+          const it = state.requestedItems.find((x) => x.id === b.dataset.rqToggle);
+          if (!it) return;
+          const now = new Date().toISOString();
+          it.status = it.status === 'done' ? 'pending' : 'done';
+          it.updatedAt = now;
+          if (it.status === 'done') { it.doneByName = currentUser.name; it.doneAt = now; }
+          queueOp(`${it.status === 'done' ? 'تم توفير' : 'إعادة طلب'} الصنف: ${it.name}`);
+          await persistState();
+          toast(it.status === 'done' ? `تم تحديد «${it.name}» كمتوفر` : `أُعيد «${it.name}» إلى قيد الطلب`, 'success');
+          renderRequestedItems(mc);
+        };
+      });
+      host.querySelectorAll('[data-rq-del]').forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.rqDel;
+          state.requestedItems = state.requestedItems.filter((x) => x.id !== id);
+          if (!state.deletedRequestedIds.includes(id)) state.deletedRequestedIds.push(id);
+          queueOp('حذف صنف مطلوب');
+          await persistState();
+          toast('تم حذف الصنف المطلوب', 'warning');
+          renderRequestedItems(mc);
+        };
+      });
+    };
+
+    mc.querySelector('#rq-home-btn').onclick = () => go(getDefaultLandingView());
+    mc.querySelector('#rq-section').oninput = (e) => { reqDraft.section = e.target.value; };
+    mc.querySelector('#rq-name').oninput = (e) => { reqDraft.name = e.target.value; };
+    mc.querySelector('#rq-descno').oninput = (e) => { reqDraft.descNo = e.target.value; };
+    mc.querySelector('#rq-qty').oninput = (e) => { reqDraft.qty = e.target.value; };
+    mc.querySelector('#rq-note').oninput = (e) => { reqDraft.note = e.target.value; };
+
+    const handleReqPhoto = async (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      reqDraft.photo = await compressImg(f, 540, 0.76);
+      renderRequestedItems(mc);
+      toast('تم إرفاق صورة الصنف المطلوب', 'success');
+    };
+    mc.querySelector('#rq-cam').onchange = handleReqPhoto;
+    mc.querySelector('#rq-file').onchange = handleReqPhoto;
+    const rqDelPhoto = mc.querySelector('#rq-photo-del');
+    if (rqDelPhoto) rqDelPhoto.onclick = () => { reqDraft.photo = ''; renderRequestedItems(mc); };
+
+    mc.querySelector('#req-item-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const section = reqDraft.section.trim();
+      const name = reqDraft.name.trim();
+      if (!section) { toast('أدخل اسم القسم', 'warning'); return mc.querySelector('#rq-section').focus(); }
+      if (!name) { toast('أدخل اسم الصنف المطلوب', 'warning'); return mc.querySelector('#rq-name').focus(); }
+      const now = new Date().toISOString();
+      state.requestedItems.unshift({
+        id: uid('rq'),
+        section,
+        name,
+        descNo: normDigits(reqDraft.descNo),
+        qty: Math.max(1, Math.floor(Number(normDigits(reqDraft.qty)) || 1)),
+        note: reqDraft.note.trim(),
+        photo: reqDraft.photo || '',
+        status: 'pending',
+        createdByName: currentUser.name,
+        createdAt: now,
+        updatedAt: now,
+      });
+      queueOp(`طلب صنف جديد: ${name} (${section})`);
+      await persistState();
+      reqDraft.name = ''; reqDraft.descNo = ''; reqDraft.qty = '1'; reqDraft.note = ''; reqDraft.photo = '';
+      reqState.tab = 'pending';
+      toast(`تم حفظ الصنف المطلوب «${name}» لقسم ${section}`, 'success');
+      renderRequestedItems(mc);
+    };
+
+    mc.querySelectorAll('[data-rq-tab]').forEach((b) => {
+      b.onclick = () => { reqState.tab = b.dataset.rqTab; renderRequestedItems(mc); };
+    });
+    mc.querySelector('#rq-search').oninput = (e) => { reqState.q = e.target.value; drawList(); };
+    mc.querySelector('#rq-sec-filter').onchange = (e) => { reqState.section = e.target.value; drawList(); };
+    mc.querySelector('#rq-clear').onclick = () => {
+      reqState.q = ''; reqState.section = 'all';
+      mc.querySelector('#rq-search').value = '';
+      mc.querySelector('#rq-sec-filter').value = 'all';
+      drawList();
+    };
+    mc.querySelector('#rq-pdf-btn').onclick = () => printRequestedItemsPDF(getFiltered());
+    bindZoom(mc);
+    drawList();
+  }
+
+  /* ---------- شاشة: طباعة الباركود (قسم خاص بطباعة البراكيد) ---------- */
+  function renderBarcodePrint(mc) {
+    if (!hasPerm('barcode_print')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية طباعة الباركود.</div>`; return; }
+    if (!Array.isArray(state.barcodeQueue)) state.barcodeQueue = [];
+    if (!Array.isArray(state.deletedBarcodeIds)) state.deletedBarcodeIds = [];
+
+    const pendingCnt = state.barcodeQueue.filter((x) => x.status !== 'printed').length;
+    const printedCnt = state.barcodeQueue.length - pendingCnt;
+
+    mc.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">إضافة صنف لطباعة الباركود</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="bc-home-btn">← الرئيسية</button>
+        </div>
+        <div class="panel-body">
+          <form id="bc-add-form">
+            <div class="form-grid-3">
+              <div class="input-group">
+                <label for="bc-code">رقم باركود الصنف *</label>
+                <input id="bc-code" class="form-control tabular" dir="ltr" style="text-align:right;font-weight:800" placeholder="مثال: 6281001234567" value="${esc(bcDraft.barcode)}" required />
+              </div>
+              <div class="input-group">
+                <label for="bc-name">اسم الصنف (اختياري)</label>
+                <input id="bc-name" class="form-control" placeholder="مثال: طقم قدور" value="${esc(bcDraft.name)}" />
+              </div>
+              <div class="input-group">
+                <label for="bc-copies">عدد الملصقات</label>
+                <input id="bc-copies" type="number" min="1" max="100" step="1" class="form-control tabular" value="${esc(bcDraft.copies || '1')}" />
+              </div>
+              <div class="input-group form-full">
+                <label>صورة الصنف (اختياري)</label>
+                <div class="photo-upload-box">
+                  ${bcDraft.photo ? `<img src="${esc(bcDraft.photo)}" class="photo-upload-preview" data-zoom="${esc(bcDraft.photo)}" data-cap="${esc(bcDraft.barcode || 'صورة الصنف')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">بدون صورة</div>`}
+                  <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="bc-cam" /></label>
+                  <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="bc-file" /></label>
+                  ${bcDraft.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="bc-photo-del">حذف</button>` : ''}
+                  <button type="submit" class="btn btn-primary" style="margin-right:auto;min-width:165px">حفظ في طباعة البراكيد</button>
+                </div>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- قسم خاص بطباعة البراكيد -->
+      <div class="inv-status-tabs">
+        <button type="button" class="inv-status-tab ${bcState.tab === 'pending' ? 'active-pending' : ''}" data-bc-tab="pending">
+          <span>بانتظار الطباعة</span>
+          <span class="inv-status-count tabular">${fmtNum(pendingCnt)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${bcState.tab === 'printed' ? 'active-received' : ''}" data-bc-tab="printed" style="${bcState.tab === 'printed' ? 'background:linear-gradient(135deg,#059669,#047857);' : ''}">
+          <span>تمت الطباعة</span>
+          <span class="inv-status-count tabular">${fmtNum(printedCnt)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${bcState.tab === 'all' ? 'active-received' : ''}" data-bc-tab="all">
+          <span>الكل</span>
+          <span class="inv-status-count tabular">${fmtNum(state.barcodeQueue.length)}</span>
+        </button>
+      </div>
+
+      <div class="panel" id="barcode-print-section">
+        <div class="panel-header">
+          <h3 class="panel-title">قسم طباعة البراكيد (<span id="bc-list-cnt">0</span>)</h3>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            ${pendingCnt > 0 ? `<button type="button" class="btn btn-success btn-sm" id="bc-mark-all-btn">تحديد الكل كمطبوع</button>` : ''}
+            <button type="button" class="btn btn-primary btn-sm" id="bc-print-all-btn">طباعة البراكيد PDF</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div style="margin-bottom:14px;display:flex;gap:8px;flex-wrap:wrap">
+            <input type="search" class="form-control" id="bc-search" style="flex:1;min-width:200px" placeholder="بحث برقم الباركود أو اسم الصنف..." value="${esc(bcState.q)}" />
+          </div>
+          <div id="bc-grid-host"></div>
+        </div>
+      </div>
+    `;
+
+    const getFiltered = () => {
+      let list = [...state.barcodeQueue].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      if (bcState.tab === 'pending') list = list.filter((x) => x.status !== 'printed');
+      if (bcState.tab === 'printed') list = list.filter((x) => x.status === 'printed');
+      const q = (bcState.q || '').trim().toLowerCase();
+      if (q) list = list.filter((x) => `${x.barcode || ''} ${x.name || ''}`.toLowerCase().includes(q));
+      return list;
+    };
+
+    const drawGrid = () => {
+      const list = getFiltered();
+      const cntEl = mc.querySelector('#bc-list-cnt');
+      if (cntEl) cntEl.textContent = list.length;
+      const host = mc.querySelector('#bc-grid-host');
+      if (!list.length) {
+        host.innerHTML = `<div class="empty-state">لا توجد أصناف في قسم طباعة البراكيد حالياً — أضف رقم الباركود والصورة بالأعلى ثم اضغط «حفظ».</div>`;
+        return;
+      }
+      host.innerHTML = `
+        <div class="barcode-grid">
+          ${list.map((it) => {
+            const isPrinted = it.status === 'printed';
+            return `
+              <div class="barcode-card ${isPrinted ? 'is-printed' : ''}">
+                <div class="barcode-card-top">
+                  ${it.photo ? `<img src="${esc(it.photo)}" class="barcode-thumb" data-zoom="${esc(it.photo)}" data-cap="${esc(it.barcode)}" />` : `<div class="item-thumb-ph" style="width:58px;height:58px;flex-shrink:0">بدون</div>`}
+                  <div style="min-width:0;flex:1">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                      <strong class="tabular" dir="ltr" style="font-size:15px;color:var(--brand-red-dark)">${esc(it.barcode)}</strong>
+                      <span class="badge ${isPrinted ? 'badge-success' : 'badge-warning'}">${isPrinted ? '✓ مطبوع' : 'بانتظار الطباعة'}</span>
+                    </div>
+                    ${it.name ? `<div style="font-weight:700;font-size:13px;margin-top:2px">${esc(it.name)}</div>` : ''}
+                    <div class="muted" style="font-size:11px;margin-top:2px">${esc(it.createdByName || '')}${it.createdAt ? ` · ${fmtDT(it.createdAt)}` : ''}</div>
+                  </div>
+                </div>
+
+                <div class="barcode-svg-wrap">${generateCode128SVG(it.barcode, { height: 50, barW: 2, showText: true })}</div>
+
+                <div class="barcode-copies-row">
+                  <span style="font-size:12px;font-weight:700;color:var(--text-secondary)">عدد الملصقات:</span>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <button type="button" class="btn btn-outline btn-xs" data-bc-dec="${it.id}">-</button>
+                    <strong class="tabular" style="min-width:24px;text-align:center">${fmtNum(it.copies || 1)}</strong>
+                    <button type="button" class="btn btn-outline btn-xs" data-bc-inc="${it.id}">+</button>
+                  </div>
+                </div>
+
+                <div style="display:flex;flex-wrap:wrap;gap:6px">
+                  <button type="button" class="btn btn-primary btn-xs" style="flex:1" data-bc-print="${it.id}">طباعة</button>
+                  <button type="button" class="btn ${isPrinted ? 'btn-outline' : 'btn-success'} btn-xs" style="flex:1" data-bc-toggle="${it.id}">${isPrinted ? 'إرجاع' : '✓ تمت الطباعة'}</button>
+                  <button type="button" class="btn btn-danger-outline btn-xs" data-bc-del="${it.id}">حذف</button>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`;
+
+      bindZoom(host);
+      host.querySelectorAll('[data-bc-inc]').forEach((b) => {
+        b.onclick = async () => {
+          const it = state.barcodeQueue.find((x) => x.id === b.dataset.bcInc); if (!it) return;
+          it.copies = Math.min(100, (Number(it.copies) || 1) + 1);
+          it.updatedAt = new Date().toISOString();
+          await persistState(); drawGrid();
+        };
+      });
+      host.querySelectorAll('[data-bc-dec]').forEach((b) => {
+        b.onclick = async () => {
+          const it = state.barcodeQueue.find((x) => x.id === b.dataset.bcDec); if (!it) return;
+          it.copies = Math.max(1, (Number(it.copies) || 1) - 1);
+          it.updatedAt = new Date().toISOString();
+          await persistState(); drawGrid();
+        };
+      });
+      host.querySelectorAll('[data-bc-print]').forEach((b) => {
+        b.onclick = () => {
+          const it = state.barcodeQueue.find((x) => x.id === b.dataset.bcPrint);
+          if (it) printBarcodesPDF([it]);
+        };
+      });
+      host.querySelectorAll('[data-bc-toggle]').forEach((b) => {
+        b.onclick = async () => {
+          const it = state.barcodeQueue.find((x) => x.id === b.dataset.bcToggle); if (!it) return;
+          const now = new Date().toISOString();
+          it.status = it.status === 'printed' ? 'pending' : 'printed';
+          it.updatedAt = now;
+          if (it.status === 'printed') { it.printedByName = currentUser.name; it.printedAt = now; }
+          queueOp(`${it.status === 'printed' ? 'طباعة' : 'إرجاع'} باركود ${it.barcode}`);
+          await persistState();
+          toast(it.status === 'printed' ? `تم نقل الباركود ${it.barcode} إلى «تمت الطباعة»` : `أُعيد ${it.barcode} إلى «بانتظار الطباعة»`, 'success');
+          renderBarcodePrint(mc);
+        };
+      });
+      host.querySelectorAll('[data-bc-del]').forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.bcDel;
+          state.barcodeQueue = state.barcodeQueue.filter((x) => x.id !== id);
+          if (!state.deletedBarcodeIds.includes(id)) state.deletedBarcodeIds.push(id);
+          queueOp('حذف باركود');
+          await persistState();
+          toast('تم حذف الباركود', 'warning');
+          renderBarcodePrint(mc);
+        };
+      });
+    };
+
+    mc.querySelector('#bc-home-btn').onclick = () => go(getDefaultLandingView());
+    mc.querySelector('#bc-code').oninput = (e) => { bcDraft.barcode = e.target.value; };
+    mc.querySelector('#bc-name').oninput = (e) => { bcDraft.name = e.target.value; };
+    mc.querySelector('#bc-copies').oninput = (e) => { bcDraft.copies = e.target.value; };
+
+    const handleBcPhoto = async (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      bcDraft.photo = await compressImg(f, 540, 0.76);
+      renderBarcodePrint(mc);
+      toast('تم إرفاق صورة الصنف', 'success');
+    };
+    mc.querySelector('#bc-cam').onchange = handleBcPhoto;
+    mc.querySelector('#bc-file').onchange = handleBcPhoto;
+    const bcDelPhoto = mc.querySelector('#bc-photo-del');
+    if (bcDelPhoto) bcDelPhoto.onclick = () => { bcDraft.photo = ''; renderBarcodePrint(mc); };
+
+    mc.querySelector('#bc-add-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const barcode = normDigits(bcDraft.barcode);
+      if (!barcode) { toast('أدخل رقم باركود الصنف', 'warning'); return mc.querySelector('#bc-code').focus(); }
+      const now = new Date().toISOString();
+      state.barcodeQueue.unshift({
+        id: uid('bc'),
+        barcode,
+        name: bcDraft.name.trim(),
+        copies: Math.min(100, Math.max(1, Math.floor(Number(normDigits(bcDraft.copies)) || 1))),
+        photo: bcDraft.photo || '',
+        status: 'pending',
+        createdByName: currentUser.name,
+        createdAt: now,
+        updatedAt: now,
+      });
+      queueOp(`إضافة باركود للطباعة: ${barcode}`);
+      await persistState();
+      bcDraft.barcode = ''; bcDraft.name = ''; bcDraft.copies = '1'; bcDraft.photo = '';
+      bcState.tab = 'pending';
+      toast(`تم حفظ الباركود ${barcode} في قسم طباعة البراكيد`, 'success');
+      renderBarcodePrint(mc);
+    };
+
+    mc.querySelectorAll('[data-bc-tab]').forEach((b) => {
+      b.onclick = () => { bcState.tab = b.dataset.bcTab; renderBarcodePrint(mc); };
+    });
+    mc.querySelector('#bc-search').oninput = (e) => { bcState.q = e.target.value; drawGrid(); };
+    mc.querySelector('#bc-print-all-btn').onclick = () => {
+      const list = getFiltered();
+      if (!list.length) return toast('لا توجد باركودات للطباعة', 'warning');
+      printBarcodesPDF(list);
+    };
+    const markAllBtn = mc.querySelector('#bc-mark-all-btn');
+    if (markAllBtn) markAllBtn.onclick = async () => {
+      const now = new Date().toISOString();
+      state.barcodeQueue.forEach((x) => {
+        if (x.status !== 'printed') { x.status = 'printed'; x.printedByName = currentUser.name; x.printedAt = now; x.updatedAt = now; }
+      });
+      queueOp('تحديد جميع الباركودات كمطبوعة');
+      await persistState();
+      toast('تم نقل جميع الباركودات إلى «تمت الطباعة»', 'success');
+      renderBarcodePrint(mc);
+    };
+    bindZoom(mc);
+    drawGrid();
+  }
+
+  /* ---------- تبويب الإدخال: الفواتير المستلمة (فواتير لم تشتغل / فواتير مشتغلة) ---------- */
   function renderDataEntry(mc) {
     if (!hasPerm('data_entry')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية قسم الإدخال.</div>`; return; }
 
@@ -1769,12 +2426,12 @@
               ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
               <span class="badge badge-orange tabular">${rows.length} أصناف</span>
               ${canCost && totalInvCost > 0 ? `<span class="badge badge-red tabular">إجمالي التكلفة: ${fmtCost(totalInvCost)}</span>` : ''}
-              <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغلة' : 'غير مشتغلة'}</span>
+              <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغلة' : 'لم تشتغل'}</span>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               ${isDone
-                ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-undo">إرجاع إلى غير مشتغل</button>`
-                : `<button type="button" class="btn btn-orange btn-sm" id="de-det-done">غير مشتغل — اضغط لجعله مشتغل</button>`}
+                ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-undo">إرجاع إلى لم تشتغل</button>`
+                : `<button type="button" class="btn btn-success btn-sm" id="de-det-done">✓ مشتغلة — نقل لفواتير مشتغلة</button>`}
               <button type="button" class="btn btn-primary btn-sm" id="de-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="de-back-btn">← العودة إلى الإدخال</button>
             </div>
@@ -1796,7 +2453,7 @@
         inv.updatedAt = now;
         await persistState();
         queueOp(`تحويل فاتورة ${inv.invoiceNo} إلى مشتغلة`);
-        toast(`تم تحويل الفاتورة ${inv.invoiceNo} إلى «مشتغل» ونقلها إلى مجلد فواتير مشتغلة`, 'success');
+        toast(`تم نقل الفاتورة ${inv.invoiceNo} تلقائياً إلى مجلد «فواتير مشتغلة»`, 'success');
         dataEntryState.statusTab = 'done';
         dataEntryState.openedId = null;
         renderDataEntry(mc);
@@ -1809,8 +2466,8 @@
         inv.entryDoneByName = '';
         inv.updatedAt = now;
         await persistState();
-        queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى غير مشتغلة`);
-        toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «غير مشتغلة»`, 'warning');
+        queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى لم تشتغل`);
+        toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «فواتير لم تشتغل»`, 'warning');
         dataEntryState.statusTab = 'pending';
         dataEntryState.openedId = null;
         renderDataEntry(mc);
@@ -1825,7 +2482,7 @@
     mc.innerHTML = `
       <div class="inv-status-tabs">
         <button type="button" class="inv-status-tab ${dataEntryState.statusTab === 'pending' ? 'active-pending' : ''}" data-de-tab="pending">
-          <span>غير مشتغلة</span>
+          <span>فواتير لم تشتغل</span>
           <span class="inv-status-count tabular">${fmtNum(pendingTotal)}</span>
         </button>
         <button type="button" class="inv-status-tab ${dataEntryState.statusTab === 'done' ? 'active-received' : ''}" data-de-tab="done" style="${dataEntryState.statusTab === 'done' ? 'background:linear-gradient(135deg,#059669,#047857);' : ''}">
@@ -1836,7 +2493,7 @@
 
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">الإدخال — ${dataEntryState.statusTab === 'pending' ? 'فواتير غير مشتغلة' : 'فواتير مشتغلة'} (<span id="de-cnt">0</span>)</h3>
+          <h3 class="panel-title">الإدخال — ${dataEntryState.statusTab === 'pending' ? 'فواتير لم تشتغل' : 'فواتير مشتغلة'} (<span id="de-cnt">0</span>)</h3>
           <button type="button" class="btn btn-outline btn-sm" id="de-home-btn">← الرئيسية</button>
         </div>
         <div class="panel-body">
@@ -1868,7 +2525,7 @@
 
       const host = mc.querySelector('#de-grid-host');
       if (!list.length) {
-        host.innerHTML = `<div class="panel"><div class="empty-state">${dataEntryState.statusTab === 'pending' ? 'لا توجد فواتير غير مشتغلة حالياً — أي فاتورة تُستلم في المخازن تنتقل هنا تلقائياً.' : 'لا توجد فواتير مشتغلة بعد.'}</div></div>`;
+        host.innerHTML = `<div class="panel"><div class="empty-state">${dataEntryState.statusTab === 'pending' ? 'لا توجد فواتير لم تشتغل حالياً — أي فاتورة تُستلم في المخازن تظهر هنا تلقائياً.' : 'لا توجد فواتير مشتغلة بعد.'}</div></div>`;
         return;
       }
 
@@ -1884,7 +2541,7 @@
                 </span>
                 <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
                   <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
-                  <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغل' : 'غير مشتغل'}</span>
+                  <span class="badge ${isDone ? 'badge-success' : 'badge-warning'}">${isDone ? '✓ مشتغلة' : 'لم تشتغل'}</span>
                 </div>
                 <span class="inv-folder-supplier">${esc(inv.supplierName)}</span>
                 <span class="inv-folder-meta">
@@ -1895,8 +2552,8 @@
                 ${isDone && inv.entryDoneByName ? `<div class="muted" style="font-size:11px">بواسطة: <strong>${esc(inv.entryDoneByName)}</strong>${inv.entryDoneAt ? ` · ${fmtDT(inv.entryDoneAt)}` : ''}</div>` : ''}
                 <div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:6px">
                   ${isDone
-                    ? `<button type="button" class="btn btn-outline btn-sm" style="flex:1;color:var(--success);border-color:var(--success-border);background:var(--success-bg);" data-de-undo="${inv.id}">✓ مشتغل (تراجع)</button>`
-                    : `<button type="button" class="btn btn-orange btn-sm" style="flex:1;" data-de-done="${inv.id}">غير مشتغل</button>`}
+                    ? `<button type="button" class="btn btn-outline btn-sm" style="flex:1;color:var(--success);border-color:var(--success-border);background:var(--success-bg);" data-de-undo="${inv.id}">✓ مشتغلة (تراجع)</button>`
+                    : `<button type="button" class="btn btn-success btn-sm" style="flex:1;" data-de-done="${inv.id}">✓ مشتغلة</button>`}
                   <button type="button" class="btn btn-outline btn-sm" data-de-open="${inv.id}">عرض</button>
                 </div>
               </div>`;
@@ -1921,7 +2578,7 @@
           inv.updatedAt = now;
           await persistState();
           queueOp(`تحويل فاتورة ${inv.invoiceNo} إلى مشتغلة`);
-          toast(`تم تغيير الفاتورة ${inv.invoiceNo} إلى «مشتغل» ونقلها لمجلد فواتير مشتغلة`, 'success');
+          toast(`تم نقل الفاتورة ${inv.invoiceNo} تلقائياً إلى مجلد «فواتير مشتغلة»`, 'success');
           renderDataEntry(mc);
         };
       });
@@ -1935,8 +2592,8 @@
           inv.entryDoneByName = '';
           inv.updatedAt = now;
           await persistState();
-          queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى غير مشتغلة`);
-          toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «غير مشتغلة»`, 'warning');
+          queueOp(`إرجاع فاتورة ${inv.invoiceNo} إلى لم تشتغل`);
+          toast(`تم إرجاع الفاتورة ${inv.invoiceNo} إلى «فواتير لم تشتغل»`, 'warning');
           renderDataEntry(mc);
         };
       });
@@ -2675,7 +3332,7 @@
                   <tr>
                     <td class="tabular"><strong>${esc(inv.invoiceNo)}</strong></td>
                     <td>${esc(inv.supplierName)}</td>
-                    <td class="tabular">${esc(inv.date)}</td>
+                    <td class="tabular" style="white-space:nowrap">${esc(inv.date)}</td>
                     <td class="tabular">${fmtNum(inv.cartons || 0)}</td>
                     <td class="tabular">${fmtNum(itemsCount)}</td>
                     <td>${isDone ? '<span class="badge badge-success">✓ مشتغلة</span>' : '<span class="badge badge-warning">غير مشتغلة</span>'}</td>
@@ -2826,6 +3483,38 @@
         </tbody>
       </table>
     `, `الفواتير المشتغلة وغير المشتغلة - ${todayISO()}`);
+  }
+
+  function printRequestedItemsPDF(list) {
+    printHTML(`
+      ${pdfHead('تقرير الأصناف المطلوبة للأقسام')}
+      <table class="pdf-tbl">
+        <thead><tr><th>صورة الصنف</th><th>اسم الصنف المطلوب</th><th>القسم</th><th>رقم الوصف</th><th>الكمية</th><th>الحالة</th><th>الموظف / التاريخ</th></tr></thead>
+        <tbody>
+          ${list.map((it) => `<tr><td>${it.photo ? `<img src="${esc(it.photo)}" class="pdf-img"/>` : '—'}</td><td><strong>${esc(it.name)}</strong>${it.note ? `<div style="font-size:10px;color:#555">${esc(it.note)}</div>` : ''}</td><td>${esc(it.section || '—')}</td><td>${esc(it.descNo || '—')}</td><td>${fmtNum(it.qty || 1)}</td><td><strong>${it.status === 'done' ? 'تم التوفير' : 'قيد الطلب'}</strong></td><td>${esc(it.createdByName || '')}${it.createdAt ? `<div style="font-size:10px;color:#555">${fmtDT(it.createdAt)}</div>` : ''}</td></tr>`).join('')}
+        </tbody>
+      </table>
+      <div class="pdf-footer"><span>مشرف القسم: ______________</span><span>أمين المخازن: ______________</span><span>المدير: ______________</span></div>
+    `, `الأصناف المطلوبة - ${todayISO()}`);
+  }
+
+  function printBarcodesPDF(list) {
+    const labels = [];
+    for (const it of list) {
+      const count = Math.min(100, Math.max(1, Math.floor(Number(it.copies) || 1)));
+      const svg = generateCode128SVG(it.barcode, { height: 48, barW: 2, showText: true });
+      for (let i = 0; i < count; i++) {
+        labels.push(`<div class="pdf-barcode-label">
+          ${it.photo ? `<img src="${esc(it.photo)}" class="pdf-barcode-img"/>` : ''}
+          ${it.name ? `<div class="pdf-barcode-name">${esc(it.name)}</div>` : ''}
+          <div class="pdf-barcode-svg">${svg}</div>
+        </div>`);
+      }
+    }
+    printHTML(`
+      ${pdfHead(`قسم طباعة البراكيد (${fmtNum(labels.length)} ملصق)`)}
+      <div class="pdf-barcode-grid">${labels.join('')}</div>
+    `, `طباعة البراكيد - ${todayISO()}`);
   }
 
   /* ---------- Auth & Bootstrap ---------- */

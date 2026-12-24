@@ -1232,5 +1232,89 @@ tbody tr:hover { background: #fbf8f8; }
   .pdf-p2 { page-break-before: always; text-align: center; padding-top: 10px; }
   .pdf-p2 img { max-width: 100%; max-height: 225mm; border: 1px solid #ccc; border-radius: 6px; }
   .pdf-footer { margin-top: 18px; padding-top: 10px; border-top: 1px solid #ccc; display: flex; justify-content: space-between; font-size: 11px; color: #444; }
+  .pdf-barcode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .pdf-barcode-label {
+    border: 1px dashed #666; border-radius: 6px; padding: 8px 6px;
+    text-align: center; page-break-inside: avoid; break-inside: avoid; background: #fff;
+  }
+  .pdf-barcode-img { width: 42px; height: 42px; object-fit: cover; border-radius: 4px; margin: 0 auto 4px; display: block; border: 1px solid #ddd; }
+  .pdf-barcode-name { font-size: 10.5px; font-weight: 700; color: #111; margin-bottom: 4px; }
+  .pdf-barcode-svg svg { width: 100%; max-width: 190px; height: auto; display: block; margin: 0 auto; }
   tr { page-break-inside: avoid; }
+}
+
+/* ---------- Home Quick Shortcut Cards ---------- */
+.home-cards-grid {
+  flex-wrap: wrap;
+  gap: 20px;
+}
+.home-cards-grid .today-folder-btn {
+  max-width: 340px;
+  min-width: 240px;
+  flex: 1 1 260px;
+}
+.folder-icon-badge.badge-orange-grad {
+  background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  box-shadow: 0 14px 28px -10px rgba(234, 88, 12, 0.5);
+}
+.folder-icon-badge.badge-dark-grad {
+  background: linear-gradient(135deg, #334155 0%, #0f172a 100%);
+  box-shadow: 0 14px 28px -10px rgba(15, 23, 42, 0.45);
+}
+
+/* ---------- Barcode Print Queue Cards ---------- */
+.barcode-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+.barcode-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow-sm);
+}
+.barcode-card.is-printed {
+  border-color: var(--success-border);
+  background: linear-gradient(180deg, #fff 0%, #f0fdf4 100%);
+}
+.barcode-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.barcode-thumb {
+  width: 58px;
+  height: 58px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  cursor: zoom-in;
+  flex-shrink: 0;
+}
+.barcode-svg-wrap {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 6px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.barcode-svg {
+  width: 100%;
+  max-width: 240px;
+  height: auto;
+  display: block;
+}
+.barcode-copies-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px;
 }
