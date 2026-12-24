@@ -756,11 +756,11 @@
     const tabs = [];
     if (hasOps) tabs.push({ id: 'ops-toggle', label: 'العمليات ▾', icon: OPS_ICONS.invoice, active: opsActive });
     if (hasPerm('section_receive')) tabs.push({ id: 'receive', label: 'الاستلام للمشرفين', icon: OPS_ICONS.receive, active: activeView === 'receive' });
-    if (hasPerm('requested_items')) tabs.push({ id: 'requested-items', label: 'الأصناف المطلوبة', icon: OPS_ICONS.requested, active: activeView === 'requested-items' });
-    if (hasPerm('barcode_print')) tabs.push({ id: 'barcode-print', label: 'طباعة الباركود', icon: OPS_ICONS.barcode, active: activeView === 'barcode-print' });
     if (hasPerm('data_entry')) tabs.push({ id: 'data-entry', label: 'الإدخال', icon: OPS_ICONS.entry, active: activeView === 'data-entry' });
     if (hasPerm('manage_users')) tabs.push({ id: 'users-perms', label: 'المستخدمين والصلاحيات', icon: OPS_ICONS.users, active: activeView === 'users-perms' });
     if (canViewReports()) tabs.push({ id: 'reports', label: 'التقارير', icon: OPS_ICONS.reports, active: activeView === 'reports' });
+    if (hasPerm('requested_items')) tabs.push({ id: 'requested-items', label: 'الأصناف المطلوبة', icon: OPS_ICONS.requested, active: activeView === 'requested-items' });
+    if (hasPerm('barcode_print')) tabs.push({ id: 'barcode-print', label: 'طباعة الباركود', icon: OPS_ICONS.barcode, active: activeView === 'barcode-print' });
 
     const nav = document.getElementById('top-nav-tabs');
     nav.classList.toggle('hidden', tabs.length === 0);
@@ -1120,61 +1120,32 @@
 
   /* ---------- FIRST SCREEN AFTER LOGIN: ONLY "فواتير المخازن" Button ---------- */
   function renderHome(mc) {
-    const canInv = hasPerm('view_invoices');
-    const canReq = hasPerm('requested_items');
-    const canBc = hasPerm('barcode_print');
-    if (!canInv && !canReq && !canBc) {
+    if (!hasPerm('view_invoices')) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
       return;
     }
     mainFoldersState.openedId = null;
     const pendingCount = state.invoices.filter((i) => invStatus(i) === 'pending').length;
     const receivedCount = state.invoices.length - pendingCount;
-    const reqPendingCount = (state.requestedItems || []).filter((x) => x.status !== 'done').length;
-    const bcPendingCount = (state.barcodeQueue || []).filter((x) => x.status !== 'printed').length;
-
     mc.innerHTML = `
-      <div class="today-folder-wrap home-cards-grid">
-        ${canInv ? `
-          <button type="button" id="open-today-folder-btn" class="today-folder-btn">
-            <span class="folder-icon-badge">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-            </span>
-            <span class="today-folder-title">فواتير المخازن</span>
-            <span class="home-folder-badges">
-              <span class="today-folder-meta pending-pill tabular">${fmtNum(pendingCount)} غير مستلمة</span>
-              <span class="today-folder-meta tabular">${fmtNum(receivedCount)} مستلمة</span>
-            </span>
-          </button>` : ''}
-        ${canReq ? `
-          <button type="button" id="open-requested-btn" class="today-folder-btn">
-            <span class="folder-icon-badge badge-orange-grad">
-              ${OPS_ICONS.requested}
-            </span>
-            <span class="today-folder-title">الأصناف المطلوبة</span>
-            <span class="home-folder-badges">
-              <span class="today-folder-meta pending-pill tabular">${fmtNum(reqPendingCount)} قيد الطلب</span>
-            </span>
-          </button>` : ''}
-        ${canBc ? `
-          <button type="button" id="open-barcode-btn" class="today-folder-btn">
-            <span class="folder-icon-badge badge-dark-grad">
-              ${OPS_ICONS.barcode}
-            </span>
-            <span class="today-folder-title">طباعة الباركود</span>
-            <span class="home-folder-badges">
-              <span class="today-folder-meta tabular">${fmtNum(bcPendingCount)} بانتظار الطباعة</span>
-            </span>
-          </button>` : ''}
+      <div class="today-folder-wrap">
+        <button type="button" id="open-today-folder-btn" class="today-folder-btn">
+          <span class="folder-icon-badge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          </span>
+          <span class="today-folder-title">فواتير المخازن</span>
+          <span class="home-folder-badges">
+            <span class="today-folder-meta pending-pill tabular">${fmtNum(pendingCount)} غير مستلمة</span>
+            <span class="today-folder-meta tabular">${fmtNum(receivedCount)} مستلمة</span>
+          </span>
+        </button>
       </div>
     `;
 
-    const invBtn = mc.querySelector('#open-today-folder-btn');
-    if (invBtn) invBtn.onclick = () => { mainFoldersState.openedId = null; go('today-invoices'); };
-    const reqBtn = mc.querySelector('#open-requested-btn');
-    if (reqBtn) reqBtn.onclick = () => go('requested-items');
-    const bcBtn = mc.querySelector('#open-barcode-btn');
-    if (bcBtn) bcBtn.onclick = () => go('barcode-print');
+    mc.querySelector('#open-today-folder-btn').onclick = () => {
+      mainFoldersState.openedId = null;
+      go('today-invoices');
+    };
   }
 
   function sortInvoicesNewestFirst(list) {
