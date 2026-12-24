@@ -2128,18 +2128,44 @@
         return;
       }
 
-      // 2) Fallback for iOS Safari / browsers without BarcodeDetector: ZXingBrowser
+      // 2) Fallback for iOS Safari / browsers without BarcodeDetector: ZXingBrowser decodeFromCanvas loop
       statusEl.textContent = 'جارٍ تجهيز قارئ الباركود (أول مرة فقط)...';
       const ZX = await loadZXingBrowser();
       if (stopped) return;
       const reader = new ZX.BrowserMultiFormatReader();
-      statusEl.textContent = 'وجّه الكاميرا نحو باركود الصنف...';
-      zxingControls = await reader.decodeFromVideoElementContinuously(videoEl, (result) => {
-        if (result && typeof result.getText === 'function') {
-          const txt = result.getText();
-          if (txt) handleCode(txt);
-        }
-      });
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      statusEl.textContent = 'وجّه الكاميرا نحو باركود الصنف داخل الإطار...';
+      let frameCount = 0;
+      const scanTimer = setInterval(() => {
+        if (stopped || videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) return;
+        try {
+          const vw = videoEl.videoWidth;
+          const vh = videoEl.videoHeight;
+          // Alternate between zoomed center band (great for small barcodes) and full frame
+          const useCenterBand = (frameCount++ % 2 === 0);
+          let sx = 0, sy = 0, sw = vw, sh = vh;
+          if (useCenterBand) {
+            sw = Math.floor(vw * 0.85);
+            sh = Math.floor(vh * 0.48);
+            sx = Math.floor((vw - sw) / 2);
+            sy = Math.floor((vh - sh) / 2);
+          }
+          const scale = Math.min(1, 960 / sw);
+          canvas.width = Math.max(1, Math.floor(sw * scale));
+          canvas.height = Math.max(1, Math.floor(sh * scale));
+          ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+          const result = reader.decodeFromCanvas(canvas);
+          if (result && typeof result.getText === 'function') {
+            const txt = result.getText();
+            if (txt) {
+              clearInterval(scanTimer);
+              handleCode(txt);
+            }
+          }
+        } catch {}
+      }, 150);
+      zxingControls = { stop: () => clearInterval(scanTimer) };
     } catch (err) {
       if (!stopped) {
         const msg = err && err.name === 'NotAllowedError'
@@ -2170,6 +2196,9 @@
       const reader = new ZX.BrowserMultiFormatReader();
       const res = await reader.decodeFromImageUrl(url);
       return res && typeof res.getText === 'function' ? normDigits(res.getText()) : '';
+    } catch (err) {
+      if (err && /not\s*found/i.test(String(err.name || '') + ' ' + String(err.message || ''))) return '';
+      throw err;
     } finally {
       URL.revokeObjectURL(url);
     }
