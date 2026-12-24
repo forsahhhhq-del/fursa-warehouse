@@ -813,6 +813,7 @@
   }
 
   function go(view) {
+    if (typeof stopActiveBarcodeScanner === 'function') stopActiveBarcodeScanner();
     activeView = view;
     opsMenuOpen = false;
     document.title = APP_DEFAULT_TITLE;
@@ -1872,6 +1873,288 @@
     </svg>`;
   }
 
+  /* ---------- EAN-13 Pure-JS Offline SVG Barcode Generator (ISO/IEC 15420) ---------- */
+  const EAN_L = ['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'];
+  const EAN_G = ['0100111','0110011','0011011','0100001','0011101','0111001','0000101','0010001','0001001','0010111'];
+  const EAN_R = ['1110010','1100110','1101100','1000010','1011100','1001110','1010000','1000100','1001000','1110100'];
+  const EAN_PARITY = ['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
+
+  function isValidEAN13(rawText) {
+    const d = String(normDigits(rawText)).trim();
+    if (!/^\d{13}$/.test(d)) return false;
+    let sum = 0;
+    for (let i = 0; i < 12; i++) sum += Number(d[i]) * (i % 2 === 0 ? 1 : 3);
+    const check = (10 - (sum % 10)) % 10;
+    return check === Number(d[12]);
+  }
+
+  function generateEAN13SVG(rawText, { height = 56, barW = 2, showText = true } = {}) {
+    const d = String(normDigits(rawText)).trim();
+    if (!isValidEAN13(d)) return generateCode128SVG(rawText, { height, barW, showText });
+    const first = Number(d[0]);
+    const parity = EAN_PARITY[first];
+    let bits = '101'; // Left guard
+    for (let i = 1; i <= 6; i++) {
+      const digit = Number(d[i]);
+      bits += parity[i - 1] === 'L' ? EAN_L[digit] : EAN_G[digit];
+    }
+    bits += '01010'; // Center guard
+    for (let i = 7; i <= 12; i++) bits += EAN_R[Number(d[i])];
+    bits += '101'; // Right guard
+
+    const quietL = 11 * barW;
+    const quietR = 11 * barW;
+    const guardExtra = showText ? 8 : 0;
+    let rects = '';
+    for (let i = 0; i < bits.length; i++) {
+      if (bits[i] === '1') {
+        const isGuard = i < 3 || (i >= 45 && i < 50) || i >= 92;
+        rects += `<rect x="${quietL + i * barW}" y="4" width="${barW}" height="${height + (isGuard ? guardExtra : 0)}" fill="#111111"/>`;
+      }
+    }
+    const totalW = quietL + bits.length * barW + quietR;
+    const totalH = height + 4 + (showText ? 18 : 4);
+    const leftX = quietL + 24 * barW;
+    const rightX = quietL + 71 * barW;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} ${totalH}" class="barcode-svg" role="img" aria-label="${esc(d)}">
+      <rect width="${totalW}" height="${totalH}" fill="#ffffff"/>
+      ${rects}
+      ${showText ? `
+        <text x="${Math.max(5, quietL / 2)}" y="${height + 17}" text-anchor="middle" font-family="monospace,Arial,sans-serif" font-size="13" font-weight="700" fill="#111111">${d[0]}</text>
+        <text x="${leftX}" y="${height + 17}" text-anchor="middle" font-family="monospace,Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="1" fill="#111111">${d.slice(1, 7)}</text>
+        <text x="${rightX}" y="${height + 17}" text-anchor="middle" font-family="monospace,Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="1" fill="#111111">${d.slice(7, 13)}</text>
+      ` : ''}
+    </svg>`;
+  }
+
+  function getBarcodeFormatLabel(rawText) {
+    return isValidEAN13(rawText) ? 'EAN-13' : 'Code 128B';
+  }
+
+  function generateBarcodeSVG(rawText, opts = {}) {
+    return isValidEAN13(rawText) ? generateEAN13SVG(rawText, opts) : generateCode128SVG(rawText, opts);
+  }
+
+  /* ---------- Camera & Photo Barcode Scanner (Native BarcodeDetector + ZXing fallback) ---------- */
+  let activeScannerCleanup = null;
+  let zxingLoadPromise = null;
+
+  function playScanBeep() {
+    try {
+      if (navigator.vibrate) navigator.vibrate(100);
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 1480;
+      gain.gain.value = 0.14;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      setTimeout(() => { try { osc.stop(); ctx.close(); } catch {} }, 110);
+    } catch {}
+  }
+
+  function loadZXingBrowser() {
+    if (window.ZXingBrowser && window.ZXingBrowser.BrowserMultiFormatReader) {
+      return Promise.resolve(window.ZXingBrowser);
+    }
+    if (zxingLoadPromise) return zxingLoadPromise;
+    zxingLoadPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/zxing-browser.min.js';
+      s.async = true;
+      s.onload = () => (window.ZXingBrowser ? resolve(window.ZXingBrowser) : reject(new Error('ZXing failed to initialize')));
+      s.onerror = () => { zxingLoadPromise = null; reject(new Error('تعذر تحميل قارئ الباركود — تأكد من الاتصال بالإنترنت أو استخدم أندرويد Chrome')); };
+      document.head.appendChild(s);
+    });
+    return zxingLoadPromise;
+  }
+
+  function stopActiveBarcodeScanner() {
+    if (activeScannerCleanup) {
+      const fn = activeScannerCleanup;
+      activeScannerCleanup = null;
+      try { fn(); } catch {}
+    }
+  }
+
+  async function openBarcodeScannerModal(onDetected) {
+    stopActiveBarcodeScanner();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('الكاميرا غير مدعومة في هذا المتصفح أو الرابط — يمكنك استخدام «مسح من صورة» أو الإدخال اليدوي', 'warning');
+      return;
+    }
+
+    const overlay = document.createElement('div');
+    overlay.className = 'bc-scanner-overlay';
+    overlay.innerHTML = `
+      <div class="bc-scanner-box">
+        <div class="bc-scanner-head">
+          <strong>📷 مسح باركود الصنف</strong>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="btn btn-outline btn-xs hidden" id="bc-scan-torch" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">فلاش</button>
+            <button type="button" class="btn btn-danger btn-xs" id="bc-scan-close">إغلاق</button>
+          </div>
+        </div>
+        <div class="bc-scanner-viewport">
+          <video id="bc-scan-video" playsinline muted autoplay></video>
+          <div class="bc-scan-frame"><div class="bc-scan-line"></div></div>
+        </div>
+        <div class="bc-scanner-status" id="bc-scan-status">جارٍ تشغيل الكاميرا الخلفية...</div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const videoEl = overlay.querySelector('#bc-scan-video');
+    const statusEl = overlay.querySelector('#bc-scan-status');
+    const torchBtn = overlay.querySelector('#bc-scan-torch');
+    const closeBtn = overlay.querySelector('#bc-scan-close');
+
+    let stopped = false;
+    let stream = null;
+    let rafId = null;
+    let zxingControls = null;
+    let torchOn = false;
+    let videoTrack = null;
+
+    const cleanup = () => {
+      if (stopped) return;
+      stopped = true;
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      if (zxingControls && typeof zxingControls.stop === 'function') {
+        try { zxingControls.stop(); } catch {}
+        zxingControls = null;
+      }
+      if (stream) {
+        stream.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+        stream = null;
+      }
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    };
+    activeScannerCleanup = cleanup;
+    closeBtn.onclick = () => stopActiveBarcodeScanner();
+    overlay.onclick = (e) => { if (e.target === overlay) stopActiveBarcodeScanner(); };
+
+    const handleCode = (raw) => {
+      const code = String(normDigits(raw || '')).replace(/[\r\n]+/g, '').trim();
+      if (!code || stopped) return;
+      playScanBeep();
+      stopActiveBarcodeScanner();
+      onDetected(code);
+    };
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+      if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+      videoEl.srcObject = stream;
+      await videoEl.play();
+
+      videoTrack = stream.getVideoTracks()[0] || null;
+      if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+        const caps = videoTrack.getCapabilities();
+        if (caps && caps.torch) {
+          torchBtn.classList.remove('hidden');
+          torchBtn.onclick = async () => {
+            torchOn = !torchOn;
+            try {
+              await videoTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+              torchBtn.textContent = torchOn ? 'إطفاء الفلاش' : 'فلاش';
+            } catch {}
+          };
+        }
+      }
+
+      // 1) Native BarcodeDetector (Android Chrome — offline & ultra-fast)
+      if ('BarcodeDetector' in window) {
+        let formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'];
+        if (typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+          try {
+            const sup = await window.BarcodeDetector.getSupportedFormats();
+            if (Array.isArray(sup) && sup.length) {
+              const filtered = formats.filter((f) => sup.includes(f));
+              if (filtered.length) formats = filtered;
+            }
+          } catch {}
+        }
+        const detector = new window.BarcodeDetector({ formats });
+        statusEl.textContent = 'وجّه الكاميرا نحو باركود الصنف...';
+        let busy = false;
+        const tick = async () => {
+          if (stopped) return;
+          if (!busy && videoEl.readyState >= 2) {
+            busy = true;
+            try {
+              const codes = await detector.detect(videoEl);
+              if (codes && codes.length && codes[0].rawValue) {
+                handleCode(codes[0].rawValue);
+                return;
+              }
+            } catch {}
+            busy = false;
+          }
+          rafId = requestAnimationFrame(tick);
+        };
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
+      // 2) Fallback for iOS Safari / browsers without BarcodeDetector: ZXingBrowser
+      statusEl.textContent = 'جارٍ تجهيز قارئ الباركود (أول مرة فقط)...';
+      const ZX = await loadZXingBrowser();
+      if (stopped) return;
+      const reader = new ZX.BrowserMultiFormatReader();
+      statusEl.textContent = 'وجّه الكاميرا نحو باركود الصنف...';
+      zxingControls = await reader.decodeFromVideoElementContinuously(videoEl, (result) => {
+        if (result && typeof result.getText === 'function') {
+          const txt = result.getText();
+          if (txt) handleCode(txt);
+        }
+      });
+    } catch (err) {
+      if (!stopped) {
+        const msg = err && err.name === 'NotAllowedError'
+          ? 'تم رفض إذن الكاميرا — اسمح بالوصول للكاميرا من إعدادات المتصفح'
+          : (err && err.message ? err.message : 'تعذر تشغيل الكاميرا');
+        toast(msg, 'error');
+        stopActiveBarcodeScanner();
+      }
+    }
+  }
+
+  async function scanBarcodeFromImageFile(file) {
+    if (!file) return '';
+    // Try native BarcodeDetector first
+    if ('BarcodeDetector' in window) {
+      try {
+        const bmp = await createImageBitmap(file);
+        const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'] });
+        const codes = await detector.detect(bmp);
+        if (bmp.close) bmp.close();
+        if (codes && codes.length && codes[0].rawValue) return normDigits(codes[0].rawValue);
+      } catch {}
+    }
+    // Fallback to ZXingBrowser
+    const url = URL.createObjectURL(file);
+    try {
+      const ZX = await loadZXingBrowser();
+      const reader = new ZX.BrowserMultiFormatReader();
+      const res = await reader.decodeFromImageUrl(url);
+      return res && typeof res.getText === 'function' ? normDigits(res.getText()) : '';
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   function getKnownSections() {
     const s = new Set(['الإدارة', 'المنظفات', 'الأدوات المنزلية', 'المواد الغذائية', 'العطور والتجميل', 'الملابس', 'الألعاب', 'الكهربائيات']);
     (state.users || []).forEach((u) => { if (u.section && u.section.trim()) s.add(u.section.trim()); });
@@ -2139,11 +2422,23 @@
           <button type="button" class="btn btn-outline btn-sm" id="bc-home-btn">← الرئيسية</button>
         </div>
         <div class="panel-body">
+          <div class="bc-scan-actions">
+            <button type="button" class="btn btn-primary btn-lg bc-scan-main-btn" id="bc-scan-btn">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="8" x2="7" y2="16"/><line x1="11" y1="8" x2="11" y2="16"/><line x1="14" y1="8" x2="14" y2="16"/><line x1="17" y1="8" x2="17" y2="16"/></svg>
+              <span>مسح الباركود بالكاميرا</span>
+            </button>
+            <label class="btn btn-outline bc-scan-img-btn" title="مسح الباركود من صورة محفوظة أو ملتقطة">
+              <span>مسح من صورة</span>
+              <input type="file" accept="image/*" id="bc-scan-img-input" style="display:none" />
+            </label>
+          </div>
+          <div class="muted" style="font-size:12px;margin:-4px 0 14px">وجّه كاميرا الجوال نحو باركود الصنف ليقرأه تلقائياً مطابقاً لأونكس برو بدون أي أخطاء كتابية — أو أدخل الرقم يدوياً أدناه.</div>
+
           <form id="bc-add-form">
             <div class="form-grid-3">
               <div class="input-group">
                 <label for="bc-code">رقم باركود الصنف *</label>
-                <input id="bc-code" class="form-control tabular" dir="ltr" style="text-align:right;font-weight:800" placeholder="مثال: 6281001234567" value="${esc(bcDraft.barcode)}" required />
+                <input id="bc-code" class="form-control tabular" dir="ltr" style="text-align:right;font-weight:800" placeholder="امسح بالكاميرا أو اكتب الرقم" value="${esc(bcDraft.barcode)}" required />
               </div>
               <div class="input-group">
                 <label for="bc-name">اسم الصنف (اختياري)</label>
@@ -2153,6 +2448,7 @@
                 <label for="bc-copies">عدد الملصقات</label>
                 <input id="bc-copies" type="number" min="1" max="100" step="1" class="form-control tabular" value="${esc(bcDraft.copies || '1')}" />
               </div>
+              <div id="bc-live-preview" class="form-full ${bcDraft.barcode.trim() ? '' : 'hidden'}"></div>
               <div class="input-group form-full">
                 <label>صورة الصنف (اختياري)</label>
                 <div class="photo-upload-box">
@@ -2201,6 +2497,28 @@
       </div>
     `;
 
+    const drawLivePreview = () => {
+      const box = mc.querySelector('#bc-live-preview');
+      if (!box) return;
+      const code = normDigits(bcDraft.barcode || '');
+      if (!code) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+      const fmtLabel = getBarcodeFormatLabel(code);
+      const dup = state.barcodeQueue.find((x) => x.status !== 'printed' && normDigits(x.barcode) === code);
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="bc-live-preview-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+            <div style="display:flex;align-items:center;gap:6px">
+              <strong style="font-size:12.5px">معاينة الباركود:</strong>
+              <span class="badge ${fmtLabel === 'EAN-13' ? 'badge-success' : 'badge-neutral'}">${fmtLabel}</span>
+            </div>
+            ${dup ? `<span class="badge badge-warning">موجود بالفعل في بانتظار الطباعة (${fmtNum(dup.copies || 1)} ملصق)</span>` : ''}
+          </div>
+          <div class="barcode-svg-wrap">${generateBarcodeSVG(code, { height: 48, barW: 2, showText: true })}</div>
+        </div>`;
+    };
+    drawLivePreview();
+
     const getFiltered = () => {
       let list = [...state.barcodeQueue].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
       if (bcState.tab === 'pending') list = list.filter((x) => x.status !== 'printed');
@@ -2216,13 +2534,14 @@
       if (cntEl) cntEl.textContent = list.length;
       const host = mc.querySelector('#bc-grid-host');
       if (!list.length) {
-        host.innerHTML = `<div class="empty-state">لا توجد أصناف في قسم طباعة البراكيد حالياً — أضف رقم الباركود والصورة بالأعلى ثم اضغط «حفظ».</div>`;
+        host.innerHTML = `<div class="empty-state">لا توجد أصناف في قسم طباعة البراكيد حالياً — امسح الباركود بالكاميرا أو أدخله بالأعلى ثم اضغط «حفظ».</div>`;
         return;
       }
       host.innerHTML = `
         <div class="barcode-grid">
           ${list.map((it) => {
             const isPrinted = it.status === 'printed';
+            const fmtLabel = getBarcodeFormatLabel(it.barcode);
             return `
               <div class="barcode-card ${isPrinted ? 'is-printed' : ''}">
                 <div class="barcode-card-top">
@@ -2233,11 +2552,11 @@
                       <span class="badge ${isPrinted ? 'badge-success' : 'badge-warning'}">${isPrinted ? '✓ مطبوع' : 'بانتظار الطباعة'}</span>
                     </div>
                     ${it.name ? `<div style="font-weight:700;font-size:13px;margin-top:2px">${esc(it.name)}</div>` : ''}
-                    <div class="muted" style="font-size:11px;margin-top:2px">${esc(it.createdByName || '')}${it.createdAt ? ` · ${fmtDT(it.createdAt)}` : ''}</div>
+                    <div class="muted" style="font-size:11px;margin-top:2px">${fmtLabel} · ${esc(it.createdByName || '')}${it.createdAt ? ` · ${fmtDT(it.createdAt)}` : ''}</div>
                   </div>
                 </div>
 
-                <div class="barcode-svg-wrap">${generateCode128SVG(it.barcode, { height: 50, barW: 2, showText: true })}</div>
+                <div class="barcode-svg-wrap">${generateBarcodeSVG(it.barcode, { height: 50, barW: 2, showText: true })}</div>
 
                 <div class="barcode-copies-row">
                   <span style="font-size:12px;font-weight:700;color:var(--text-secondary)">عدد الملصقات:</span>
@@ -2306,8 +2625,42 @@
       });
     };
 
+    const applyScannedCode = (code) => {
+      bcDraft.barcode = code;
+      const inp = mc.querySelector('#bc-code');
+      if (inp) inp.value = code;
+      drawLivePreview();
+      const dup = state.barcodeQueue.find((x) => x.status !== 'printed' && normDigits(x.barcode) === code);
+      if (dup) {
+        toast(`تم مسح ${code} — هذا الباركود مضاف مسبقاً (${dup.copies || 1} ملصق)، يمكنك زيادة العدد أو حفظه`, 'warning');
+      } else {
+        toast(`تم مسح الباركود بنجاح: ${code}`, 'success');
+      }
+      const nameInp = mc.querySelector('#bc-name');
+      if (nameInp && !bcDraft.name) nameInp.focus();
+    };
+
+    mc.querySelector('#bc-scan-btn').onclick = () => openBarcodeScannerModal(applyScannedCode);
+    mc.querySelector('#bc-scan-img-input').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        toast('جارٍ قراءة الباركود من الصورة...', 'info');
+        const code = await scanBarcodeFromImageFile(f);
+        if (code) {
+          playScanBeep();
+          applyScannedCode(code);
+        } else {
+          toast('لم يتم العثور على باركود واضح في الصورة — جرّب الاقتراب أكثر أو استخدام المسح المباشر', 'warning');
+        }
+      } catch (err) {
+        toast((err && err.message) ? err.message : 'تعذر قراءة الباركود من الصورة', 'warning');
+      }
+    };
+
     mc.querySelector('#bc-home-btn').onclick = () => go(getDefaultLandingView());
-    mc.querySelector('#bc-code').oninput = (e) => { bcDraft.barcode = e.target.value; };
+    mc.querySelector('#bc-code').oninput = (e) => { bcDraft.barcode = e.target.value; drawLivePreview(); };
     mc.querySelector('#bc-name').oninput = (e) => { bcDraft.name = e.target.value; };
     mc.querySelector('#bc-copies').oninput = (e) => { bcDraft.copies = e.target.value; };
 
@@ -3473,7 +3826,7 @@
     const labels = [];
     for (const it of list) {
       const count = Math.min(100, Math.max(1, Math.floor(Number(it.copies) || 1)));
-      const svg = generateCode128SVG(it.barcode, { height: 48, barW: 2, showText: true });
+      const svg = generateBarcodeSVG(it.barcode, { height: 48, barW: 2, showText: true });
       for (let i = 0; i < count; i++) {
         labels.push(`<div class="pdf-barcode-label">
           ${it.photo ? `<img src="${esc(it.photo)}" class="pdf-barcode-img"/>` : ''}
