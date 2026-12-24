@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 39;
+  const APP_VERSION = 40;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -38,6 +38,7 @@
     { key: 'admin_messages', label: 'رسائل الإدارة (إرسال ومتابعة)' },
     { key: 'eval_supervise', label: 'تقييم الأداء (مشرف قسم)' },
     { key: 'eval_admin', label: 'لوحة تحكم تقييم الأداء' },
+    { key: 'delete_records', label: 'حذف الفواتير والمردودات والسجلات', sensitive: true },
     { key: 'manage_users', label: 'إدارة المستخدمين' },
   ];
 
@@ -105,6 +106,10 @@
       deletedRequestedIds: [],
       deletedBarcodeIds: [],
       deletedOfferTemplateIds: [],
+      deletedInvoiceIds: [],
+      deletedReturnIds: [],
+      deletedReceiptIds: [],
+      deletedItemIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -483,8 +488,10 @@
     if (k === 'admin_messages') return perms.includes('admin_messages') || perms.includes('manage_users');
     if (k === 'eval_supervise') return perms.includes('eval_supervise') || perms.includes('eval_admin') || perms.includes('manage_users');
     if (k === 'eval_admin') return perms.includes('eval_admin') || perms.includes('manage_users');
+    if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
   };
+  const canDeleteRecords = () => hasPerm('delete_records');
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
   const canViewReports = () => hasPerm('report_stock') || hasPerm('export_pdf') || hasPerm('invoice_photo') || hasPerm('add_invoice') || hasPerm('add_return');
   const getDefaultLandingView = () => 'home';
@@ -517,10 +524,11 @@
     return [...map.values()];
   }
 
-  function mergeInvoices(a = [], b = []) {
+  function mergeInvoices(a = [], b = [], deletedIds = []) {
+    const delSet = new Set(deletedIds || []);
     const map = new Map();
     for (const inv of [...(a || []), ...(b || [])]) {
-      if (!inv || !inv.id) continue;
+      if (!inv || !inv.id || delSet.has(inv.id)) continue;
       const prev = map.get(inv.id);
       if (!prev) { map.set(inv.id, inv); continue; }
       const ps = invStatus(prev);
@@ -572,6 +580,9 @@
       deletedBarcodeIds: state.deletedBarcodeIds || [],
       deletedOfferTemplateIds: state.deletedOfferTemplateIds || [],
       deletedMessageIds: state.deletedMessageIds || [],
+      deletedInvoiceIds: state.deletedInvoiceIds || [],
+      deletedReturnIds: state.deletedReturnIds || [],
+      deletedReceiptIds: state.deletedReceiptIds || [],
       deletedItemIds: state.deletedItemIds || [],
       deletedEvalSupIds: state.deletedEvalSupIds || [],
       deletedEvalEmpIds: state.deletedEvalEmpIds || [],
@@ -605,6 +616,9 @@
     const deletedBarcodeIds = [...new Set([...(serverSnap.deletedBarcodeIds || []), ...(localSnap.deletedBarcodeIds || [])])];
     const deletedOfferTemplateIds = [...new Set([...(serverSnap.deletedOfferTemplateIds || []), ...(localSnap.deletedOfferTemplateIds || [])])];
     const deletedMessageIds = [...new Set([...(serverSnap.deletedMessageIds || []), ...(localSnap.deletedMessageIds || [])])];
+    const deletedInvoiceIds = [...new Set([...(serverSnap.deletedInvoiceIds || []), ...(localSnap.deletedInvoiceIds || [])])];
+    const deletedReturnIds = [...new Set([...(serverSnap.deletedReturnIds || []), ...(localSnap.deletedReturnIds || [])])];
+    const deletedReceiptIds = [...new Set([...(serverSnap.deletedReceiptIds || []), ...(localSnap.deletedReceiptIds || [])])];
     const deletedItemIds = [...new Set([...(serverSnap.deletedItemIds || []), ...(localSnap.deletedItemIds || [])])];
     const deletedEvalSupIds = [...new Set([...(serverSnap.deletedEvalSupIds || []), ...(localSnap.deletedEvalSupIds || [])])];
     const deletedEvalEmpIds = [...new Set([...(serverSnap.deletedEvalEmpIds || []), ...(localSnap.deletedEvalEmpIds || [])])];
@@ -617,10 +631,10 @@
       ? (arr || []).filter((x) => String(x.updatedAt || x.receivedAt || x.createdAt || '') > cleanStartAt)
       : (arr || []);
 
-    const mergedInvoices = mergeInvoices(keepAfterClean(serverSnap.invoices), keepAfterClean(localSnap.invoices));
-    const mergedReceipts = mergeById(keepAfterClean(serverSnap.receipts), keepAfterClean(localSnap.receipts))
+    const mergedInvoices = mergeInvoices(keepAfterClean(serverSnap.invoices), keepAfterClean(localSnap.invoices), deletedInvoiceIds);
+    const mergedReceipts = mergeById(keepAfterClean(serverSnap.receipts), keepAfterClean(localSnap.receipts), deletedReceiptIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
-    const mergedReturns = mergeById(keepAfterClean(serverSnap.returns), keepAfterClean(localSnap.returns))
+    const mergedReturns = mergeById(keepAfterClean(serverSnap.returns), keepAfterClean(localSnap.returns), deletedReturnIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedRequestedItems = mergeById(serverSnap.requestedItems, localSnap.requestedItems, deletedRequestedIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
@@ -673,6 +687,9 @@
       deletedBarcodeIds,
       deletedOfferTemplateIds,
       deletedMessageIds,
+      deletedInvoiceIds,
+      deletedReturnIds,
+      deletedReceiptIds,
       deletedItemIds,
       deletedEvalSupIds,
       deletedEvalEmpIds,
@@ -706,6 +723,9 @@
     if (Array.isArray(snap.deletedBarcodeIds)) state.deletedBarcodeIds = snap.deletedBarcodeIds;
     if (Array.isArray(snap.deletedOfferTemplateIds)) state.deletedOfferTemplateIds = snap.deletedOfferTemplateIds;
     if (Array.isArray(snap.deletedMessageIds)) state.deletedMessageIds = snap.deletedMessageIds;
+    if (Array.isArray(snap.deletedInvoiceIds)) state.deletedInvoiceIds = snap.deletedInvoiceIds;
+    if (Array.isArray(snap.deletedReturnIds)) state.deletedReturnIds = snap.deletedReturnIds;
+    if (Array.isArray(snap.deletedReceiptIds)) state.deletedReceiptIds = snap.deletedReceiptIds;
     if (Array.isArray(snap.deletedItemIds)) state.deletedItemIds = snap.deletedItemIds;
     if (Array.isArray(snap.deletedEvalSupIds)) state.deletedEvalSupIds = snap.deletedEvalSupIds;
     if (Array.isArray(snap.deletedEvalEmpIds)) state.deletedEvalEmpIds = snap.deletedEvalEmpIds;
@@ -1267,6 +1287,125 @@
   }
 
   const canRevertInvoice = () => canReceiveInvoice() || hasPerm('data_entry') || hasPerm('manage_users');
+
+  function openDeleteInvoiceModal(invId, onDone) {
+    if (!canDeleteRecords()) { toast('ليس لديك صلاحية حذف الفواتير', 'warning'); return; }
+    const inv = state.invoices.find((i) => i.id === invId);
+    if (!inv) return;
+    if (!Array.isArray(state.deletedInvoiceIds)) state.deletedInvoiceIds = [];
+    if (!Array.isArray(state.deletedItemIds)) state.deletedItemIds = [];
+    if (!Array.isArray(state.deletedReceiptIds)) state.deletedReceiptIds = [];
+
+    const invItems = state.items.filter((x) => x.invoiceId === inv.id);
+    const invItemIds = new Set(invItems.map((x) => x.id));
+    const linkedReceipts = (state.receipts || []).filter((r) => invItemIds.has(r.itemId));
+    const linkedReturns = (state.returns || []).filter((rt) => invItemIds.has(rt.itemId) || (rt.invoiceNo && rt.invoiceNo === inv.invoiceNo && rt.supplierName === inv.supplierName));
+    const isRecv = invStatus(inv) === 'received';
+
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal">
+      <div class="modal-header">
+        <h3 style="color:var(--brand-red-dark)">🗑 حذف الفاتورة نهائياً</h3>
+        <button type="button" class="btn btn-outline btn-xs" id="di-x">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="receive-summary-bar" style="margin-bottom:12px">
+          <div class="receive-summary-item"><small>رقم الفاتورة</small><strong class="tabular" style="color:var(--brand-red-dark)">${esc(inv.invoiceNo)}</strong></div>
+          <div class="receive-summary-item"><small>المورد</small><strong>${esc(inv.supplierName)}</strong></div>
+          <div class="receive-summary-item"><small>الحالة</small><strong>${isRecv ? 'مستلمة' : 'غير مستلمة'}</strong></div>
+          <div class="receive-summary-item"><small>الأصناف</small><strong class="tabular">${fmtNum(invItems.length)}</strong></div>
+        </div>
+        <div class="notice-box" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">
+          <strong>تحذير:</strong> سيتم حذف هذه الفاتورة وجميع أصنافها (${fmtNum(invItems.length)}) وسجلات استلامها (${fmtNum(linkedReceipts.length)}) من جميع الأجهزة نهائياً ولا يمكن التراجع عن الحذف.
+          ${linkedReturns.length > 0 ? `<div style="margin-top:6px">ملاحظة: توجد <strong>${fmtNum(linkedReturns.length)}</strong> سجلات مرتجعات مرتبطة بها — ستبقى محفوظة في شاشة المرتجعات لمتابعة التسليم للتاجر.</div>` : ''}
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="di-cancel">إلغاء</button>
+        <button type="button" class="btn btn-primary" style="background:#b91c1c" id="di-confirm">🗑 نعم، احذف الفاتورة</button>
+      </div>
+    </div></div>`;
+
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#di-x').onclick = close;
+    root.querySelector('#di-cancel').onclick = close;
+    root.querySelector('#di-confirm').onclick = async () => {
+      if (!state.deletedInvoiceIds.includes(inv.id)) state.deletedInvoiceIds.push(inv.id);
+      for (const it of invItems) if (!state.deletedItemIds.includes(it.id)) state.deletedItemIds.push(it.id);
+      for (const rc of linkedReceipts) if (!state.deletedReceiptIds.includes(rc.id)) state.deletedReceiptIds.push(rc.id);
+      state.invoices = state.invoices.filter((x) => x.id !== inv.id);
+      state.items = state.items.filter((x) => x.invoiceId !== inv.id);
+      state.receipts = (state.receipts || []).filter((r) => !invItemIds.has(r.itemId));
+      queueOp(`حذف فاتورة ${inv.invoiceNo} — ${inv.supplierName}`);
+      await persistState();
+      close();
+      toast(`تم حذف الفاتورة ${inv.invoiceNo} نهائياً`, 'warning');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  async function confirmDeleteReturn(retId, onDone) {
+    if (!canDeleteRecords()) { toast('ليس لديك صلاحية حذف المرتجعات', 'warning'); return; }
+    const r = (state.returns || []).find((x) => x.id === retId);
+    if (!r) return;
+    if (!confirm(`هل تريد حذف المرتجع نهائياً؟\nالتاجر: ${r.supplierName}\nالصنف: ${r.itemName || ''}\nالكمية: ${r.qty}${r.barcode ? `\nالباركود: ${r.barcode}` : ''}`)) return;
+    if (!Array.isArray(state.deletedReturnIds)) state.deletedReturnIds = [];
+    const now = new Date().toISOString();
+    if (r.deductedFromStock !== false && r.itemId) {
+      const it = state.items.find((x) => x.id === r.itemId);
+      if (it) {
+        it.returnedQty = Math.max(0, Number(it.returnedQty || 0) - Number(r.qty || 0));
+        it.remainingQty = Math.max(0, Number(it.initialQty || 0) - Number(it.receivedQty || 0) - it.returnedQty);
+        it.updatedAt = now;
+      }
+    }
+    if (!state.deletedReturnIds.includes(r.id)) state.deletedReturnIds.push(r.id);
+    state.returns = (state.returns || []).filter((x) => x.id !== r.id);
+    queueOp(`حذف مرتجع: ${r.supplierName} (${r.itemName || ''})`);
+    await persistState();
+    toast('تم حذف المرتجع وتحديث الرصيد', 'warning');
+    if (typeof onDone === 'function') onDone();
+  }
+
+  async function confirmDeleteItem(itemId, onDone) {
+    if (!canDeleteRecords()) { toast('ليس لديك صلاحية حذف الأصناف', 'warning'); return; }
+    const it = state.items.find((x) => x.id === itemId);
+    if (!it) return;
+    if (!confirm(`هل تريد حذف الصنف «${it.name}» من الفاتورة ${it.invoiceNo || ''} نهائياً؟`)) return;
+    if (!Array.isArray(state.deletedItemIds)) state.deletedItemIds = [];
+    if (!Array.isArray(state.deletedReceiptIds)) state.deletedReceiptIds = [];
+    const linkedRc = (state.receipts || []).filter((r) => r.itemId === it.id);
+    for (const rc of linkedRc) if (!state.deletedReceiptIds.includes(rc.id)) state.deletedReceiptIds.push(rc.id);
+    if (!state.deletedItemIds.includes(it.id)) state.deletedItemIds.push(it.id);
+    state.items = state.items.filter((x) => x.id !== it.id);
+    state.receipts = (state.receipts || []).filter((r) => r.itemId !== it.id);
+    queueOp(`حذف صنف: ${it.name}`);
+    await persistState();
+    toast(`تم حذف الصنف «${it.name}»`, 'warning');
+    if (typeof onDone === 'function') onDone();
+  }
+
+  async function confirmDeleteReceipt(rcId, onDone) {
+    if (!canDeleteRecords()) { toast('ليس لديك صلاحية حذف سجلات الاستلام', 'warning'); return; }
+    const rc = (state.receipts || []).find((x) => x.id === rcId);
+    if (!rc) return;
+    if (!confirm(`هل تريد حذف سجل استلام «${rc.itemName}» بكمية (${rc.qty}) وإرجاع الكمية للمخزن؟`)) return;
+    if (!Array.isArray(state.deletedReceiptIds)) state.deletedReceiptIds = [];
+    const now = new Date().toISOString();
+    const it = state.items.find((x) => x.id === rc.itemId);
+    if (it) {
+      it.receivedQty = Math.max(0, Number(it.receivedQty || 0) - Number(rc.qty || 0));
+      it.remainingQty = Math.max(0, Number(it.initialQty || 0) - it.receivedQty - Number(it.returnedQty || 0));
+      it.supervisorConfirmed = it.receivedQty > 0;
+      it.updatedAt = now;
+    }
+    if (!state.deletedReceiptIds.includes(rc.id)) state.deletedReceiptIds.push(rc.id);
+    state.receipts = (state.receipts || []).filter((x) => x.id !== rc.id);
+    queueOp(`حذف سجل استلام: ${rc.itemName} (${rc.qty})`);
+    await persistState();
+    toast('تم حذف سجل الاستلام وإرجاع الكمية للمخزون', 'warning');
+    if (typeof onDone === 'function') onDone();
+  }
 
   function openRevertInvoiceModal(invId, onDone) {
     if (!canRevertInvoice()) { toast('ليس لديك صلاحية استرجاع الفاتورة', 'warning'); return; }
@@ -2617,6 +2756,7 @@
                 ? `<button type="button" class="btn btn-outline btn-sm" id="inv-det-edit">✎ تعديل الفاتورة</button>
                    <button type="button" class="btn btn-danger-outline btn-sm" id="inv-det-revert">↩ إرجاع لغير مستلمة</button>`
                 : ''}
+              ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-sm" id="inv-det-del">🗑 حذف الفاتورة</button>` : ''}
               <button type="button" class="btn btn-primary btn-sm" id="inv-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="back-to-folders">← العودة إلى المجلدات</button>
             </div>
@@ -2636,6 +2776,12 @@
       if (revBtn) revBtn.onclick = () => openRevertInvoiceModal(inv.id, () => {
         stateObj.openedId = null;
         stateObj.statusTab = 'pending';
+        setDocTitleForInvoice(null);
+        rerender();
+      });
+      const delBtn = host.querySelector('#inv-det-del');
+      if (delBtn) delBtn.onclick = () => openDeleteInvoiceModal(inv.id, () => {
+        stateObj.openedId = null;
         setDocTitleForInvoice(null);
         rerender();
       });
@@ -2751,14 +2897,18 @@
                       <button type="button" class="btn btn-success btn-sm" style="flex:1.4" data-recv-inv="${inv.id}">استلام الفاتورة</button>
                       <button type="button" class="btn btn-outline btn-sm" data-edit-pend="${inv.id}" title="تعديل بيانات الفاتورة">✎ تعديل</button>
                       <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-quick-recv="${inv.id}" title="استلام مباشر بدون إضافة أصناف الآن">استلام سريع</button>
+                      ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-sm" data-del-pend="${inv.id}" title="حذف الفاتورة نهائياً">🗑 حذف</button>` : ''}
                     </div>`
-                  : `<div class="muted" style="font-size:11.5px;margin-top:4px;font-weight:700">بانتظار استلام أمين المخزن</div>`}
+                  : `<div style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:4px"><span class="muted" style="font-size:11.5px;font-weight:700">بانتظار استلام أمين المخزن</span>${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-del-pend="${inv.id}">🗑 حذف</button>` : ''}</div>`}
               </div>`;
             }).join('')}
           </div>`;
 
         gridHost.querySelectorAll('[data-edit-pend]').forEach((btn) => {
           btn.onclick = () => openEditPendingInvoiceModal(btn.dataset.editPend, () => rerender());
+        });
+        gridHost.querySelectorAll('[data-del-pend]').forEach((btn) => {
+          btn.onclick = () => openDeleteInvoiceModal(btn.dataset.delPend, () => rerender());
         });
         gridHost.querySelectorAll('[data-quick-recv]').forEach((btn) => {
           btn.onclick = async () => {
@@ -2822,7 +2972,8 @@
                 <div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:6px">
                   <button type="button" class="btn btn-outline btn-sm" style="flex:0.8" data-open-inv="${inv.id}">عرض</button>
                   ${canRev ? `<button type="button" class="btn btn-outline btn-sm" style="flex:1" data-edit-recv="${inv.id}">✎ تعديل</button>` : ''}
-                  ${canRev ? `<button type="button" class="btn btn-danger-outline btn-sm" style="flex:1.1" data-rev-inv="${inv.id}">↩ إرجاع</button>` : ''}
+                  ${canRev ? `<button type="button" class="btn btn-danger-outline btn-sm" style="flex:1" data-rev-inv="${inv.id}">↩ إرجاع</button>` : ''}
+                  ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-sm" data-del-recv="${inv.id}" title="حذف الفاتورة نهائياً">🗑 حذف</button>` : ''}
                 </div>
               </div>`;
           }).join('')}
@@ -2830,7 +2981,7 @@
 
       gridHost.querySelectorAll('[data-open-inv]').forEach((card) => {
         card.onclick = (e) => {
-          if (e.target.closest('[data-rev-inv]') || e.target.closest('[data-edit-recv]')) return;
+          if (e.target.closest('[data-rev-inv]') || e.target.closest('[data-edit-recv]') || e.target.closest('[data-del-recv]')) return;
           stateObj.openedId = card.dataset.openInv;
           rerender();
           window.scrollTo({ top: 0, behavior: 'instant' });
@@ -2846,6 +2997,12 @@
         btn.onclick = (e) => {
           e.stopPropagation();
           openRevertInvoiceModal(btn.dataset.revInv, () => rerender());
+        };
+      });
+      gridHost.querySelectorAll('[data-del-recv]').forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          openDeleteInvoiceModal(btn.dataset.delRecv, () => rerender());
         };
       });
     };
@@ -5557,6 +5714,7 @@
                 : `<button type="button" class="btn btn-success btn-sm" id="de-det-done">✓ مشتغلة — نقل لفواتير مشتغلة</button>`}
               ${canRevertInvoice() ? `<button type="button" class="btn btn-outline btn-sm" id="de-det-edit">✎ تعديل</button>
               <button type="button" class="btn btn-danger-outline btn-sm" id="de-det-revert">↩ إرجاع لغير مستلمة</button>` : ''}
+              ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-sm" id="de-det-del">🗑 حذف</button>` : ''}
               <button type="button" class="btn btn-primary btn-sm" id="de-det-pdf">حفظ / طباعة PDF باسم المورد</button>
               <button type="button" class="btn btn-outline btn-sm" id="de-back-btn">← العودة إلى الإدخال</button>
             </div>
@@ -5573,6 +5731,12 @@
       if (deEdBtn) deEdBtn.onclick = () => openEditReceivedInvoiceModal(inv.id, () => renderDataEntry(mc));
       const deRevBtn = mc.querySelector('#de-det-revert');
       if (deRevBtn) deRevBtn.onclick = () => openRevertInvoiceModal(inv.id, () => {
+        dataEntryState.openedId = null;
+        setDocTitleForInvoice(null);
+        renderDataEntry(mc);
+      });
+      const deDelBtn = mc.querySelector('#de-det-del');
+      if (deDelBtn) deDelBtn.onclick = () => openDeleteInvoiceModal(inv.id, () => {
         dataEntryState.openedId = null;
         setDocTitleForInvoice(null);
         renderDataEntry(mc);
@@ -5715,6 +5879,7 @@
                   <button type="button" class="btn btn-outline btn-sm" data-de-open="${inv.id}">عرض</button>
                   ${canRevertInvoice() ? `<button type="button" class="btn btn-outline btn-sm" data-de-edit="${inv.id}" title="تعديل الفاتورة">✎ تعديل</button>` : ''}
                   ${canRevertInvoice() ? `<button type="button" class="btn btn-danger-outline btn-sm" data-de-rev="${inv.id}" title="استرجاع الفاتورة إلى غير مستلمة">↩ إرجاع</button>` : ''}
+                  ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-sm" data-de-del="${inv.id}" title="حذف الفاتورة نهائياً">🗑 حذف</button>` : ''}
                 </div>
               </div>`;
           }).join('')}
@@ -5732,6 +5897,9 @@
       });
       host.querySelectorAll('[data-de-rev]').forEach((btn) => {
         btn.onclick = () => openRevertInvoiceModal(btn.dataset.deRev, () => renderDataEntry(mc));
+      });
+      host.querySelectorAll('[data-de-del]').forEach((btn) => {
+        btn.onclick = () => openDeleteInvoiceModal(btn.dataset.deDel, () => renderDataEntry(mc));
       });
       host.querySelectorAll('[data-de-done]').forEach((btn) => {
         btn.onclick = async () => {
@@ -5888,6 +6056,7 @@
                     <div class="recv-inline">
                       <input type="number" min="1" max="${it.remainingQty}" step="1" class="recv-qty-input tabular" id="rq-${it.id}" data-recv-inp="${it.id}" placeholder="${noStock ? '0' : 'الكمية'}" ${noStock ? 'disabled' : ''} />
                       <button type="button" class="btn ${isDone ? 'btn-outline' : 'btn-success'} btn-sm" id="rbtn-${it.id}" data-recv-btn="${it.id}" ${noStock ? 'disabled' : ''} style="${isDone ? 'color:var(--success);border-color:var(--success-border);background:var(--success-bg);' : ''}">${isDone ? '✓ تم الاستلام' : 'استلام'}</button>
+                      ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-rec-item-del="${it.id}" title="حذف الصنف">🗑 حذف</button>` : ''}
                     </div>
                   </td>
                 </tr>`;
@@ -5901,6 +6070,9 @@
     el.querySelector('#rec-home-btn').onclick = () => go('home');
     el.querySelectorAll('[data-rec-gf]').forEach((btn) => {
       btn.onclick = () => { receiveGroupFilter = btn.dataset.recGf; renderReceiveItems(el); };
+    });
+    el.querySelectorAll('[data-rec-item-del]').forEach((btn) => {
+      btn.onclick = () => confirmDeleteItem(btn.dataset.recItemDel, () => renderReceiveItems(el));
     });
 
     el.querySelectorAll('[data-recv-inp]').forEach((inp) => {
@@ -6086,9 +6258,12 @@
                     <td>${esc(r.reason)}${r.details ? `<div class="muted" style="font-size:11.5px">${esc(r.details)}</div>` : ''}</td>
                     <td style="white-space:nowrap">${ageBadge}${loaded && r.handedOverByName ? `<div class="muted" style="font-size:10.5px">${esc(r.handedOverByName)} · ${fmtDT(r.handedOverAt)}</div>` : ''}</td>
                     <td>
-                      <button type="button" class="btn ${loaded ? 'btn-outline' : 'btn-success'} btn-xs" data-ret-handover="${r.id}">
-                        ${loaded ? 'إرجاع لمعلّق' : '✓ تم التحميل للمورد'}
-                      </button>
+                      <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">
+                        <button type="button" class="btn ${loaded ? 'btn-outline' : 'btn-success'} btn-xs" data-ret-handover="${r.id}">
+                          ${loaded ? 'إرجاع لمعلّق' : '✓ تم التحميل للمورد'}
+                        </button>
+                        ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-ret-del="${r.id}" title="حذف المرتجع">🗑 حذف</button>` : ''}
+                      </div>
                     </td>
                   </tr>`;
                 }).join('')}
@@ -6100,6 +6275,9 @@
 
     bindZoom(el);
     el.querySelector('#ret-home-btn').onclick = () => go('home');
+    el.querySelectorAll('[data-ret-del]').forEach((b) => {
+      b.onclick = () => confirmDeleteReturn(b.dataset.retDel, () => renderAddReturn(el));
+    });
     const nb = el.querySelector('#ret-notif-btn');
     if (nb && 'Notification' in window) {
       nb.onclick = async () => {
@@ -6532,7 +6710,7 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الواصل</th><th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th>${canCost ? '<th>التكلفة</th><th>قيمة المتبقي</th>' : ''}<th>صورة الصنف</th></tr></thead>
+            <thead><tr><th>الصنف</th><th>اسم المورد</th><th>الواصل</th><th>المستلم</th><th>المردود</th><th>المتبقي بالمخزون</th>${canCost ? '<th>التكلفة</th><th>قيمة المتبقي</th>' : ''}<th>صورة الصنف</th>${canDeleteRecords() ? '<th>حذف</th>' : ''}</tr></thead>
             <tbody>
               ${list.map((it) => {
                 const c = invCostVal(it);
@@ -6547,6 +6725,7 @@
                   <td class="tabular"><strong style="color:var(--brand-red-dark);font-size:15px">${fmtNum(it.remainingQty)}</strong></td>
                   ${canCost ? `<td class="tabular">${fmtCost(c)}</td><td class="tabular"><strong>${fmtCost(val)}</strong></td>` : ''}
                   <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
+                  ${canDeleteRecords() ? `<td><button type="button" class="btn btn-danger-outline btn-xs" data-rs-del="${it.id}">🗑 حذف</button></td>` : ''}
                 </tr>`;
               }).join('')}
             </tbody>
@@ -6555,6 +6734,9 @@
       </div>`;
     el.querySelector('#rs-q').oninput = (e) => { stockSearch = e.target.value; renderReportStock(el); };
     el.querySelector('#rs-pdf').onclick = () => printStockPDF(list);
+    el.querySelectorAll('[data-rs-del]').forEach((b) => {
+      b.onclick = () => confirmDeleteItem(b.dataset.rsDel, () => renderReportStock(el));
+    });
     el.querySelector('#rs-csv').onclick = () => {
       const headers = ['رقم الصنف', 'اسم الصنف', 'اسم المورد', 'الفاتورة', 'الواصل', 'المستلم', 'المردود', 'المتبقي'];
       if (canCost) headers.push('التكلفة', 'قيمة المتبقي');
@@ -6597,9 +6779,9 @@
         <div class="panel-header"><h3 class="panel-title">تقرير الأصناف المستلمة وغير المستلمة</h3></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>الصنف</th><th>صورة الصنف</th><th>اسم المورد</th><th>الواصل للمخازن</th><th>المستلم</th><th>المتبقي بالمخزن</th><th>الحالة</th></tr></thead>
+            <thead><tr><th>الصنف</th><th>صورة الصنف</th><th>اسم المورد</th><th>الواصل للمخازن</th><th>المستلم</th><th>المتبقي بالمخزن</th><th>الحالة</th>${canDeleteRecords() ? '<th>حذف</th>' : ''}</tr></thead>
             <tbody>
-              ${list.length === 0 ? `<tr><td colspan="7" class="empty-state">لا توجد أصناف في هذا البند.</td></tr>` : list.map((it) => {
+              ${list.length === 0 ? `<tr><td colspan="${canDeleteRecords() ? 8 : 7}" class="empty-state">لا توجد أصناف في هذا البند.</td></tr>` : list.map((it) => {
                 const st = isItemRec(it)
                   ? '<span class="badge badge-success">مستلمة</span>'
                   : '<span class="badge badge-red">غير مستلمة</span>';
@@ -6612,6 +6794,7 @@
                     <td class="tabular"><strong style="color:var(--success)">${fmtNum(it.receivedQty || 0)}</strong></td>
                     <td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(it.remainingQty)}</strong></td>
                     <td>${st}</td>
+                    ${canDeleteRecords() ? `<td><button type="button" class="btn btn-danger-outline btn-xs" data-rrs-item-del="${it.id}">🗑 حذف</button></td>` : ''}
                   </tr>`;
               }).join('')}
             </tbody>
@@ -6624,7 +6807,7 @@
           <div class="panel-header"><h3 class="panel-title">سجل عمليات الاستلام (${state.receipts.length})</h3></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>الصنف</th><th>المورد</th><th>الكمية المستلمة</th><th>المستلم بواسطة</th><th>التاريخ والوقت</th></tr></thead>
+              <thead><tr><th>الصنف</th><th>المورد</th><th>الكمية المستلمة</th><th>المستلم بواسطة</th><th>التاريخ والوقت</th>${canDeleteRecords() ? '<th>حذف</th>' : ''}</tr></thead>
               <tbody>
                 ${state.receipts.map((r) => `
                   <tr>
@@ -6633,6 +6816,7 @@
                     <td class="tabular"><span class="badge badge-success">-${fmtNum(r.qty)}</span></td>
                     <td>${esc(r.byName)}</td>
                     <td style="font-size:12px">${fmtDT(r.createdAt)}</td>
+                    ${canDeleteRecords() ? `<td><button type="button" class="btn btn-danger-outline btn-xs" data-rrs-rc-del="${r.id}">🗑 حذف</button></td>` : ''}
                   </tr>`).join('')}
               </tbody>
             </table>
@@ -6642,6 +6826,12 @@
 
     el.querySelectorAll('[data-sf]').forEach((b) => {
       b.onclick = () => { recStatusFilter = b.dataset.sf; renderReportRecStatus(el); };
+    });
+    el.querySelectorAll('[data-rrs-item-del]').forEach((b) => {
+      b.onclick = () => confirmDeleteItem(b.dataset.rrsItemDel, () => renderReportRecStatus(el));
+    });
+    el.querySelectorAll('[data-rrs-rc-del]').forEach((b) => {
+      b.onclick = () => confirmDeleteReceipt(b.dataset.rrsRcDel, () => renderReportRecStatus(el));
     });
     el.querySelector('#rs-rec-pdf').onclick = () => printRecStatusPDF(list);
     bindZoom(el);
@@ -6669,9 +6859,9 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>الصنف</th><th>الباركود</th><th>صورة الصنف</th><th>اسم التاجر</th><th>الكمية</th><th>أسباب المرتجع</th><th>التحميل للمورد</th><th>بواسطة / التاريخ</th></tr></thead>
+            <thead><tr><th>الصنف</th><th>الباركود</th><th>صورة الصنف</th><th>اسم التاجر</th><th>الكمية</th><th>أسباب المرتجع</th><th>التحميل للمورد</th><th>بواسطة / التاريخ</th>${canDeleteRecords() ? '<th>حذف</th>' : ''}</tr></thead>
             <tbody>
-              ${state.returns.length === 0 ? `<tr><td colspan="8" class="empty-state">لا توجد أصناف مردودة مسجلة</td></tr>` : state.returns.map((r) => {
+              ${state.returns.length === 0 ? `<tr><td colspan="${canDeleteRecords() ? 9 : 8}" class="empty-state">لا توجد أصناف مردودة مسجلة</td></tr>` : state.returns.map((r) => {
                 const loaded = isReturnLoaded(r);
                 const d = daysSince(r.createdAt);
                 const stBadge = loaded
@@ -6687,6 +6877,7 @@
                   <td><strong>${esc(r.reason)}</strong>${r.details ? `<div class="muted" style="font-size:11.5px">${esc(r.details)}</div>` : ''}</td>
                   <td style="white-space:nowrap">${stBadge}</td>
                   <td style="font-size:12px">${esc(r.byName || '')}<div class="muted">${fmtDT(r.createdAt)}</div></td>
+                  ${canDeleteRecords() ? `<td><button type="button" class="btn btn-danger-outline btn-xs" data-rr-del="${r.id}">🗑 حذف</button></td>` : ''}
                 </tr>`;
               }).join('')}
             </tbody>
@@ -6695,6 +6886,9 @@
       </div>
     `;
     el.querySelector('#ret-pdf-btn').onclick = () => printReturnsPDF();
+    el.querySelectorAll('[data-rr-del]').forEach((b) => {
+      b.onclick = () => confirmDeleteReturn(b.dataset.rrDel, () => renderReportReturns(el));
+    });
     bindZoom(el);
   }
 
@@ -6735,7 +6929,12 @@
                     <td class="tabular">${fmtNum(itemsCount)}</td>
                     <td>${isDone ? '<span class="badge badge-success">✓ مشتغلة</span>' : '<span class="badge badge-warning">غير مشتغلة</span>'}</td>
                     <td style="font-size:12px">${isDone && inv.entryDoneByName ? `${esc(inv.entryDoneByName)}${inv.entryDoneAt ? `<div class="muted">${fmtDT(inv.entryDoneAt)}</div>` : ''}` : '—'}</td>
-                    <td><button type="button" class="btn btn-outline btn-xs" data-es-open="${inv.id}">فتح</button></td>
+                    <td>
+                      <div style="display:flex;gap:5px;flex-wrap:wrap">
+                        <button type="button" class="btn btn-outline btn-xs" data-es-open="${inv.id}">فتح</button>
+                        ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-es-del="${inv.id}">🗑 حذف</button>` : ''}
+                      </div>
+                    </td>
                   </tr>`;
               }).join('')}
             </tbody>
@@ -6754,6 +6953,9 @@
         reportTab = 'invoices';
         renderReports(document.getElementById('main-content'));
       };
+    });
+    el.querySelectorAll('[data-es-del]').forEach((b) => {
+      b.onclick = () => openDeleteInvoiceModal(b.dataset.esDel, () => renderReportEntryStatus(el));
     });
     el.querySelector('#es-pdf-btn').onclick = () => printEntryStatusPDF(list);
   }

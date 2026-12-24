@@ -1,6 +1,6 @@
-const CACHE_NAME = 'forsah-wms-v39';
+const CACHE_NAME = 'forsah-wms-v40';
 const CORE_ASSETS = [
-  './', './index.html', './style.css?v=39', './app.js?v=39', './manifest.json?v=39',
+  './', './index.html', './style.css?v=40', './app.js?v=40', './manifest.json?v=40',
   './assets/logo.png', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon.png'
 ];
 
