@@ -1,11 +1,12 @@
 /* ==========================================================================
-   مركز فرصة للتخفيضات — خادم الشبكة المحلية (LAN) مع مزامنة سحابية تلقائية
-   Pure Node.js (Zero npm dependencies) | Atomic JSON Storage | Auto Supabase Bridge
+   Fursa Discounts Center - Local LAN Server with Smart Cloud Bridge
+   Pure Node.js (Zero npm dependencies) | Works on Node 12-22+ | Atomic JSON
    ========================================================================== */
 'use strict';
 
 const http = require('http');
 const https = require('https');
+const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -18,12 +19,12 @@ const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 const STATE_FILE = path.join(DATA_DIR, 'fursa-state.json');
 const CERT_DIR = path.join(__dirname, 'cert');
 
-// Same Supabase cloud config as app.js (for automatic LAN <-> Cloud bridge when internet exists)
 const SUPABASE_URL = 'https://bxcumswinibtcacbjnuy.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Nv97SfaJjhEUdNYbR1W4yA_G5sv9_wU';
 const SUPABASE_TABLE = 'fursa_state';
 const SUPABASE_ROW_ID = 'main';
 const CLOUD_SYNC_ENABLED = process.env.DISABLE_CLOUD !== '1';
+const CLOUD_TIMEOUT_MS = Number(process.env.CLOUD_TIMEOUT_MS || 90000);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -217,10 +218,18 @@ function mergeSnapshots(serverSnap, localSnap) {
   };
 }
 
+function snapSummary(s) {
+  if (!s) return 'empty';
+  return `invoices=${(s.invoices || []).length}, items=${(s.items || []).length}, requested=${(s.requestedItems || []).length}, barcodes=${(s.barcodeQueue || []).length}, users=${(s.users || []).length}`;
+}
+
 /* ---------- Atomic Local Persistence ---------- */
 let stored = { updatedAt: '', snapshot: null };
+let localDirty = false;
+let lastCloudUpdatedAt = '';
 let cloudOnline = false;
 let lastCloudSyncAt = '';
+let lastCloudError = '';
 let cloudSyncBusy = false;
 let cloudPushTimer = null;
 
@@ -233,6 +242,9 @@ function loadStored() {
           updatedAt: parsed.updatedAt || '',
           snapshot: parsed.snapshot || null,
         };
+        if (stored.snapshot) {
+          console.log(`[LOCAL] Loaded saved data: ${snapSummary(stored.snapshot)}`);
+        }
       }
     }
   } catch (err) {
@@ -244,11 +256,17 @@ function saveStored(snapshot) {
   const now = new Date().toISOString();
   stored = { updatedAt: now, snapshot };
   const payload = JSON.stringify(stored);
-  const tmpFile = `${STATE_FILE}.tmp`;
-  fs.writeFileSync(tmpFile, payload, 'utf8');
-  fs.renameSync(tmpFile, STATE_FILE);
+  try {
+    const tmpFile = `${STATE_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, payload, 'utf8');
+    fs.renameSync(tmpFile, STATE_FILE);
+  } catch (err) {
+    // Fallback for OneDrive temporary file locking on Windows
+    try { fs.writeFileSync(STATE_FILE, payload, 'utf8'); } catch (e2) {
+      console.error('[LOCAL] Save failed:', e2.message);
+    }
+  }
 
-  // One automatic backup per day
   try {
     const day = now.slice(0, 10);
     const bakFile = path.join(BACKUP_DIR, `fursa-${day}.json`);
@@ -258,55 +276,131 @@ function saveStored(snapshot) {
 
 loadStored();
 
-/* ---------- Optional Automatic Cloud (Supabase) Bridge ---------- */
-async function syncWithCloud() {
-  if (!CLOUD_SYNC_ENABLED || cloudSyncBusy || typeof fetch !== 'function') return;
-  cloudSyncBusy = true;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12000);
-  try {
-    const getUrl = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${SUPABASE_ROW_ID}&select=payload,updated_at`;
-    const r = await fetch(getUrl, {
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-      },
-      signal: ctrl.signal,
+/* ---------- Built-in HTTPS Client (Works on ALL Node versions + gzip + 90s timeout) ---------- */
+function httpsRequest(fullUrl, options = {}, bodyBuf = null) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(fullUrl);
+    const headers = Object.assign({
+      'Accept-Encoding': 'gzip, deflate',
+    }, options.headers || {});
+    if (bodyBuf) headers['Content-Length'] = Buffer.byteLength(bodyBuf);
+
+    const req = https.request({
+      protocol: u.protocol,
+      hostname: u.hostname,
+      port: u.port || 443,
+      path: u.pathname + u.search,
+      method: options.method || 'GET',
+      headers,
+      timeout: CLOUD_TIMEOUT_MS,
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        let buf = Buffer.concat(chunks);
+        try {
+          const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+          if (enc === 'gzip') buf = zlib.gunzipSync(buf);
+          else if (enc === 'deflate') buf = zlib.inflateSync(buf);
+        } catch (err) {
+          return reject(new Error('Decompress failed: ' + err.message));
+        }
+        resolve({ status: res.statusCode || 0, body: buf.toString('utf8') });
+      });
     });
-    if (!r.ok) throw new Error(`Supabase GET ${r.status}`);
-    const rows = await r.json();
-    const cloudSnap = Array.isArray(rows) && rows[0] && rows[0].payload ? rows[0].payload : null;
-    if (!cloudSnap && !stored.snapshot) {
+
+    req.on('timeout', () => {
+      req.destroy(new Error(`Timeout after ${Math.round(CLOUD_TIMEOUT_MS / 1000)}s`));
+    });
+    req.on('error', reject);
+    if (bodyBuf) req.write(bodyBuf);
+    req.end();
+  });
+}
+
+/* ---------- Smart Cloud (Supabase) Bridge ---------- */
+async function syncWithCloud(forceDownload = false) {
+  if (!CLOUD_SYNC_ENABLED || cloudSyncBusy) return;
+  cloudSyncBusy = true;
+  const authHeaders = {
+    apikey: SUPABASE_KEY,
+    Authorization: `Bearer ${SUPABASE_KEY}`,
+  };
+  try {
+    // Step 1: Tiny metadata check (~100 bytes) to avoid re-downloading 7+ MB when nothing changed
+    const metaUrl = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${SUPABASE_ROW_ID}&select=updated_at`;
+    const metaRes = await httpsRequest(metaUrl, { headers: authHeaders });
+    if (metaRes.status < 200 || metaRes.status >= 300) {
+      throw new Error(`Supabase meta HTTP ${metaRes.status}`);
+    }
+    const metaRows = JSON.parse(metaRes.body || '[]');
+    const cloudUpdatedAt = (Array.isArray(metaRows) && metaRows[0] && metaRows[0].updated_at) || '';
+
+    const needDownload = forceDownload || !stored.snapshot || (cloudUpdatedAt && cloudUpdatedAt !== lastCloudUpdatedAt);
+    if (!needDownload && !localDirty) {
       cloudOnline = true;
+      lastCloudError = '';
       lastCloudSyncAt = new Date().toISOString();
       return;
     }
-    const merged = mergeSnapshots(cloudSnap, stored.snapshot);
-    saveStored(merged);
 
-    const postUrl = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}`;
-    const pr = await fetch(postUrl, {
-      method: 'POST',
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=minimal',
-      },
-      body: JSON.stringify({
+    let cloudSnap = null;
+    if (needDownload) {
+      console.log('[CLOUD] Downloading latest data from Supabase (please wait)...');
+      const getUrl = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${SUPABASE_ROW_ID}&select=payload,updated_at`;
+      const getRes = await httpsRequest(getUrl, { headers: authHeaders });
+      if (getRes.status < 200 || getRes.status >= 300) {
+        throw new Error(`Supabase GET HTTP ${getRes.status}`);
+      }
+      const mb = (Buffer.byteLength(getRes.body, 'utf8') / (1024 * 1024)).toFixed(2);
+      const rows = JSON.parse(getRes.body || '[]');
+      cloudSnap = Array.isArray(rows) && rows[0] && rows[0].payload ? rows[0].payload : null;
+      if (Array.isArray(rows) && rows[0] && rows[0].updated_at) {
+        lastCloudUpdatedAt = rows[0].updated_at;
+      }
+      console.log(`[CLOUD] Downloaded ${mb} MB -> ${snapSummary(cloudSnap)}`);
+    }
+
+    if (cloudSnap) {
+      const merged = mergeSnapshots(cloudSnap, stored.snapshot);
+      saveStored(merged);
+      console.log(`[CLOUD] Local data updated OK: ${snapSummary(merged)}`);
+    }
+
+    // Step 2: Only upload back to Supabase when local devices actually made changes
+    if (localDirty && stored.snapshot) {
+      console.log('[CLOUD] Uploading local changes to Supabase...');
+      const nowIso = new Date().toISOString();
+      const postUrl = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}`;
+      const bodyBuf = Buffer.from(JSON.stringify({
         id: SUPABASE_ROW_ID,
-        payload: merged,
-        updated_at: new Date().toISOString(),
-      }),
-      signal: ctrl.signal,
-    });
-    if (!pr.ok) throw new Error(`Supabase POST ${pr.status}`);
+        payload: stored.snapshot,
+        updated_at: nowIso,
+      }), 'utf8');
+      const pr = await httpsRequest(postUrl, {
+        method: 'POST',
+        headers: {
+          ...authHeaders,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        },
+      }, bodyBuf);
+      if (pr.status < 200 || pr.status >= 300) {
+        throw new Error(`Supabase POST HTTP ${pr.status}`);
+      }
+      localDirty = false;
+      lastCloudUpdatedAt = nowIso;
+      console.log('[CLOUD] Upload complete! Local and Cloud match.');
+    }
+
     cloudOnline = true;
+    lastCloudError = '';
     lastCloudSyncAt = new Date().toISOString();
-  } catch {
+  } catch (err) {
     cloudOnline = false;
+    lastCloudError = err.message || String(err);
+    console.error('[CLOUD] Sync failed (LAN still works offline):', lastCloudError);
   } finally {
-    clearTimeout(timer);
     cloudSyncBusy = false;
   }
 }
@@ -314,7 +408,7 @@ async function syncWithCloud() {
 function scheduleCloudPush() {
   if (!CLOUD_SYNC_ENABLED) return;
   clearTimeout(cloudPushTimer);
-  cloudPushTimer = setTimeout(() => { syncWithCloud(); }, 4000);
+  cloudPushTimer = setTimeout(() => { syncWithCloud(false); }, 4000);
 }
 
 /* ---------- Network Helpers ---------- */
@@ -328,7 +422,11 @@ function getLanUrls(proto) {
       }
     }
   }
-  return urls;
+  // Prefer 192.168.1.x first, then other 192.168.x.x, then others
+  return urls.sort((a, b) => {
+    const score = (u) => (u.includes('://192.168.1.') ? 0 : u.includes('://192.168.') ? 1 : u.includes('://10.') ? 2 : 3);
+    return score(a) - score(b);
+  });
 }
 
 function readBody(req, maxBytes = 60 * 1024 * 1024) {
@@ -381,24 +479,37 @@ async function handleRequest(req, res) {
     return;
   }
 
-  // LAN health & info endpoint
   if (pathname === '/api/info') {
     sendJSON(res, 200, {
       ok: true,
       mode: 'local-lan',
       proto,
       port: PORT,
+      nodeVersion: process.version,
       lanUrls: getLanUrls(proto),
       hasSnapshot: Boolean(stored.snapshot),
+      summary: snapSummary(stored.snapshot),
       updatedAt: stored.updatedAt,
       cloudEnabled: CLOUD_SYNC_ENABLED,
       cloudOnline,
       lastCloudSyncAt,
+      lastCloudError,
+      localDirty,
     });
     return;
   }
 
-  // Main sync endpoint (same contract as Cloudflare Worker)
+  if (pathname === '/api/pull-cloud') {
+    await syncWithCloud(true);
+    sendJSON(res, 200, {
+      ok: cloudOnline,
+      summary: snapSummary(stored.snapshot),
+      lastCloudSyncAt,
+      lastCloudError,
+    });
+    return;
+  }
+
   if (pathname === '/sync') {
     if (req.method === 'GET') {
       sendJSON(res, 200, {
@@ -421,6 +532,7 @@ async function handleRequest(req, res) {
         }
         const merged = mergeSnapshots(stored.snapshot, incoming);
         saveStored(merged);
+        localDirty = true;
         scheduleCloudPush();
         sendJSON(res, 200, {
           ok: true,
@@ -438,9 +550,7 @@ async function handleRequest(req, res) {
     return;
   }
 
-  // Static app files (served straight from parent folder, safe against path traversal)
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  // Block serving local-server data/certs or .git
   if (rel.startsWith('local-server/data') || rel.startsWith('local-server/cert') || rel.startsWith('.git')) {
     res.writeHead(403);
     res.end('Forbidden');
@@ -478,9 +588,9 @@ const server = useHttps
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
-    console.error(`\n[خطأ] المنفذ ${PORT} مستخدم حالياً. أغلق نافذة الخادم السابقة أو غيّر PORT.\n`);
+    console.error(`\n[ERROR] Port ${PORT} is already in use. Close the previous server window first.\n`);
   } else {
-    console.error('[خطأ]', err.message);
+    console.error('[ERROR]', err.message);
   }
   process.exit(1);
 });
@@ -488,24 +598,21 @@ server.on('error', (err) => {
 server.listen(PORT, '0.0.0.0', () => {
   const urls = getLanUrls(proto);
   console.log('\n==============================================================');
-  console.log('   مركز فرصة للتخفيضات — خادم الشبكة المحلية (يعمل بدون إنترنت)');
+  console.log('   FURSA WAREHOUSE - LOCAL LAN SERVER (Node ' + process.version + ')');
   console.log('==============================================================');
-  console.log(`\n على هذا الكمبيوتر:  ${proto}://localhost:${PORT}`);
+  console.log(` On this PC:       ${proto}://localhost:${PORT}`);
   if (urls.length) {
-    console.log('\n افتح أحد هذه الروابط على جوالات الموظفين المتصلة بنفس الواي فاي:');
-    urls.forEach((u) => console.log(`   👉  ${u}`));
-    console.log('\n رابط شاشة «متميزين فرصة 🏆» على الشبكة المحلية:');
-    console.log(`   🏆  ${urls[0]}/?display=stars`);
-  } else {
-    console.log('\n [تنبيه] لم يتم العثور على شبكة Wi-Fi/LAN متصلة حالياً.');
+    console.log('\n Open on phones connected to the same Wi-Fi:');
+    urls.forEach((u) => console.log(`   -> ${u}`));
+    console.log(`\n TV Stars Display: ${urls[0]}/?display=stars`);
   }
-  console.log('\n المزامنة مع السحابة:', CLOUD_SYNC_ENABLED ? 'مفعّلة تلقائياً عند توفر الإنترنت' : 'معطّلة (محلي فقط)');
-  console.log(' مكان حفظ البيانات:', STATE_FILE);
-  console.log(' لإيقاف الخادم اضغط Ctrl+C أو أغلق هذه النافذة.\n');
+  console.log(`\n Cloud bridge:     ${CLOUD_SYNC_ENABLED ? 'ON (timeout ' + Math.round(CLOUD_TIMEOUT_MS / 1000) + 's, auto-sync)' : 'OFF (LAN only)'}`);
+  console.log(` Data file:        ${STATE_FILE}`);
+  console.log(' Keep this window open (minimize it). Press Ctrl+C to stop.');
   console.log('==============================================================\n');
 
   if (CLOUD_SYNC_ENABLED) {
-    syncWithCloud();
-    setInterval(syncWithCloud, 60000);
+    syncWithCloud(true);
+    setInterval(() => syncWithCloud(false), 60000);
   }
 });
