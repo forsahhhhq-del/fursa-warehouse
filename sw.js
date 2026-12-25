@@ -1,6 +1,6 @@
-const CACHE_NAME = 'forsah-wms-v41';
+const CACHE_NAME = 'forsah-wms-v42';
 const CORE_ASSETS = [
-  './', './index.html', './style.css?v=41', './app.js?v=41', './manifest.json?v=41',
+  './', './index.html', './style.css?v=42', './app.js?v=42', './manifest.json?v=42',
   './assets/logo.png', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon.png'
 ];
 
@@ -25,8 +25,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return;
 
-  // Always check version.json live without caching
-  if (url.pathname.endsWith('/version.json')) {
+  // Always bypass cache for version check and local LAN sync/API endpoints
+  if (url.pathname.endsWith('/version.json') || url.pathname === '/sync' || url.pathname.startsWith('/api/')) {
     e.respondWith(fetch(e.request, { cache: 'no-store' }));
     return;
   }

@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 41;
+  const APP_VERSION = 42;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -467,7 +467,20 @@
 
   const invStatus = (inv) => (inv && inv.status === 'pending' ? 'pending' : 'received');
   const invEntryStatus = (inv) => (inv && inv.entryStatus === 'done' ? 'done' : 'pending');
-  const isOnline = () => navigator.onLine && !simOffline;
+  const isLocalLanOrigin = () => {
+    try {
+      const h = (location.hostname || '').toLowerCase();
+      if (!location.protocol.startsWith('http')) return false;
+      if (h === 'localhost' || h === '127.0.0.1' || h.endsWith('.local')) return true;
+      if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+      if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+      if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+    } catch {}
+    return false;
+  };
+  let lanReachable = false;
+  let lanCloudOnline = false;
+  const isOnline = () => !simOffline && (navigator.onLine || (isLocalLanOrigin() && lanReachable));
   const getRole = (id) => state.roles.find((r) => r.id === id) || { id: '', name: 'غير محدد', permissions: [] };
   const getUserPerms = (u) => Array.isArray(u?.permissions) ? u.permissions : getRole(u?.roleId).permissions;
   const userHasViewInvoices = (u, perms) => {
@@ -513,9 +526,16 @@
 
   function getActiveSyncMode() {
     if (state && state.syncUrl && state.syncUrl.trim()) return 'custom';
+    if (isLocalLanOrigin()) return 'local-lan';
     if (SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY) return 'supabase';
     return 'none';
   }
+  const getSyncEndpointUrl = () => {
+    const mode = getActiveSyncMode();
+    if (mode === 'custom') return state.syncUrl.trim();
+    if (mode === 'local-lan') return `${location.origin}/sync`;
+    return '';
+  };
 
   function mergeById(a = [], b = [], deletedIds = []) {
     const delSet = new Set(deletedIds || []);
@@ -825,7 +845,7 @@
 
   async function pullSyncFromServer(forceRender = false) {
     const mode = getActiveSyncMode();
-    if (mode === 'none' || !isOnline()) return false;
+    if (mode === 'none' || simOffline || (mode !== 'local-lan' && !navigator.onLine)) return false;
     if (syncInFlight && activeSyncPromise) {
       await activeSyncPromise;
       return true;
@@ -843,9 +863,14 @@
             return true;
           }
         } else {
-          const res = await fetch(state.syncUrl.trim(), { cache: 'no-store' });
+          const endpoint = getSyncEndpointUrl();
+          const res = await fetch(endpoint, { cache: 'no-store' });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json().catch(() => null);
+          if (mode === 'local-lan') {
+            lanReachable = true;
+            lanCloudOnline = Boolean(data && data.cloudOnline);
+          }
           serverSnap = data && data.snapshot ? data.snapshot : null;
         }
         if (serverSnap) {
@@ -883,6 +908,7 @@
         updateNetUI();
         return true;
       } catch {
+        if (mode === 'local-lan') { lanReachable = false; updateNetUI(); }
         return false;
       } finally {
         syncInFlight = false;
@@ -894,7 +920,7 @@
 
   async function pushSyncToServer(silent = true) {
     const mode = getActiveSyncMode();
-    if (mode === 'none' || !isOnline() || syncInFlight) return false;
+    if (mode === 'none' || simOffline || (mode !== 'local-lan' && !navigator.onLine) || syncInFlight) return false;
     syncInFlight = true;
     try {
       if (mode === 'supabase') {
@@ -903,7 +929,8 @@
         await upsertSupabaseSnapshot(merged);
         applyMergedSnapshot(merged);
       } else {
-        const res = await fetch(state.syncUrl.trim(), {
+        const endpoint = getSyncEndpointUrl();
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -914,16 +941,21 @@
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json().catch(() => null);
+        if (mode === 'local-lan') {
+          lanReachable = true;
+          lanCloudOnline = Boolean(data && data.cloudOnline);
+        }
         if (data && data.snapshot) applyMergedSnapshot(data.snapshot);
       }
       state.syncQueue = [];
       lastSyncedAt = new Date().toISOString();
       await persistState();
       updateNetUI();
-      if (!silent) toast('تمت المزامنة بنجاح مع جميع الأجهزة', 'success');
+      if (!silent) toast(mode === 'local-lan' ? 'تمت المزامنة بنجاح عبر الشبكة المحلية' : 'تمت المزامنة بنجاح مع جميع الأجهزة', 'success');
       return true;
     } catch (err) {
-      if (!silent) toast(`تعذر الاتصال بالسحابة (${err.message}) — العمليات محفوظة محلياً`, 'error');
+      if (mode === 'local-lan') { lanReachable = false; updateNetUI(); }
+      if (!silent) toast(`تعذر الاتصال بالخادم (${err.message}) — العمليات محفوظة محلياً`, 'error');
       return false;
     } finally {
       syncInFlight = false;
@@ -936,21 +968,36 @@
       state.syncQueue.push({ id: uid('op'), txt, by: currentUser?.name || '', at: new Date().toISOString() });
     }
     updateNetUI();
-    if (isOnline() && hasSync) {
+    if ((isOnline() || getActiveSyncMode() === 'local-lan') && !simOffline && hasSync) {
       setTimeout(() => { pushSyncToServer(true); }, 180);
     }
   }
 
   function updateNetUI() {
+    const mode = getActiveSyncMode();
     const on = isOnline();
     const cnt = state ? state.syncQueue.length : 0;
-    const synced = getActiveSyncMode() !== 'none';
-    const full = on
-      ? (cnt > 0 ? `متصل بالسحابة · جاري مزامنة ${cnt} عملية` : (synced ? 'متصل ومتزامن بين جميع الأجهزة' : 'متصل بالشبكة · العمليات المعلقة: 0'))
-      : `وضع بدون إنترنت · العمليات المعلقة: ${cnt}`;
-    const short = on
-      ? (cnt > 0 ? `متصل · ${cnt} معلّق` : (synced ? 'متصل · متزامن' : 'متصل · 0 معلّق'))
-      : `أوفلاين · ${cnt} معلّق`;
+    const synced = mode !== 'none';
+    let full = '';
+    let short = '';
+    if (mode === 'local-lan') {
+      if (on) {
+        full = cnt > 0
+          ? `متصل بالشبكة المحلية · جاري مزامنة ${cnt} عملية`
+          : (lanCloudOnline ? 'متصل بالشبكة المحلية + السحابة تلقائياً' : 'متصل بالشبكة المحلية (بدون إنترنت — المزامنة شغّالة)');
+        short = cnt > 0 ? `محلية · ${cnt} معلّق` : (lanCloudOnline ? 'محلية + سحابة' : 'شبكة محلية');
+      } else {
+        full = `انقطع الاتصال بخادم الشبكة المحلية · العمليات المعلقة: ${cnt}`;
+        short = `أوفلاين · ${cnt} معلّق`;
+      }
+    } else {
+      full = on
+        ? (cnt > 0 ? `متصل بالسحابة · جاري مزامنة ${cnt} عملية` : (synced ? 'متصل ومتزامن بين جميع الأجهزة' : 'متصل بالشبكة · العمليات المعلقة: 0'))
+        : `وضع بدون إنترنت · العمليات المعلقة: ${cnt}`;
+      short = on
+        ? (cnt > 0 ? `متصل · ${cnt} معلّق` : (synced ? 'متصل · متزامن' : 'متصل · 0 معلّق'))
+        : `أوفلاين · ${cnt} معلّق`;
+    }
     const ld = document.getElementById('login-status-dot');
     const lt = document.getElementById('login-status-text');
     const td = document.getElementById('topbar-status-dot');
@@ -1988,13 +2035,15 @@
       <div class="panel">
         <div class="panel-header">
           <h3 class="panel-title">العمل بدون إنترنت والمزامنة بين أجهزة الموظفين</h3>
-          <span class="badge ${getActiveSyncMode() !== 'none' ? 'badge-success' : 'badge-warning'}">${getActiveSyncMode() === 'supabase' ? 'متصل تلقائياً بسحابة مركز فرصة' : (getActiveSyncMode() === 'custom' ? 'خادم مزامنة مخصص' : 'وضع محلي فقط')}</span>
+          <span class="badge ${getActiveSyncMode() !== 'none' ? 'badge-success' : 'badge-warning'}">${getActiveSyncMode() === 'local-lan' ? (lanCloudOnline ? 'متصل بالشبكة المحلية + السحابة' : 'متصل بالشبكة المحلية (بدون إنترنت)') : (getActiveSyncMode() === 'supabase' ? 'متصل تلقائياً بسحابة مركز فرصة' : (getActiveSyncMode() === 'custom' ? 'خادم مزامنة مخصص' : 'وضع محلي فقط'))}</span>
         </div>
         <div class="panel-body">
-          <div class="notice-box" style="margin-bottom:12px;${getActiveSyncMode() === 'supabase' ? 'background:#ecfdf5;border-color:#a7f3d0;color:#065f46;' : ''}">
-            ${getActiveSyncMode() === 'supabase'
-              ? 'جميع جوالات وأجهزة الموظفين مربوطة <strong>تلقائياً</strong> بنفس قاعدة البيانات السحابية. يعمل التطبيق أيضاً <strong>بدون إنترنت</strong> ويرفع التعديلات فور عودة الشبكة.'
-              : 'يعمل التطبيق على <strong>جميع جوالات وأجهزة الموظفين</strong> (Android و iPhone والحاسوب) ويفتح <strong>بدون إنترنت</strong> مع حفظ العمليات والصور محلياً في IndexedDB.'}
+          <div class="notice-box" style="margin-bottom:12px;${getActiveSyncMode() === 'supabase' || getActiveSyncMode() === 'local-lan' ? 'background:#ecfdf5;border-color:#a7f3d0;color:#065f46;' : ''}">
+            ${getActiveSyncMode() === 'local-lan'
+              ? `التطبيق متصل تلقائياً بـ <strong>خادم الشبكة المحلية (${esc(location.origin)})</strong> — جميع الأجهزة على نفس الواي فاي تتزامن فوراً <strong>حتى بدون إنترنت</strong>، وعند توفر الإنترنت تتم المزامنة مع السحابة تلقائياً.`
+              : (getActiveSyncMode() === 'supabase'
+                ? 'جميع جوالات وأجهزة الموظفين مربوطة <strong>تلقائياً</strong> بنفس قاعدة البيانات السحابية. يعمل التطبيق أيضاً <strong>بدون إنترنت</strong> ويرفع التعديلات فور عودة الشبكة.'
+                : 'يعمل التطبيق على <strong>جميع جوالات وأجهزة الموظفين</strong> (Android و iPhone والحاسوب) ويفتح <strong>بدون إنترنت</strong> مع حفظ العمليات والصور محلياً في IndexedDB.')}
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
             <input id="up-sync-url" class="form-control" style="flex:1;min-width:220px;direction:ltr" placeholder="اتركه فارغاً لاستخدام السحابة المدمجة تلقائياً" value="${esc(state.syncUrl || '')}" />
@@ -8160,8 +8209,9 @@
     await persistState();
     resetDraftInv();
 
-    // Auto-pull latest shared data from Supabase (or custom syncUrl) when online
-    if (isOnline() && getActiveSyncMode() !== 'none') {
+    // Auto-pull latest shared data from Supabase, custom syncUrl, or local LAN server
+    const canTrySync = () => !simOffline && getActiveSyncMode() !== 'none' && (isOnline() || getActiveSyncMode() === 'local-lan');
+    if (canTrySync()) {
       if (state.syncQueue.length > 0) {
         pushSyncToServer(true).then(() => { if (currentUser && !isEditingForm()) { renderTopNav(); renderMain(); } });
       } else {
@@ -8169,19 +8219,20 @@
       }
     }
 
-    // Keep phones automatically in sync when app returns to foreground or every 25 seconds
+    // Keep phones automatically in sync when app returns to foreground or periodically
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && isOnline() && getActiveSyncMode() !== 'none') {
+      if (document.visibilityState === 'visible' && canTrySync()) {
         if (state.syncQueue.length > 0) pushSyncToServer(true);
         else pullSyncFromServer(false);
       }
     });
+    const syncPollMs = getActiveSyncMode() === 'local-lan' ? 10000 : 25000;
     setInterval(() => {
-      if (document.visibilityState === 'visible' && isOnline() && getActiveSyncMode() !== 'none' && !syncInFlight) {
+      if (document.visibilityState === 'visible' && canTrySync() && !syncInFlight) {
         if (state.syncQueue.length > 0) pushSyncToServer(true);
         else pullSyncFromServer(false);
       }
-    }, 25000);
+    }, syncPollMs);
     // Live timer updater (updates elapsed wait badges in place without touching forms)
     setInterval(() => {
       if (document.visibilityState !== 'visible') return;

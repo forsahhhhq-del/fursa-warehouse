@@ -1,0 +1,4 @@
+local-server/data/
+local-server/cert/
+*.tmp
+.DS_Store
