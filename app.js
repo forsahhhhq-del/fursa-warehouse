@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 42;
+  const APP_VERSION = 43;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -1254,6 +1254,9 @@
   const reqState = { tab: 'pending', q: '', section: 'all', groupId: 'all' };
   const reqDraft = { groupId: '', section: '', name: '', descNo: '', qty: '1', note: '', photo: '' };
   let receiveGroupFilter = 'all';
+  let receiveViewMode = 'folders';
+  let receiveOpenedInvoiceKey = null;
+  let receiveFolderSearch = '';
   const bcState = { tab: 'pending', q: '' };
   const pqState = { tab: 'pending', q: '' };
   const bcDraft = { barcode: '', name: '', price: '', copies: '1', photo: '' };
@@ -6050,26 +6053,199 @@
           return it.groupId === receiveGroupFilter || (tg && !it.groupId && it.groupName === tg.name);
         }));
 
+    const bindReceiveActions = (root) => {
+      root.querySelectorAll('[data-rec-item-del]').forEach((btn) => {
+        btn.onclick = () => confirmDeleteItem(btn.dataset.recItemDel, () => renderReceiveItems(el));
+      });
+      root.querySelectorAll('[data-recv-inp]').forEach((inp) => {
+        inp.oninput = () => {
+          const id = inp.dataset.recvInp;
+          const btn = document.getElementById(`rbtn-${id}`);
+          if (!btn) return;
+          const hasVal = Number(inp.value) > 0;
+          if (hasVal) {
+            btn.textContent = 'استلام';
+            btn.className = 'btn btn-success btn-sm';
+            btn.removeAttribute('style');
+          } else {
+            const it = state.items.find((x) => x.id === id);
+            const isDone = it && ((it.receivedQty || 0) > 0 || it.supervisorConfirmed);
+            if (isDone) {
+              btn.textContent = '✓ تم الاستلام';
+              btn.className = 'btn btn-outline btn-sm';
+              btn.setAttribute('style', 'color:var(--success);border-color:var(--success-border);background:var(--success-bg);');
+            }
+          }
+        };
+      });
+      root.querySelectorAll('[data-recv-btn]').forEach((b) => {
+        b.onclick = async () => {
+          const it = state.items.find((x) => x.id === b.dataset.recvBtn);
+          if (!it) return;
+          const inp = document.getElementById(`rq-${it.id}`);
+          const qty = Math.floor(Number(inp.value));
+          if (!qty || qty <= 0) {
+            if ((it.receivedQty || 0) > 0 || it.supervisorConfirmed) {
+              toast('تم الاستلام مسبقاً — أدخل كمية جديدة إذا وصلت دفعة إضافية', 'success');
+            } else {
+              toast('حدد الكمية الواصلة للقسم أولاً', 'warning');
+            }
+            return inp.focus();
+          }
+          if (qty > it.remainingQty) { toast(`الكمية أكبر من المتبقي في المخزون (${it.remainingQty})`, 'error'); return; }
+
+          it.remainingQty -= qty;
+          it.receivedQty = (it.receivedQty || 0) + qty;
+          it.supervisorConfirmed = true;
+          it.updatedAt = new Date().toISOString();
+          state.receipts.unshift({
+            id: uid('rc'), itemId: it.id, itemNo: it.itemNo, itemName: it.name, itemPhoto: it.photo || '',
+            supplierName: it.supplierName, invoiceNo: it.invoiceNo, groupId: it.groupId || '', groupName: it.groupName || '', qty,
+            remainingAfter: it.remainingQty, byName: currentUser.name, createdAt: new Date().toISOString(),
+          });
+          queueOp(`استلام ${qty} من ${it.name}`);
+          await persistState();
+          toast(`تم الاستلام (${qty}) من «${it.name}» وخصمها مباشرة — المتبقي: ${it.remainingQty}`, 'success');
+          renderReceiveItems(el);
+        };
+      });
+    };
+
+    // Group visible items by supplier invoice folder (never includes invoice photo or cost)
+    const folderMap = new Map();
+    for (const it of list) {
+      const invObj = it.invoiceId ? state.invoices.find((x) => x.id === it.invoiceId) : null;
+      const key = it.invoiceId || `inv_${it.invoiceNo || ''}|${it.supplierName || ''}`;
+      if (!folderMap.has(key)) {
+        folderMap.set(key, {
+          key,
+          invoiceNo: (invObj && invObj.invoiceNo) || it.invoiceNo || 'بدون رقم',
+          supplierName: (invObj && invObj.supplierName) || it.supplierName || 'مورد غير محدد',
+          date: (invObj && invObj.date) || String(it.createdAt || '').slice(0, 10) || '',
+          createdAt: (invObj && invObj.createdAt) || it.createdAt || '',
+          items: [],
+          groupLabels: new Set(),
+        });
+      }
+      const f = folderMap.get(key);
+      f.items.push(it);
+      const gl = getGroupLabel(it);
+      if (gl) f.groupLabels.add(gl);
+    }
+    const allFolders = [...folderMap.values()].sort((a, b) => {
+      const da = String(a.date || '').slice(0, 10);
+      const db = String(b.date || '').slice(0, 10);
+      if (db !== da) return db.localeCompare(da);
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+
+    // Opened single supplier invoice folder view (item photos & quantities ONLY — NO invoice photo, NO cost)
+    if (receiveViewMode === 'folders' && receiveOpenedInvoiceKey) {
+      const folder = folderMap.get(receiveOpenedInvoiceKey);
+      if (!folder) {
+        receiveOpenedInvoiceKey = null;
+      } else {
+        const remTotal = folder.items.reduce((s, i) => s + Number(i.remainingQty || 0), 0);
+        const recItemsCnt = folder.items.filter((i) => (i.receivedQty || 0) > 0 || i.supervisorConfirmed).length;
+        const galleryItems = folder.items.filter((i) => i.photo).map((i) => ({ src: i.photo, cap: `#${i.itemNo} — ${i.name}` }));
+
+        el.innerHTML = `
+          <div class="notice-box" style="margin-bottom:10px">
+            صور أصناف فاتورة المورد فقط — <strong>صورة الفاتورة والتكلفة مخفية في شاشة استلام المشرفين.</strong>
+            اضغط على أي صورة للتكبير، ثم أدخل الكمية الواصلة للقسم واضغط <strong>«استلام»</strong>.
+          </div>
+          <div class="panel">
+            <div class="panel-header">
+              <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+                <span class="badge badge-red tabular">${esc(folder.invoiceNo)}</span>
+                <strong style="font-size:16px">${esc(folder.supplierName)}</strong>
+                ${[...folder.groupLabels].map((gl) => `<span class="group-badge">${esc(gl)}</span>`).join('')}
+                ${folder.date ? `<span class="badge badge-neutral tabular">${esc(folder.date)}</span>` : ''}
+                <span class="badge badge-orange tabular">${fmtNum(folder.items.length)} أصناف</span>
+                <span class="badge ${remTotal === 0 ? 'badge-success' : 'badge-warning'} tabular">${remTotal === 0 ? '✓ مستلمة بالكامل' : `المتبقي: ${fmtNum(remTotal)} (تم ${fmtNum(recItemsCnt)}/${fmtNum(folder.items.length)})`}</span>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="rec-back-folders">← العودة لمجلدات الفواتير</button>
+            </div>
+            <div class="panel-body">
+              <div class="inv-gallery-grid">
+                ${folder.items.map((it) => {
+                  const isDone = (it.receivedQty || 0) > 0 || it.supervisorConfirmed;
+                  const noStock = Number(it.remainingQty || 0) <= 0;
+                  const gLbl = getGroupLabel(it);
+                  const gIdx = it.photo ? galleryItems.findIndex((g) => g.src === it.photo && g.cap === `#${it.itemNo} — ${it.name}`) : -1;
+                  return `
+                    <div class="inv-gallery-card">
+                      <div class="inv-gallery-img-wrap">
+                        ${it.photo
+                          ? `<img src="${esc(it.photo)}" class="inv-gallery-img" alt="${esc(it.name)}" data-rec-zoom="${gIdx}" /><span class="inv-gallery-zoom-hint">اضغط للتكبير</span>`
+                          : `<div class="muted" style="font-weight:700;font-size:13px">بدون صورة</div>`}
+                      </div>
+                      <div class="inv-gallery-body">
+                        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px">
+                          <span class="badge badge-neutral">#${esc(it.itemNo)}</span>
+                          ${gLbl ? `<span class="group-badge">${esc(gLbl)}</span>` : ''}
+                          ${isDone ? `<span class="badge badge-success">✓ تم الاستلام</span>` : ''}
+                        </div>
+                        <div class="inv-gallery-title">${esc(it.name)}</div>
+                        <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12.5px;margin:2px 0">
+                          <span class="muted">الواصل: <strong class="tabular">${fmtNum(it.initialQty)}</strong></span>
+                          <span class="muted">المستلم: <strong class="tabular" style="color:var(--success)">${fmtNum(it.receivedQty || 0)}</strong></span>
+                          <span>المتبقي: <strong class="tabular" style="color:${it.remainingQty > 0 ? 'var(--brand-red-dark)' : 'var(--text-muted)'};font-size:14px">${fmtNum(it.remainingQty)}</strong></span>
+                        </div>
+                        <div class="recv-inline" style="margin-top:4px">
+                          <input type="number" min="1" max="${it.remainingQty}" step="1" class="recv-qty-input tabular" id="rq-${it.id}" data-recv-inp="${it.id}" placeholder="${noStock ? '0' : 'الكمية'}" ${noStock ? 'disabled' : ''} />
+                          <button type="button" class="btn ${isDone ? 'btn-outline' : 'btn-success'} btn-sm" id="rbtn-${it.id}" data-recv-btn="${it.id}" ${noStock ? 'disabled' : ''} style="${isDone ? 'color:var(--success);border-color:var(--success-border);background:var(--success-bg);' : ''}">${isDone ? '✓ تم الاستلام' : 'استلام'}</button>
+                          ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-rec-item-del="${it.id}" title="حذف الصنف">🗑</button>` : ''}
+                        </div>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+
+        el.querySelector('#rec-back-folders').onclick = () => {
+          receiveOpenedInvoiceKey = null;
+          renderReceiveItems(el);
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        };
+        el.querySelectorAll('[data-rec-zoom]').forEach((img) => {
+          img.onclick = () => {
+            const idx = Number(img.dataset.recZoom);
+            if (idx >= 0 && galleryItems[idx]) zoom(galleryItems[idx].src, galleryItems[idx].cap, galleryItems, idx);
+          };
+        });
+        bindReceiveActions(el);
+        return;
+      }
+    }
+
     el.innerHTML = `
-      ${!hasPerm('invoice_photo') ? `
-        <div class="notice-box">
-          تُعرض الأصناف واسم المورد والكمية الواصلة للمخازن. <strong>صورة الفاتورة مخفية عن هذا الحساب حسب الصلاحيات.</strong>
-          أدخل الكمية الواصلة للقسم واضغط <strong>«استلام»</strong> ليتم الخصم مباشرة من المخزون.
-        </div>` : ''}
+      <div class="notice-box">
+        تُعرض الأصناف واسم المورد والكمية الواصلة للمخازن فقط — <strong>صورة الفاتورة والتكلفة مخفية في شاشة استلام المشرفين.</strong>
+        اضغط على مجلد أي فاتورة لفتح صور أصنافها واستلامها.
+      </div>
       ${isRestricted ? `
         <div class="notice-box" style="margin-top:8px;background:#eef2ff;border-color:#c7d2fe;color:#3730a3">
-          أنت تشاهد فقط أصناف وصور <strong>${esc(selectableGroups.map((g) => `${g.no} - ${g.name}`).join('، '))}</strong> لمنع تداخل صور الأقسام.
+          أنت تشاهد فقط فواتير وأصناف <strong>${esc(selectableGroups.map((g) => `${g.no} - ${g.name}`).join('، '))}</strong> لمنع تداخل صور الأقسام.
         </div>` : ''}
 
       <div class="panel">
         <div class="panel-header">
           <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
-            <h3 class="panel-title">2- استلام المشرفين (${list.length} صنف)</h3>
+            <h3 class="panel-title">2- استلام المشرفين (${receiveViewMode === 'folders' ? `${fmtNum(allFolders.length)} فاتورة` : `${fmtNum(list.length)} صنف`})</h3>
             <span class="badge badge-neutral tabular">المتبقي بالمخازن: ${fmtNum(list.reduce((s, i) => s + Number(i.remainingQty || 0), 0))}</span>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" id="rec-home-btn">← الرئيسية</button>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+            <div class="sub-tabs" style="margin:0">
+              <button type="button" class="sub-tab-btn ${receiveViewMode === 'folders' ? 'active' : ''}" data-rec-mode="folders">📁 مجلدات الفواتير</button>
+              <button type="button" class="sub-tab-btn ${receiveViewMode === 'list' ? 'active' : ''}" data-rec-mode="list">📋 كل الأصناف</button>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="rec-home-btn">← الرئيسية</button>
+          </div>
         </div>
-        <div class="panel-body" style="padding-bottom:8px">
+        <div class="panel-body" style="padding-bottom:10px">
           <div class="group-pills">
             <button type="button" class="group-pill ${receiveGroupFilter === 'all' ? 'active' : ''}" data-rec-gf="all">الكل (${fmtNum(allowedItems.length)})</button>
             ${selectableGroups.map((g) => {
@@ -6081,114 +6257,129 @@
               return noGrpCnt > 0 ? `<button type="button" class="group-pill ${receiveGroupFilter === 'none' ? 'active' : ''}" data-rec-gf="none">بدون مجموعة (${fmtNum(noGrpCnt)})</button>` : '';
             })() : ''}
           </div>
+          ${receiveViewMode === 'folders' ? `
+            <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+              <input type="search" id="rec-folder-q" class="form-control" style="max-width:340px" placeholder="ابحث باسم المورد أو رقم الفاتورة..." value="${esc(receiveFolderSearch)}" />
+              ${receiveFolderSearch ? `<button type="button" class="btn btn-outline btn-sm" id="rec-folder-clear">عرض الكل</button>` : ''}
+            </div>` : ''}
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>الصنف</th>
-                <th>المجموعة</th>
-                <th>صورة الصنف</th>
-                <th>اسم المورد</th>
-                <th>الواصل للمخازن</th>
-                <th>المتبقي بالمخزون</th>
-                <th>الكمية الواصلة للقسم / استلام</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${list.length === 0 ? `<tr><td colspan="7" class="empty-state">لا توجد أصناف مسجلة في هذه المجموعة حالياً</td></tr>` : list.map((it) => {
-                const isDone = (it.receivedQty || 0) > 0 || it.supervisorConfirmed;
-                const noStock = it.remainingQty <= 0;
-                const gLbl = getGroupLabel(it);
-                return `
+        ${receiveViewMode === 'folders'
+          ? `<div class="panel-body" style="padding-top:4px" id="rec-folders-host"></div>`
+          : `
+          <div class="table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td>
-                    <span class="badge badge-neutral">#${esc(it.itemNo)}</span>
-                    <strong>${esc(it.name)}</strong>
-                    <div class="muted" style="font-size:11px">${esc(it.invoiceNo)}</div>
-                  </td>
-                  <td>${gLbl ? `<span class="group-badge">${esc(gLbl)}</span>` : '<span class="muted">—</span>'}</td>
-                  <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
-                  <td>${esc(it.supplierName)}</td>
-                  <td class="tabular">${fmtNum(it.initialQty)}</td>
-                  <td class="tabular"><strong style="color:${it.remainingQty > 0 ? 'var(--brand-red-dark)' : 'var(--text-muted)'};font-size:15px">${fmtNum(it.remainingQty)}</strong></td>
-                  <td>
-                    <div class="recv-inline">
-                      <input type="number" min="1" max="${it.remainingQty}" step="1" class="recv-qty-input tabular" id="rq-${it.id}" data-recv-inp="${it.id}" placeholder="${noStock ? '0' : 'الكمية'}" ${noStock ? 'disabled' : ''} />
-                      <button type="button" class="btn ${isDone ? 'btn-outline' : 'btn-success'} btn-sm" id="rbtn-${it.id}" data-recv-btn="${it.id}" ${noStock ? 'disabled' : ''} style="${isDone ? 'color:var(--success);border-color:var(--success-border);background:var(--success-bg);' : ''}">${isDone ? '✓ تم الاستلام' : 'استلام'}</button>
-                      ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-rec-item-del="${it.id}" title="حذف الصنف">🗑 حذف</button>` : ''}
-                    </div>
-                  </td>
-                </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
-        </div>
+                  <th>الصنف</th>
+                  <th>المجموعة</th>
+                  <th>صورة الصنف</th>
+                  <th>اسم المورد</th>
+                  <th>الواصل للمخازن</th>
+                  <th>المتبقي بالمخزون</th>
+                  <th>الكمية الواصلة للقسم / استلام</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${list.length === 0 ? `<tr><td colspan="7" class="empty-state">لا توجد أصناف مسجلة في هذه المجموعة حالياً</td></tr>` : list.map((it) => {
+                  const isDone = (it.receivedQty || 0) > 0 || it.supervisorConfirmed;
+                  const noStock = it.remainingQty <= 0;
+                  const gLbl = getGroupLabel(it);
+                  return `
+                  <tr>
+                    <td>
+                      <span class="badge badge-neutral">#${esc(it.itemNo)}</span>
+                      <strong>${esc(it.name)}</strong>
+                      <div class="muted" style="font-size:11px">${esc(it.invoiceNo)}</div>
+                    </td>
+                    <td>${gLbl ? `<span class="group-badge">${esc(gLbl)}</span>` : '<span class="muted">—</span>'}</td>
+                    <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
+                    <td>${esc(it.supplierName)}</td>
+                    <td class="tabular">${fmtNum(it.initialQty)}</td>
+                    <td class="tabular"><strong style="color:${it.remainingQty > 0 ? 'var(--brand-red-dark)' : 'var(--text-muted)'};font-size:15px">${fmtNum(it.remainingQty)}</strong></td>
+                    <td>
+                      <div class="recv-inline">
+                        <input type="number" min="1" max="${it.remainingQty}" step="1" class="recv-qty-input tabular" id="rq-${it.id}" data-recv-inp="${it.id}" placeholder="${noStock ? '0' : 'الكمية'}" ${noStock ? 'disabled' : ''} />
+                        <button type="button" class="btn ${isDone ? 'btn-outline' : 'btn-success'} btn-sm" id="rbtn-${it.id}" data-recv-btn="${it.id}" ${noStock ? 'disabled' : ''} style="${isDone ? 'color:var(--success);border-color:var(--success-border);background:var(--success-bg);' : ''}">${isDone ? '✓ تم الاستلام' : 'استلام'}</button>
+                        ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-rec-item-del="${it.id}" title="حذف الصنف">🗑 حذف</button>` : ''}
+                      </div>
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>`}
       </div>
     `;
 
     el.querySelector('#rec-home-btn').onclick = () => go('home');
-    el.querySelectorAll('[data-rec-gf]').forEach((btn) => {
-      btn.onclick = () => { receiveGroupFilter = btn.dataset.recGf; renderReceiveItems(el); };
-    });
-    el.querySelectorAll('[data-rec-item-del]').forEach((btn) => {
-      btn.onclick = () => confirmDeleteItem(btn.dataset.recItemDel, () => renderReceiveItems(el));
-    });
-
-    el.querySelectorAll('[data-recv-inp]').forEach((inp) => {
-      inp.oninput = () => {
-        const id = inp.dataset.recvInp;
-        const btn = document.getElementById(`rbtn-${id}`);
-        if (!btn) return;
-        const hasVal = Number(inp.value) > 0;
-        if (hasVal) {
-          btn.textContent = 'استلام';
-          btn.className = 'btn btn-success btn-sm';
-          btn.removeAttribute('style');
-        } else {
-          const it = state.items.find((x) => x.id === id);
-          const isDone = it && ((it.receivedQty || 0) > 0 || it.supervisorConfirmed);
-          if (isDone) {
-            btn.textContent = '✓ تم الاستلام';
-            btn.className = 'btn btn-outline btn-sm';
-            btn.setAttribute('style', 'color:var(--success);border-color:var(--success-border);background:var(--success-bg);');
-          }
-        }
-      };
-    });
-
-    el.querySelectorAll('[data-recv-btn]').forEach((b) => {
-      b.onclick = async () => {
-        const it = state.items.find((x) => x.id === b.dataset.recvBtn);
-        if (!it) return;
-        const inp = document.getElementById(`rq-${it.id}`);
-        const qty = Math.floor(Number(inp.value));
-        if (!qty || qty <= 0) {
-          if ((it.receivedQty || 0) > 0 || it.supervisorConfirmed) {
-            toast('تم الاستلام مسبقاً — أدخل كمية جديدة إذا وصلت دفعة إضافية', 'success');
-          } else {
-            toast('حدد الكمية الواصلة للقسم أولاً', 'warning');
-          }
-          return inp.focus();
-        }
-        if (qty > it.remainingQty) { toast(`الكمية أكبر من المتبقي في المخزون (${it.remainingQty})`, 'error'); return; }
-
-        it.remainingQty -= qty;
-        it.receivedQty = (it.receivedQty || 0) + qty;
-        it.supervisorConfirmed = true;
-        it.updatedAt = new Date().toISOString();
-        state.receipts.unshift({
-          id: uid('rc'), itemId: it.id, itemNo: it.itemNo, itemName: it.name, itemPhoto: it.photo || '',
-          supplierName: it.supplierName, invoiceNo: it.invoiceNo, groupId: it.groupId || '', groupName: it.groupName || '', qty,
-          remainingAfter: it.remainingQty, byName: currentUser.name, createdAt: new Date().toISOString(),
-        });
-        queueOp(`استلام ${qty} من ${it.name}`);
-        await persistState();
-        toast(`تم الاستلام (${qty}) من «${it.name}» وخصمها مباشرة — المتبقي: ${it.remainingQty}`, 'success');
+    el.querySelectorAll('[data-rec-mode]').forEach((btn) => {
+      btn.onclick = () => {
+        receiveViewMode = btn.dataset.recMode;
+        receiveOpenedInvoiceKey = null;
         renderReceiveItems(el);
       };
     });
-    bindZoom(el);
+    el.querySelectorAll('[data-rec-gf]').forEach((btn) => {
+      btn.onclick = () => {
+        receiveGroupFilter = btn.dataset.recGf;
+        receiveOpenedInvoiceKey = null;
+        renderReceiveItems(el);
+      };
+    });
+
+    if (receiveViewMode === 'folders') {
+      const fHost = el.querySelector('#rec-folders-host');
+      const drawFolders = () => {
+        const q = (receiveFolderSearch || '').trim().toLowerCase();
+        const filtered = q
+          ? allFolders.filter((f) => (f.supplierName || '').toLowerCase().includes(q) || (f.invoiceNo || '').toLowerCase().includes(q))
+          : allFolders;
+        if (!filtered.length) {
+          fHost.innerHTML = `<div class="empty-state">${allFolders.length ? 'لا توجد فواتير مطابقة للبحث.' : 'لا توجد فواتير بأصناف في هذه المجموعة حالياً.'}</div>`;
+          return;
+        }
+        fHost.innerHTML = `
+          <div class="inv-folders-grid">
+            ${filtered.map((f) => {
+              const remTotal = f.items.reduce((s, i) => s + Number(i.remainingQty || 0), 0);
+              const pendingItems = f.items.filter((i) => Number(i.remainingQty || 0) > 0).length;
+              const isAllDone = remTotal === 0;
+              return `
+                <div class="inv-folder-card" style="cursor:pointer;${isAllDone ? 'border-color:var(--success-border);background:linear-gradient(180deg,#fff 0%,#f0fdf4 100%);' : ''}" data-rec-open="${esc(f.key)}">
+                  <span class="inv-folder-icon" style="${isAllDone ? 'background:var(--success-bg);border-color:var(--success-border);color:var(--success);' : ''}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  </span>
+                  <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
+                    <span class="badge badge-red tabular">${esc(f.invoiceNo)}</span>
+                    <span class="badge ${isAllDone ? 'badge-success' : 'badge-warning'}">${isAllDone ? '✓ مكتملة' : `متبقي ${fmtNum(pendingItems)} أصناف`}</span>
+                  </div>
+                  <span class="inv-folder-supplier">${esc(f.supplierName)}</span>
+                  <span class="inv-folder-meta">
+                    ${[...f.groupLabels].map((gl) => `<span class="group-badge">${esc(gl)}</span>`).join('')}
+                    ${f.date ? `<span class="badge badge-neutral tabular">${esc(f.date)}</span>` : ''}
+                    <span class="badge badge-orange tabular">${fmtNum(f.items.length)} أصناف</span>
+                  </span>
+                  <button type="button" class="btn ${isAllDone ? 'btn-outline' : 'btn-primary'} btn-sm" style="width:100%;margin-top:6px">فتح صور الأصناف (${fmtNum(f.items.length)})</button>
+                </div>`;
+            }).join('')}
+          </div>`;
+        fHost.querySelectorAll('[data-rec-open]').forEach((card) => {
+          card.onclick = () => {
+            receiveOpenedInvoiceKey = card.dataset.recOpen;
+            renderReceiveItems(el);
+            window.scrollTo({ top: 0, behavior: 'instant' });
+          };
+        });
+      };
+      const qInp = el.querySelector('#rec-folder-q');
+      if (qInp) qInp.oninput = (e) => { receiveFolderSearch = e.target.value; drawFolders(); };
+      const clr = el.querySelector('#rec-folder-clear');
+      if (clr) clr.onclick = () => { receiveFolderSearch = ''; renderReceiveItems(el); };
+      drawFolders();
+    } else {
+      bindReceiveActions(el);
+      bindZoom(el);
+    }
   }
 
   let returnFilterTab = 'pending'; // pending | loaded | all
