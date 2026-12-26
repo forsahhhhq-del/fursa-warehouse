@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 44;
+  const APP_VERSION = 45;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -149,6 +149,26 @@
     } catch {
       try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch {}
     }
+  }
+  async function idbGetKey(k) {
+    try {
+      const db = dbInst || await openDB();
+      return await new Promise((res) => {
+        const q = db.transaction('kv', 'readonly').objectStore('kv').get(k);
+        q.onsuccess = () => res(q.result ?? null);
+        q.onerror = () => res(null);
+      });
+    } catch { return null; }
+  }
+  async function idbSetKey(k, val) {
+    try {
+      const db = dbInst || await openDB();
+      await new Promise((res, rej) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(val, k);
+        tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+      });
+    } catch {}
   }
 
   function compressImg(file, maxDim = 760, quality = 0.76) {
@@ -924,7 +944,7 @@
           const cgSig = () => (state.customGroups || []).map((x) => `${x.id}:${x.no}:${x.name}`).join('|');
           const msgSig = () => (state.adminMessages || []).map((x) => `${x.id}:${x.active !== false}:${Object.keys(x.reads || {}).length}:${Object.keys(x.completions || {}).length}:${x.updatedAt || ''}`).join('|');
           const evSig = () => JSON.stringify({ c: state.evalConfig, s: (state.evalSupervisors || []).length, e: (state.evalEmployees || []).length, cr: (state.evalCriteria || []).map((x) => `${x.id}:${x.name}`).join('|'), ev: (state.evaluations || []).map((x) => `${x.id}:${x.totalScore}:${x.updatedAt || ''}`).join('|') });
-          const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.rejectNote || ''}:${x.updatedAt || ''}`).join('|');
+          const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.rejectNote || ''}:${x.printCount || 0}:${x.totalCopiesPrinted || 0}:${x.photo ? 1 : 0}:${x.updatedAt || ''}`).join('|');
           const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
           const prevUnreadIds = currentUser ? new Set((state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser)).map((m) => m.id)) : new Set();
           const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), c: state.cleanStartAt || '' });
@@ -4069,24 +4089,156 @@
     toast(`تم حفظ الصورة باسم: ${filename}`, 'success');
   }
 
+  const ONYX_DIR_KEY = 'onyx_dir_handle';
+  const AUTO_DEL_BC_KEY = 'forsah_auto_del_bc_photo';
+  const barcodePrefs = {
+    autoDeletePhotoAfterPrint: (() => { try { return localStorage.getItem(AUTO_DEL_BC_KEY) !== '0'; } catch { return true; } })(),
+  };
+  let cachedOnyxDirName = '';
+
+  function getBarcodePrintStatsForCode(code) {
+    const key = normDigits(code);
+    if (!key) return { printCount: 0, totalCopies: 0, lastPrintedAt: '', lastPrintedBy: '' };
+    let printCount = 0;
+    let totalCopies = 0;
+    let lastPrintedAt = '';
+    let lastPrintedBy = '';
+    for (const x of (state.barcodeQueue || [])) {
+      if (!x || normDigits(x.barcode) !== key) continue;
+      const pc = Number(x.printCount || (x.status === 'printed' ? 1 : 0));
+      const tc = Number(x.totalCopiesPrinted || (x.status === 'printed' ? (Number(x.copies) || 1) : 0));
+      printCount += pc;
+      totalCopies += tc;
+      const ts = String(x.lastPrintedAt || x.printedAt || '');
+      if (ts && ts > lastPrintedAt) {
+        lastPrintedAt = ts;
+        lastPrintedBy = x.printedByName || '';
+      }
+    }
+    return { printCount, totalCopies, lastPrintedAt, lastPrintedBy };
+  }
+
+  function recordBarcodePrintStats(it, copiesPrinted, byName, now) {
+    if (!it) return;
+    const copies = Math.min(100, Math.max(1, Math.floor(Number(copiesPrinted || it.copies) || 1)));
+    const prevCount = Number(it.printCount || (it.status === 'printed' && it.printedAt ? 1 : 0));
+    const prevTotal = Number(it.totalCopiesPrinted || (it.status === 'printed' && it.printedAt ? (Number(it.copies) || 1) : 0));
+    it.printCount = prevCount + 1;
+    it.totalCopiesPrinted = prevTotal + copies;
+    it.printedAt = now;
+    it.lastPrintedAt = now;
+    it.printedByName = byName || currentUser?.name || '';
+    if (!Array.isArray(it.printHistory)) it.printHistory = [];
+    it.printHistory.unshift({ at: now, by: it.printedByName, copies });
+    if (it.printHistory.length > 20) it.printHistory = it.printHistory.slice(0, 20);
+    it.updatedAt = now;
+  }
+
+  function buildBarcodeStatsLineHTML(it) {
+    const pc = Number(it.printCount || (it.status === 'printed' ? 1 : 0));
+    const tc = Number(it.totalCopiesPrinted || (it.status === 'printed' ? (Number(it.copies) || 1) : 0));
+    const lastAt = it.lastPrintedAt || it.printedAt || '';
+    if (pc <= 0 && !lastAt) return '';
+    return `<div style="font-size:11px;font-weight:700;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:3px 7px;margin-top:4px">🖨 عدد الطباعات: <strong class="tabular">${fmtNum(pc)}</strong> (${fmtNum(tc)} ملصق)${lastAt ? ` · ${fmtDT(lastAt)}` : ''}</div>`;
+  }
+
   function downloadAllBarcodePhotosZip(list) {
-    const usedNames = new Map();
+    // Sort newest first and keep only the latest photo per exact barcode number so extracting replaces old files in Onyx
+    const sorted = [...(list || [])].sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+    const seen = new Set();
     const files = [];
-    for (const it of list) {
+    for (const it of sorted) {
       if (!it || !it.photo) continue;
       const parsed = dataUrlToUint8(it.photo);
       if (!parsed) continue;
       const base = sanitizeBarcodeFileBase(it.barcode);
-      const count = (usedNames.get(base) || 0) + 1;
-      usedNames.set(base, count);
-      const name = count === 1 ? `${base}.${parsed.ext}` : `${base}_${count}.${parsed.ext}`;
-      files.push({ name, bytes: parsed.bytes });
+      if (seen.has(base)) continue;
+      seen.add(base);
+      files.push({ name: `${base}.${parsed.ext}`, bytes: parsed.bytes });
     }
     if (!files.length) return toast('لا توجد صور محفوظة في القائمة الحالية', 'warning');
     const zipBytes = buildStoreZipBytes(files);
     const zipName = `onyx-barcode-images-${todayISO()}.zip`;
     triggerBlobDownload(new Blob([zipBytes], { type: 'application/zip' }), zipName);
-    toast(`تم تحميل ${fmtNum(files.length)} صورة بأسماء الباركود داخل ${zipName}`, 'success');
+    toast(`تم تحميل ${fmtNum(files.length)} صورة (استبدال حسب رقم الباركود) داخل ${zipName}`, 'success');
+    return files.length;
+  }
+
+  async function getOnyxDirHandle(forceRepick = false) {
+    if (typeof window.showDirectoryPicker !== 'function') return null;
+    let handle = forceRepick ? null : await idbGetKey(ONYX_DIR_KEY);
+    if (handle) {
+      try {
+        const perm = await handle.queryPermission({ mode: 'readwrite' });
+        if (perm === 'granted') { cachedOnyxDirName = handle.name || ''; return handle; }
+        const req = await handle.requestPermission({ mode: 'readwrite' });
+        if (req === 'granted') { cachedOnyxDirName = handle.name || ''; return handle; }
+        handle = null;
+      } catch {
+        handle = null;
+      }
+    }
+    try {
+      handle = await window.showDirectoryPicker({ id: 'fursa-onyx-folder', mode: 'readwrite' });
+      if (handle) {
+        await idbSetKey(ONYX_DIR_KEY, handle);
+        cachedOnyxDirName = handle.name || '';
+      }
+      return handle;
+    } catch {
+      return null;
+    }
+  }
+
+  async function saveBarcodePhotosToOnyxFolder(list, { forceRepick = false } = {}) {
+    const withPhotos = (list || []).filter((it) => it && it.photo);
+    if (!withPhotos.length) {
+      toast('لا توجد صور متوفرة للحفظ في القائمة الحالية', 'warning');
+      return 0;
+    }
+    // Keep only newest photo per barcode so old image for same barcode is overwritten cleanly
+    const sorted = [...withPhotos].sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
+    const unique = [];
+    const seen = new Set();
+    for (const it of sorted) {
+      const base = sanitizeBarcodeFileBase(it.barcode);
+      if (seen.has(base)) continue;
+      seen.add(base);
+      unique.push({ it, base });
+    }
+
+    if (typeof window.showDirectoryPicker !== 'function') {
+      toast('هذا المتصفح لا يدعم الكتابة المباشرة للمجلد — تم التحويل لملف ZIP (عند فك الضغط اختر «استبدال الكل»).', 'warning');
+      return downloadAllBarcodePhotosZip(list) || 0;
+    }
+
+    const dirHandle = await getOnyxDirHandle(forceRepick);
+    if (!dirHandle) return 0;
+
+    let saved = 0;
+    const now = new Date().toISOString();
+    for (const { it, base } of unique) {
+      const parsed = dataUrlToUint8(it.photo);
+      if (!parsed) continue;
+      try {
+        const fname = `${base}.${parsed.ext}`;
+        const fileHandle = await dirHandle.getFileHandle(fname, { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(parsed.bytes);
+        await writable.close();
+        it.photoName = fname;
+        it.photoSavedToOnyxAt = now;
+        it.updatedAt = now;
+        saved += 1;
+      } catch {}
+    }
+    if (saved > 0) {
+      await persistState();
+      toast(`تم حفظ واستبدال ${fmtNum(saved)} صورة مباشرة في مجلد أونكس «${dirHandle.name || ''}» ✓`, 'success');
+    } else {
+      toast('تعذر حفظ الصور داخل المجلد المحدد', 'error');
+    }
+    return saved;
   }
 
   function getKnownSections() {
@@ -4639,6 +4791,7 @@
       if (!code) { box.classList.add('hidden'); box.innerHTML = ''; return; }
       const fmtLabel = getBarcodeFormatLabel(code);
       const dup = state.barcodeQueue.find((x) => x.status !== 'printed' && x.status !== 'rejected' && normDigits(x.barcode) === code);
+      const hist = getBarcodePrintStatsForCode(code);
       const sz = getThermalSize();
       box.classList.remove('hidden');
       box.innerHTML = `
@@ -4649,6 +4802,7 @@
               <span class="badge ${fmtLabel === 'EAN-13' ? 'badge-success' : 'badge-neutral'}">${fmtLabel}</span>
             </div>
             ${dup ? `<span class="badge badge-warning">موجود بالفعل بانتظار المحاسب (${fmtNum(dup.copies || 1)} ملصق)</span>` : ''}
+            ${hist.printCount > 0 ? `<span class="badge badge-success">🖨 طُبع سابقاً: ${fmtNum(hist.printCount)} مرة (${fmtNum(hist.totalCopies)} ملصق)${hist.lastPrintedAt ? ` · ${fmtDT(hist.lastPrintedAt)}` : ''}</span>` : ''}
           </div>
           <div class="tl-preview-wrap">
             ${buildThermalLabelHTML({ barcode: code, name: bcDraft.name, price: bcDraft.price, createdAt: new Date().toISOString() }, { w: sz.w, h: sz.h, showDate: thermalPrefs.showDate, isPreview: true })}
@@ -4698,8 +4852,9 @@
                     </div>
                     ${it.name ? `<div style="font-weight:700;font-size:13px;margin-top:2px">${esc(it.name)}</div>` : ''}
                     ${it.price ? `<div style="font-weight:800;font-size:13px;color:var(--ink-900);margin-top:1px">السعر: <span class="tabular" dir="ltr">${esc(it.price)}</span></div>` : ''}
-                    ${it.photo ? `<div class="muted tabular" dir="ltr" style="font-size:11px;margin-top:2px;text-align:right">📁 ${esc(fname)}</div>` : ''}
+                    ${it.photo ? `<div class="muted tabular" dir="ltr" style="font-size:11px;margin-top:2px;text-align:right">📁 ${esc(fname)}</div>` : (it.photoClearedAt ? `<div class="muted" style="font-size:10.5px;margin-top:2px">تم حذف الصورة بعد الطباعة لتسريع المزامنة</div>` : '')}
                     <div class="muted" style="font-size:11px;margin-top:2px">${fmtLabel} · ${esc(it.createdByName || '')}${it.createdAt ? ` · ${fmtDT(it.createdAt)}` : ''}</div>
+                    ${buildBarcodeStatsLineHTML(it)}
                   </div>
                 </div>
                 ${isRej && it.rejectNote ? `<div class="notice-box" style="margin:0;padding:8px 10px;border-color:var(--danger-border);background:#fee2e2;color:#991b1b;font-size:12px"><strong>ملاحظة المحاسب:</strong> ${esc(it.rejectNote)}</div>` : ''}
@@ -4720,7 +4875,7 @@
                   <div style="display:flex;flex-wrap:wrap;gap:6px">
                     <button type="button" class="btn ${isRej ? 'btn-primary' : 'btn-outline'} btn-xs" style="flex:1" data-bc-edit="${it.id}">${isRej ? 'تعديل وإعادة إرسال' : 'تعديل'}</button>
                     <button type="button" class="btn btn-danger-outline btn-xs" data-bc-del="${it.id}">حذف</button>
-                  </div>` : `<div class="muted" style="font-size:11.5px;text-align:center">تمت الطباعة بواسطة: <strong>${esc(it.printedByName || 'المحاسب')}</strong></div>`}
+                  </div>` : `<div class="muted" style="font-size:11.5px;text-align:center">تمت الطباعة بواسطة: <strong>${esc(it.printedByName || 'المحاسب')}</strong>${it.printedAt ? ` · ${fmtDT(it.printedAt)}` : ''}</div>`}
               </div>`;
           }).join('')}
         </div>`;
@@ -4870,8 +5025,10 @@
 
     const pendingCnt = state.barcodeQueue.filter((x) => x.status !== 'printed' && x.status !== 'rejected').length;
     const printedCnt = state.barcodeQueue.filter((x) => x.status === 'printed').length;
+    const printedPhotosCnt = state.barcodeQueue.filter((x) => x.status === 'printed' && x.photo).length;
     const rejectedCnt = state.barcodeQueue.filter((x) => x.status === 'rejected').length;
     const curSize = getThermalSize();
+    const supportsDirPicker = typeof window.showDirectoryPicker === 'function';
 
     mc.innerHTML = `
       <div class="inv-status-tabs">
@@ -4898,27 +5055,34 @@
           <h3 class="panel-title">الطباعة — مراجعة المحاسب (<span id="pq-list-cnt">0</span>)</h3>
           <div style="display:flex;flex-wrap:wrap;gap:8px">
             <button type="button" class="btn btn-primary btn-sm" id="pq-thermal-all-btn">طباعة حرارية للكل</button>
+            <button type="button" class="btn btn-outline btn-sm" id="pq-save-onyx-btn" title="حفظ واستبدال الصور تلقائياً داخل مجلد أونكس بناءً على رقم الباركود">📁 حفظ لأونكس (استبدال)</button>
+            <button type="button" class="btn btn-outline btn-sm" id="pq-dl-all-imgs-btn" title="تحميل كل الصور داخل ملف مضغوط ZIP باسم رقم الباركود">ZIP</button>
             <button type="button" class="btn btn-outline btn-sm" id="pq-print-all-btn">A4 PDF</button>
-            <button type="button" class="btn btn-outline btn-sm" id="pq-dl-all-imgs-btn" title="تحميل كل الصور داخل ملف مضغوط ZIP باسم رقم الباركود">تحميل الصور لأونكس (ZIP)</button>
+            ${printedPhotosCnt > 0 ? `<button type="button" class="btn btn-danger-outline btn-sm" id="pq-clean-printed-btn" title="حذف صور الباركودات المطبوعة لتسريع المزامنة">🧹 حذف صور المطبوع (${fmtNum(printedPhotosCnt)})</button>` : ''}
             ${pendingCnt > 0 ? `<button type="button" class="btn btn-success btn-sm" id="pq-mark-all-btn">تحديد الكل كمطبوع</button>` : ''}
             <button type="button" class="btn btn-outline btn-sm" id="pq-home-btn">← الرئيسية</button>
           </div>
         </div>
         <div class="panel-body">
           <div class="notice-box" style="margin-bottom:12px">
-            راجع <strong>رقم الباركود واسم الصنف والسعر والصورة</strong> وطابقها مع <strong>أونكس برو</strong> — ثم اضغط <strong>«طباعة حرارية»</strong> لإخراج الملصق فوراً من الطابعة الحرارية، أو <strong>«تحميل الصور لأونكس (ZIP)»</strong> لحفظ جميع الصور بأسماء الباركود.
+            اضغط <strong>«📁 حفظ لأونكس (استبدال)»</strong> لحفظ الصور مباشرة بأسماء الباركود واستبدال القديمة تلقائياً — وعند الضغط على <strong>«✓ تمت الطباعة»</strong> يُحفظ <strong>عدد الطباعات والوقت</strong> وتُحذف الصورة تلقائياً لتبقى المزامنة فائقة السرعة!
           </div>
           <div class="tl-settings-bar">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <label for="pq-thermal-size" style="font-size:12.5px;font-weight:800;color:var(--ink-900)">مقاس الملصق الحراري:</label>
-              <select id="pq-thermal-size" class="form-control" style="width:auto;min-width:135px;height:36px;padding:4px 10px;font-size:13px">
+              <label for="pq-thermal-size" style="font-size:12.5px;font-weight:800;color:var(--ink-900)">مقاس الملصق:</label>
+              <select id="pq-thermal-size" class="form-control" style="width:auto;min-width:130px;height:36px;padding:4px 10px;font-size:13px">
                 ${THERMAL_SIZES.map((s) => `<option value="${s.key}" ${s.key === curSize.key ? 'selected' : ''}>${s.label}</option>`).join('')}
               </select>
             </div>
             <label class="tl-check-label">
               <input type="checkbox" id="pq-thermal-dt" ${thermalPrefs.showDate ? 'checked' : ''} />
-              <span>طباعة التاريخ والوقت على طرف الملصق</span>
+              <span>طباعة التاريخ والوقت</span>
             </label>
+            <label class="tl-check-label">
+              <input type="checkbox" id="pq-auto-del-photo" ${barcodePrefs.autoDeletePhotoAfterPrint ? 'checked' : ''} />
+              <span>حذف الصورة تلقائياً بعد الطباعة</span>
+            </label>
+            ${supportsDirPicker ? `<button type="button" class="btn btn-outline btn-xs" id="pq-pick-onyx-dir">${cachedOnyxDirName ? `📂 مجلد أونكس: ${esc(cachedOnyxDirName)} (تغيير)` : '📂 تحديد مجلد أونكس'}</button>` : ''}
           </div>
           <div style="margin-bottom:14px;display:flex;gap:8px;flex-wrap:wrap">
             <input type="search" class="form-control" id="pq-search" style="flex:1;min-width:200px" placeholder="بحث برقم الباركود أو اسم الصنف أو السعر..." value="${esc(pqState.q)}" />
@@ -4969,8 +5133,9 @@
                     </div>
                     ${it.name ? `<div style="font-weight:700;font-size:13px;margin-top:2px">${esc(it.name)}</div>` : ''}
                     ${it.price ? `<div style="font-weight:800;font-size:13.5px;color:var(--ink-900);margin-top:1px">السعر: <span class="tabular" dir="ltr">${esc(it.price)}</span></div>` : ''}
-                    ${it.photo ? `<div class="muted tabular" dir="ltr" style="font-size:11px;margin-top:2px;text-align:right">📁 ${esc(fname)}</div>` : ''}
+                    ${it.photo ? `<div class="muted tabular" dir="ltr" style="font-size:11px;margin-top:2px;text-align:right">📁 ${esc(fname)}${it.photoSavedToOnyxAt ? ' ✓ محفوظ بأونكس' : ''}</div>` : (it.photoClearedAt ? `<div class="muted" style="font-size:10.5px;margin-top:2px">تم حذف الصورة بعد الطباعة</div>` : '')}
                     <div class="muted" style="font-size:11px;margin-top:2px">${fmtLabel} · أُرسل بواسطة: ${esc(it.createdByName || '')}</div>
+                    ${buildBarcodeStatsLineHTML(it)}
                   </div>
                 </div>
                 ${isRej && it.rejectNote ? `<div class="notice-box" style="margin:0;padding:8px 10px;border-color:var(--danger-border);background:#fee2e2;color:#991b1b;font-size:12px"><strong>السبب:</strong> ${esc(it.rejectNote)}</div>` : ''}
@@ -4991,7 +5156,7 @@
                 <div style="display:flex;flex-wrap:wrap;gap:6px">
                   <button type="button" class="btn btn-primary btn-xs" style="flex:1;min-width:96px" data-pq-thermal="${it.id}">طباعة حرارية</button>
                   <button type="button" class="btn ${isPrinted ? 'btn-outline' : 'btn-success'} btn-xs" style="flex:1" data-pq-toggle="${it.id}">${isPrinted ? 'إرجاع' : '✓ تمت الطباعة'}</button>
-                  ${it.photo ? `<button type="button" class="btn btn-outline btn-xs" data-pq-dl-img="${it.id}" title="حفظ الصورة باسم ${esc(fname)}">حفظ الصورة</button>` : ''}
+                  ${it.photo ? `<button type="button" class="btn btn-outline btn-xs" data-pq-dl-img="${it.id}" title="حفظ واستبدال الصورة باسم ${esc(fname)}">حفظ لأونكس</button>` : ''}
                   <button type="button" class="btn btn-outline btn-xs" data-pq-edit="${it.id}">تعديل</button>
                   ${!isPrinted && !isRej ? `<button type="button" class="btn btn-danger-outline btn-xs" data-pq-reject="${it.id}">إرجاع للتصحيح</button>` : ''}
                   <button type="button" class="btn btn-danger-outline btn-xs" data-pq-del="${it.id}">حذف</button>
@@ -5002,9 +5167,19 @@
 
       bindZoom(host);
       host.querySelectorAll('[data-pq-dl-img]').forEach((b) => {
-        b.onclick = () => {
+        b.onclick = async () => {
           const it = state.barcodeQueue.find((x) => x.id === b.dataset.pqDlImg);
-          if (it) downloadBarcodePhoto(it);
+          if (!it) return;
+          if (supportsDirPicker) {
+            const n = await saveBarcodePhotosToOnyxFolder([it]);
+            if (n > 0) drawGrid();
+          } else {
+            downloadBarcodePhoto(it);
+            it.photoSavedToOnyxAt = new Date().toISOString();
+            it.updatedAt = it.photoSavedToOnyxAt;
+            await persistState();
+            drawGrid();
+          }
         };
       });
       host.querySelectorAll('[data-pq-inc]').forEach((b) => {
@@ -5024,23 +5199,51 @@
         };
       });
       host.querySelectorAll('[data-pq-thermal]').forEach((b) => {
-        b.onclick = () => {
+        b.onclick = async () => {
           const it = state.barcodeQueue.find((x) => x.id === b.dataset.pqThermal);
-          if (it) printBarcodesThermal([it]);
+          if (!it) return;
+          printBarcodesThermal([it]);
+          const now = new Date().toISOString();
+          recordBarcodePrintStats(it, it.copies || 1, currentUser.name, now);
+          queueOp(`طباعة حرارية باركود ${it.barcode} (${it.copies || 1} ملصق)`);
+          await persistState();
+          setTimeout(() => { if (activeView === 'print-queue') drawGrid(); }, 500);
         };
       });
       host.querySelectorAll('[data-pq-toggle]').forEach((b) => {
         b.onclick = async () => {
           const it = state.barcodeQueue.find((x) => x.id === b.dataset.pqToggle); if (!it) return;
           const now = new Date().toISOString();
-          it.status = it.status === 'printed' ? 'pending' : 'printed';
-          it.rejectNote = '';
-          it.updatedAt = now;
-          if (it.status === 'printed') { it.printedByName = currentUser.name; it.printedAt = now; }
+          const markingPrinted = it.status !== 'printed';
+          let clearedPhoto = false;
+          if (markingPrinted) {
+            let shouldClear = Boolean(barcodePrefs.autoDeletePhotoAfterPrint && it.photo);
+            if (shouldClear && !it.photoSavedToOnyxAt) {
+              shouldClear = confirm(`سيتم حذف صورة الصنف (${it.barcode}) من التطبيق بعد تأكيد الطباعة لتسريع المزامنة.\n\n• اضغط «موافق» لحذف الصورة والمتابعة.\n• اضغط «إلغاء» إذا أردت حفظها أولاً لأونكس.`);
+              if (!shouldClear) return;
+            }
+            it.status = 'printed';
+            it.rejectNote = '';
+            recordBarcodePrintStats(it, it.copies || 1, currentUser.name, now);
+            if (shouldClear) {
+              it.photo = '';
+              it.photoClearedAt = now;
+              clearedPhoto = true;
+            }
+          } else {
+            it.status = 'pending';
+            it.rejectNote = '';
+            it.updatedAt = now;
+          }
           queueOp(`${it.status === 'printed' ? 'اعتماد وطباعة' : 'إرجاع'} باركود ${it.barcode}`);
           await persistState();
           renderTopNav();
-          toast(it.status === 'printed' ? `تم اعتماد ونقل الباركود ${it.barcode} إلى «تمت الطباعة»` : `أُعيد ${it.barcode} إلى «بانتظار المراجعة والطباعة»`, 'success');
+          toast(
+            markingPrinted
+              ? `تم اعتماد ${it.barcode} (الطباعة رقم ${it.printCount})${clearedPhoto ? ' وحذف الصورة لتسريع المزامنة ✓' : ''}`
+              : `أُعيد ${it.barcode} إلى «بانتظار المراجعة والطباعة»`,
+            'success'
+          );
           renderPrintQueue(mc);
         };
       });
@@ -5081,14 +5284,33 @@
       try { localStorage.setItem('forsah_thermal_show_dt', thermalPrefs.showDate ? '1' : '0'); } catch {}
       drawGrid();
     };
+    const autoDelChk = mc.querySelector('#pq-auto-del-photo');
+    if (autoDelChk) autoDelChk.onchange = (e) => {
+      barcodePrefs.autoDeletePhotoAfterPrint = Boolean(e.target.checked);
+      try { localStorage.setItem(AUTO_DEL_BC_KEY, barcodePrefs.autoDeletePhotoAfterPrint ? '1' : '0'); } catch {}
+    };
+    const pickOnyxBtn = mc.querySelector('#pq-pick-onyx-dir');
+    if (pickOnyxBtn) pickOnyxBtn.onclick = async () => {
+      const h = await getOnyxDirHandle(true);
+      if (h) { toast(`تم اختيار مجلد أونكس: «${h.name}» — أي حفظ سيستبدل الصور القديمة حسب رقم الباركود ✓`, 'success'); renderPrintQueue(mc); }
+    };
     mc.querySelectorAll('[data-pq-tab]').forEach((b) => {
       b.onclick = () => { pqState.tab = b.dataset.pqTab; renderPrintQueue(mc); };
     });
     mc.querySelector('#pq-search').oninput = (e) => { pqState.q = e.target.value; drawGrid(); };
-    mc.querySelector('#pq-thermal-all-btn').onclick = () => {
+    mc.querySelector('#pq-thermal-all-btn').onclick = async () => {
       const list = getFiltered();
       if (!list.length) return toast('لا توجد باركودات للطباعة', 'warning');
       printBarcodesThermal(list);
+      const now = new Date().toISOString();
+      list.forEach((it) => recordBarcodePrintStats(it, it.copies || 1, currentUser.name, now));
+      queueOp(`طباعة حرارية جماعية (${list.length} صنف)`);
+      await persistState();
+      setTimeout(() => { if (activeView === 'print-queue') drawGrid(); }, 500);
+    };
+    mc.querySelector('#pq-save-onyx-btn').onclick = async () => {
+      const saved = await saveBarcodePhotosToOnyxFolder(getFiltered());
+      if (saved > 0) renderPrintQueue(mc);
     };
     mc.querySelector('#pq-dl-all-imgs-btn').onclick = () => {
       downloadAllBarcodePhotosZip(getFiltered());
@@ -5098,18 +5320,46 @@
       if (!list.length) return toast('لا توجد باركودات للطباعة', 'warning');
       printBarcodesPDF(list);
     };
+    const cleanPrintedBtn = mc.querySelector('#pq-clean-printed-btn');
+    if (cleanPrintedBtn) cleanPrintedBtn.onclick = async () => {
+      const withPhotos = state.barcodeQueue.filter((x) => x.status === 'printed' && x.photo);
+      if (!withPhotos.length) return toast('لا توجد صور باركودات مطبوعة للحذف', 'success');
+      if (!confirm(`هل تأكدت من حفظ صور الباركودات في أونكس؟\n\nسيتم حذف صور (${withPhotos.length}) باركود مطبوع من التطبيق لتسريع المزامنة فوراً — مع الاحتفاظ بأرقام الباركود وعدد الطباعات والتوقيت!`)) return;
+      const now = new Date().toISOString();
+      withPhotos.forEach((x) => {
+        x.photo = '';
+        x.photoClearedAt = now;
+        x.updatedAt = now;
+      });
+      queueOp(`تنظيف صور ${withPhotos.length} باركود مطبوع لتسريع المزامنة`);
+      await persistState();
+      toast(`تم حذف صور ${fmtNum(withPhotos.length)} باركود مطبوع — المزامنة الآن أسرع بكثير! 🚀`, 'success');
+      renderPrintQueue(mc);
+    };
     const markAllBtn = mc.querySelector('#pq-mark-all-btn');
     if (markAllBtn) markAllBtn.onclick = async () => {
+      const pendingList = state.barcodeQueue.filter((x) => x.status !== 'printed' && x.status !== 'rejected');
+      if (!pendingList.length) return;
+      const unsavedPhotos = pendingList.filter((x) => x.photo && !x.photoSavedToOnyxAt).length;
+      const clearPhotos = Boolean(barcodePrefs.autoDeletePhotoAfterPrint);
+      if (clearPhotos && unsavedPhotos > 0) {
+        if (!confirm(`يوجد (${unsavedPhotos}) صور لم تُحفظ لمجلد أونكس بعد.\n\nهل تريد تحديد الكل كمطبوع وحذف الصور لتسريع المزامنة؟`)) return;
+      }
       const now = new Date().toISOString();
-      state.barcodeQueue.forEach((x) => {
-        if (x.status !== 'printed' && x.status !== 'rejected') {
-          x.status = 'printed'; x.printedByName = currentUser.name; x.printedAt = now; x.updatedAt = now;
+      let cleared = 0;
+      pendingList.forEach((x) => {
+        x.status = 'printed';
+        recordBarcodePrintStats(x, x.copies || 1, currentUser.name, now);
+        if (clearPhotos && x.photo) {
+          x.photo = '';
+          x.photoClearedAt = now;
+          cleared += 1;
         }
       });
-      queueOp('اعتماد وتحديد جميع الباركودات كمطبوعة');
+      queueOp(`اعتماد وتحديد جميع الباركودات كمطبوعة (${pendingList.length})`);
       await persistState();
       renderTopNav();
-      toast('تم نقل جميع الباركودات المعلّقة إلى «تمت الطباعة»', 'success');
+      toast(`تم اعتماد ${fmtNum(pendingList.length)} باركود${cleared ? ` وحذف ${fmtNum(cleared)} صورة لتسريع المزامنة ✓` : ''}`, 'success');
       renderPrintQueue(mc);
     };
     bindZoom(mc);
