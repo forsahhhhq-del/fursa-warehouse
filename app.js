@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 47;
+  const APP_VERSION = 48;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -1504,8 +1504,34 @@
             </div>`}
       `;
     };
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    let alive = true;
+    const closeDm = () => {
+      alive = false;
+      root.innerHTML = '';
+    };
+    const renderShell = (map, loading = false) => {
+      root.innerHTML = `
+        <div class="modal-backdrop" id="dm-backdrop">
+          <div class="modal" style="max-width:760px;width:96%">
+            <div class="modal-header">
+              <h3 class="modal-title">الأجهزة والموظفون المتصلون الآن</h3>
+              <button type="button" class="btn btn-outline btn-xs" id="dm-x-btn">✕</button>
+            </div>
+            <div class="modal-body" id="dm-body" style="max-height:74vh;overflow-y:auto">${renderBody(map, loading)}</div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline" id="dm-close-btn">إغلاق</button>
+            </div>
+          </div>
+        </div>`;
+      root.querySelector('#dm-x-btn').onclick = closeDm;
+      root.querySelector('#dm-close-btn').onclick = closeDm;
+      root.querySelector('#dm-backdrop').onclick = (e) => { if (e.target.id === 'dm-backdrop') closeDm(); };
+      bindBtns();
+    };
     const bindBtns = () => {
-      const mBody = document.getElementById('modal-body');
+      const mBody = root.querySelector('#dm-body');
       if (!mBody) return;
       const rf = mBody.querySelector('#dm-refresh-btn');
       if (rf) rf.onclick = async () => {
@@ -1513,22 +1539,19 @@
         bindBtns();
         await sendPresenceHeartbeat(true);
         const m = await fetchPresenceMap();
-        if (document.getElementById('modal-title')?.textContent?.includes('الأجهزة المتصلة')) {
-          mBody.innerHTML = renderBody(m, false);
+        if (alive && root.querySelector('#dm-body')) {
+          root.querySelector('#dm-body').innerHTML = renderBody(m, false);
           bindBtns();
         }
       };
       const fu = mBody.querySelector('#dm-force-upd-all');
       if (fu) fu.onclick = () => triggerRemoteForceUpdateAll();
     };
-    openModal('الأجهزة والموظفون المتصلون الآن', renderBody({}, true), `<button type="button" class="btn btn-outline" id="dm-close-btn">إغلاق</button>`);
-    document.getElementById('dm-close-btn').onclick = closeModal;
-    bindBtns();
+    renderShell({}, true);
     await sendPresenceHeartbeat(true);
     const map = await fetchPresenceMap();
-    const mBody = document.getElementById('modal-body');
-    if (mBody && document.getElementById('modal-title')?.textContent?.includes('الأجهزة المتصلة')) {
-      mBody.innerHTML = renderBody(map, false);
+    if (alive && root.querySelector('#dm-body')) {
+      root.querySelector('#dm-body').innerHTML = renderBody(map, false);
       bindBtns();
     }
   }
