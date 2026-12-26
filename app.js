@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 46;
+  const APP_VERSION = 47;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -605,7 +605,13 @@
       if (!msg || !msg.id || delSet.has(msg.id)) continue;
       const prev = map.get(msg.id);
       if (!prev) {
-        map.set(msg.id, { ...msg, reads: { ...(msg.reads || {}) }, completions: { ...(msg.completions || {}) } });
+        map.set(msg.id, {
+          ...msg,
+          reads: { ...(msg.reads || {}) },
+          completions: { ...(msg.completions || {}) },
+          reactions: { ...(msg.reactions || {}) },
+          claps: { ...(msg.claps || {}) },
+        });
         continue;
       }
       const tPrev = String(prev.updatedAt || prev.createdAt || '');
@@ -613,7 +619,13 @@
       const base = tNew >= tPrev ? msg : prev;
       const mergedReads = { ...(prev.reads || {}), ...(msg.reads || {}) };
       const mergedComps = { ...(prev.completions || {}), ...(msg.completions || {}) };
-      map.set(msg.id, { ...base, reads: mergedReads, completions: mergedComps });
+      const mergedReacts = { ...(prev.reactions || {}) };
+      for (const [uidKey, rv] of Object.entries(msg.reactions || {})) {
+        const old = mergedReacts[uidKey];
+        if (!old || String(rv?.at || '') >= String(old?.at || '')) mergedReacts[uidKey] = rv;
+      }
+      const mergedClaps = { ...(prev.claps || {}), ...(msg.claps || {}) };
+      map.set(msg.id, { ...base, reads: mergedReads, completions: mergedComps, reactions: mergedReacts, claps: mergedClaps });
     }
     return [...map.values()].sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
   }
@@ -637,6 +649,8 @@
       deletedEvalCritIds: state.deletedEvalCritIds || [],
       deletedEvalIds: state.deletedEvalIds || [],
       cleanStartAt: state.cleanStartAt || '',
+      forceUpdateAt: state.forceUpdateAt || '',
+      forceUpdateNonce: state.forceUpdateNonce || '',
       invoices: state.invoices || [],
       items: state.items || [],
       receipts: state.receipts || [],
@@ -744,6 +758,8 @@
       deletedEvalCritIds,
       deletedEvalIds,
       cleanStartAt,
+      forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
+      forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
       invoices: mergedInvoices,
       items: mergedItems,
       receipts: mergedReceipts,
@@ -780,6 +796,10 @@
     if (Array.isArray(snap.deletedEvalCritIds)) state.deletedEvalCritIds = snap.deletedEvalCritIds;
     if (Array.isArray(snap.deletedEvalIds)) state.deletedEvalIds = snap.deletedEvalIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
+    if (snap.forceUpdateAt && String(snap.forceUpdateAt) >= String(state.forceUpdateAt || '')) {
+      state.forceUpdateAt = snap.forceUpdateAt;
+      state.forceUpdateNonce = snap.forceUpdateNonce || '';
+    }
     if (Array.isArray(snap.invoices)) state.invoices = snap.invoices;
     if (Array.isArray(snap.items)) state.items = snap.items;
     if (Array.isArray(snap.receipts)) state.receipts = snap.receipts;
@@ -802,6 +822,7 @@
         if (infoEl) infoEl.textContent = `${currentUser.name} — ${getRole(currentUser.roleId).name} (${currentUser.userNo})`;
       }
     }
+    if (typeof checkRemoteForceUpdate === 'function') checkRemoteForceUpdate();
   }
 
   function supabaseHeaders(extra = {}) {
@@ -1233,6 +1254,53 @@
     }
   }
 
+  let pendingAutoUpdate = false;
+  const FORCE_UPD_SEEN_KEY = 'fursa_wms_last_force_upd_nonce';
+  const AUTO_UPD_VER_KEY = 'fursa_wms_auto_upd_ver';
+
+  function maybeRunPendingAutoUpdate() {
+    if (!pendingAutoUpdate || updatingAppNow || !isOnline()) return;
+    if (isEditingForm()) return;
+    pendingAutoUpdate = false;
+    toast('جاري التحديث التلقائي لأحدث نسخة (بياناتك محفوظة)...', 'success');
+    setTimeout(() => forceAppUpdate(true), 600);
+  }
+
+  function checkRemoteForceUpdate() {
+    const nonce = state && state.forceUpdateNonce ? String(state.forceUpdateNonce) : '';
+    if (!nonce || updatingAppNow || !isOnline()) return;
+    let seen = '';
+    try { seen = localStorage.getItem(FORCE_UPD_SEEN_KEY) || ''; } catch {}
+    if (seen === nonce) return;
+    try { localStorage.setItem(FORCE_UPD_SEEN_KEY, nonce); } catch {}
+    if (isEditingForm()) {
+      pendingAutoUpdate = true;
+      toast('طلب المدير تحديث التطبيق — سيتم التحديث تلقائياً بعد حفظ النموذج.', 'warning');
+      return;
+    }
+    toast('🔄 جاري تحديث التطبيق تلقائياً بناءً على طلب الإدارة...', 'success');
+    setTimeout(() => forceAppUpdate(true), 700);
+  }
+
+  async function triggerRemoteForceUpdateAll() {
+    if (!hasPerm('manage_users')) return;
+    if (!confirm('هل تريد إرسال أمر تحديث تلقائي لجميع أجهزة الموظفين المتصلة؟\n\nلن تُحذف أي بيانات أو صور أو تسجيل دخول — فقط جلب أحدث نسخة من التطبيق.')) return;
+    const now = new Date().toISOString();
+    const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    state.forceUpdateAt = now;
+    state.forceUpdateNonce = nonce;
+    try { localStorage.setItem(FORCE_UPD_SEEN_KEY, nonce); } catch {}
+    queueOp('أمر تحديث تلقائي لجميع الأجهزة');
+    await persistState();
+    const ok = await pushSyncToServer(true);
+    toast(
+      ok
+        ? 'تم إرسال أمر التحديث لكل الأجهزة ✓ (الأجهزة المفتوحة ستحدّث تلقائياً خلال ثوانٍ)'
+        : 'تم حفظ الأمر محلياً — سيصل عند عودة الإنترنت',
+      ok ? 'success' : 'warning'
+    );
+  }
+
   async function checkServerVersion() {
     if (!isOnline() || updatingAppNow) return;
     try {
@@ -1247,12 +1315,249 @@
       const banner = document.getElementById('version-update-banner');
       if (banner && !versionBannerShown) {
         versionBannerShown = true;
-        banner.innerHTML = `<span>يتوفر تحديث جديد للتطبيق (${esc(label)})</span><button type="button">تحديث الآن</button>`;
+        banner.innerHTML = `<span>يتوفر تحديث جديد للتطبيق (${esc(label)}) — جاري التحديث التلقائي...</span><button type="button">تحديث الآن</button>`;
         banner.classList.remove('hidden');
         banner.onclick = () => forceAppUpdate(false);
         banner.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') forceAppUpdate(false); };
       }
+      let alreadyTried = '';
+      try { alreadyTried = sessionStorage.getItem(AUTO_UPD_VER_KEY) || ''; } catch {}
+      if (alreadyTried !== String(srvVer)) {
+        try { sessionStorage.setItem(AUTO_UPD_VER_KEY, String(srvVer)); } catch {}
+        if (isEditingForm()) {
+          pendingAutoUpdate = true;
+        } else {
+          toast(`يتوفر تحديث جديد (${label}) — جاري التحديث تلقائياً...`, 'success');
+          setTimeout(() => forceAppUpdate(true), 900);
+        }
+      }
     } catch {}
+  }
+
+  /* ---------- v47: Connected Devices & Live Presence Monitor (Admin Only) ---------- */
+  const SUPABASE_PRESENCE_ROW_ID = 'presence';
+  const VIEW_LABELS_AR = {
+    home: 'القائمة الرئيسية',
+    ops: '1- العمليات',
+    'today-invoices': 'فواتير المخازن',
+    'add-invoice': 'إضافة فاتورة',
+    'receive-invoice': 'تفاصيل/استلام فاتورة',
+    returns: 'المردودات',
+    receive: '2- استلام المشرفين',
+    'data-entry': '3- الإدخال',
+    'users-perms': '4- المستخدمين والصلاحيات',
+    reports: '5- التقارير',
+    'requested-items': '6- الأصناف المطلوبة',
+    'barcode-print': '7- طباعة الباركود',
+    'print-queue': '8- الطباعة',
+    'offer-sheets': '9- أوراق العرض',
+    'admin-messages': '10- رسائل الإدارة',
+    'eval-hub': '11- تقييم الأداء',
+  };
+
+  function detectDeviceLabel() {
+    const ua = String(navigator.userAgent || '');
+    let os = 'جهاز';
+    if (/iPhone/i.test(ua)) os = 'iPhone';
+    else if (/iPad/i.test(ua)) os = 'iPad';
+    else if (/Android/i.test(ua)) os = 'Android';
+    else if (/Windows/i.test(ua)) os = 'كمبيوتر Windows';
+    else if (/Macintosh|Mac OS/i.test(ua)) os = 'كمبيوتر Mac';
+    else if (/Linux/i.test(ua)) os = 'Linux';
+    const br = /Edg\//i.test(ua) ? 'Edge'
+      : (/Chrome|CriOS/i.test(ua) ? 'Chrome'
+        : (/Safari/i.test(ua) ? 'Safari' : (/Firefox|FxiOS/i.test(ua) ? 'Firefox' : '')));
+    return br ? `${os} · ${br}` : os;
+  }
+
+  function fmtRelativeAgo(iso) {
+    if (!iso) return 'غير مسجّل';
+    const ms = Date.now() - new Date(iso).getTime();
+    if (!Number.isFinite(ms) || ms < 0) return 'الآن';
+    const sec = Math.floor(ms / 1000);
+    if (sec < 45) return 'الآن';
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `منذ ${fmtNum(min)} د`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `منذ ${fmtNum(hr)} س`;
+    const d = Math.floor(hr / 24);
+    return `منذ ${fmtNum(d)} يوم`;
+  }
+
+  function presenceStatusOf(iso) {
+    if (!iso) return 'offline';
+    const min = (Date.now() - new Date(iso).getTime()) / 60000;
+    if (min <= 2.5) return 'online';
+    if (min <= 12) return 'idle';
+    return 'offline';
+  }
+
+  let presenceDebounceTimer = null;
+  let lastPresenceSentAt = 0;
+
+  async function fetchPresenceMap() {
+    if (getActiveSyncMode() !== 'supabase' || !isOnline() || simOffline) return {};
+    try {
+      const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${SUPABASE_PRESENCE_ROW_ID}&select=payload`;
+      const res = await fetchWithTimeout(endpoint, { headers: supabaseHeaders(), cache: 'no-store' }, 12000);
+      if (!res.ok) return {};
+      const rows = await res.json();
+      const map = Array.isArray(rows) && rows[0] && rows[0].payload && typeof rows[0].payload === 'object' ? rows[0].payload : {};
+      return map;
+    } catch { return {}; }
+  }
+
+  async function sendPresenceHeartbeat(force = false) {
+    if (!currentUser || getActiveSyncMode() !== 'supabase' || !isOnline() || simOffline) return;
+    if (document.visibilityState !== 'visible' && !force) return;
+    const nowMs = Date.now();
+    if (!force && nowMs - lastPresenceSentAt < 25000) return;
+    lastPresenceSentAt = nowMs;
+    try {
+      const existing = await fetchPresenceMap();
+      const clean = { ...(existing || {}) };
+      clean[currentUser.id] = {
+        userId: currentUser.id,
+        name: currentUser.name || '',
+        roleName: getRole(currentUser.roleId).name || '',
+        device: detectDeviceLabel(),
+        view: VIEW_LABELS_AR[activeView] || activeView || 'الرئيسية',
+        version: APP_VERSION,
+        lastSeenAt: new Date(nowMs).toISOString(),
+      };
+      const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?on_conflict=id`;
+      await fetchWithTimeout(endpoint, {
+        method: 'POST',
+        headers: supabaseHeaders({
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal',
+        }),
+        body: JSON.stringify({
+          id: SUPABASE_PRESENCE_ROW_ID,
+          payload: clean,
+          updated_at: new Date(nowMs).toISOString(),
+        }),
+      }, 15000);
+    } catch {}
+  }
+
+  function schedulePresenceUpdate() {
+    if (!currentUser || getActiveSyncMode() !== 'supabase' || !isOnline() || simOffline) return;
+    if (presenceDebounceTimer) clearTimeout(presenceDebounceTimer);
+    presenceDebounceTimer = setTimeout(() => {
+      presenceDebounceTimer = null;
+      sendPresenceHeartbeat(false);
+    }, 6000);
+  }
+
+  async function openDevicesMonitorModal() {
+    if (!hasPerm('manage_users')) return;
+    const renderBody = (map, loading = false) => {
+      const activeUsers = (state.users || []).filter((u) => u && u.active !== false);
+      const rows = activeUsers.map((u) => {
+        const p = map[u.id] || null;
+        const st = p ? presenceStatusOf(p.lastSeenAt) : 'offline';
+        return { u, p, st };
+      }).sort((a, b) => {
+        const ord = { online: 0, idle: 1, offline: 2 };
+        if (ord[a.st] !== ord[b.st]) return ord[a.st] - ord[b.st];
+        return String(b.p?.lastSeenAt || '').localeCompare(String(a.p?.lastSeenAt || ''));
+      });
+      const onlineCnt = rows.filter((r) => r.st === 'online').length;
+      const idleCnt = rows.filter((r) => r.st === 'idle').length;
+      const oldVerCnt = rows.filter((r) => r.p && Number(r.p.version || 0) < APP_VERSION).length;
+      return `
+        <div class="presence-summary-bar">
+          <span class="badge badge-success tabular">🟢 متصل الآن: ${fmtNum(onlineCnt)}</span>
+          <span class="badge badge-warning tabular">🟡 خامل: ${fmtNum(idleCnt)}</span>
+          <span class="badge badge-neutral tabular">⚪ غير متصل: ${fmtNum(rows.length - onlineCnt - idleCnt)}</span>
+          ${oldVerCnt > 0 ? `<span class="badge badge-red tabular">⚠ على نسخة قديمة: ${fmtNum(oldVerCnt)}</span>` : ''}
+          <div style="margin-right:auto;display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary btn-xs" id="dm-force-upd-all">🔄 تحديث جميع الأجهزة الآن</button>
+            <button type="button" class="btn btn-outline btn-xs" id="dm-refresh-btn">↻ تحديث القائمة</button>
+          </div>
+        </div>
+        ${loading
+          ? `<div class="empty-state">جاري جلب حالة الأجهزة المتصلة الآن...</div>`
+          : `<div class="presence-card-grid">
+              ${rows.map(({ u, p, st }) => {
+                const stTxt = st === 'online' ? 'متصل الآن' : (st === 'idle' ? 'خامل' : 'غير متصل');
+                const verNum = Number(p?.version || 0);
+                const verOld = verNum > 0 && verNum < APP_VERSION;
+                return `
+                  <div class="presence-card ${st === 'online' ? 'is-online' : (st === 'idle' ? 'is-idle' : '')}">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                      <div style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:14px">
+                        <span class="presence-dot ${st}"></span>
+                        <span>${esc(u.name)}</span>
+                      </div>
+                      ${verNum > 0 ? `<span class="badge ${verOld ? 'badge-red' : 'badge-success'} tabular">v${verNum}</span>` : `<span class="badge badge-neutral">—</span>`}
+                    </div>
+                    <div class="muted" style="font-size:12px">${esc(getRole(u.roleId).name)} (${esc(u.userNo)}) · <strong>${stTxt}</strong></div>
+                    ${p ? `
+                      <div style="font-size:12px;color:var(--text-main)">📱 ${esc(p.device || 'جهاز غير معروف')}</div>
+                      <div style="font-size:12px;color:var(--text-secondary)">📍 آخر شاشة: <strong>${esc(p.view || 'الرئيسية')}</strong></div>
+                      <div class="muted" style="font-size:11.5px">🕒 آخر نشاط: ${esc(fmtRelativeAgo(p.lastSeenAt))}</div>
+                    ` : `<div class="muted" style="font-size:11.5px">لم يُسجّل دخول من نسخة v47 بعد</div>`}
+                  </div>`;
+              }).join('')}
+            </div>`}
+      `;
+    };
+    const bindBtns = () => {
+      const mBody = document.getElementById('modal-body');
+      if (!mBody) return;
+      const rf = mBody.querySelector('#dm-refresh-btn');
+      if (rf) rf.onclick = async () => {
+        mBody.innerHTML = renderBody({}, true);
+        bindBtns();
+        await sendPresenceHeartbeat(true);
+        const m = await fetchPresenceMap();
+        if (document.getElementById('modal-title')?.textContent?.includes('الأجهزة المتصلة')) {
+          mBody.innerHTML = renderBody(m, false);
+          bindBtns();
+        }
+      };
+      const fu = mBody.querySelector('#dm-force-upd-all');
+      if (fu) fu.onclick = () => triggerRemoteForceUpdateAll();
+    };
+    openModal('الأجهزة والموظفون المتصلون الآن', renderBody({}, true), `<button type="button" class="btn btn-outline" id="dm-close-btn">إغلاق</button>`);
+    document.getElementById('dm-close-btn').onclick = closeModal;
+    bindBtns();
+    await sendPresenceHeartbeat(true);
+    const map = await fetchPresenceMap();
+    const mBody = document.getElementById('modal-body');
+    if (mBody && document.getElementById('modal-title')?.textContent?.includes('الأجهزة المتصلة')) {
+      mBody.innerHTML = renderBody(map, false);
+      bindBtns();
+    }
+  }
+
+  /* ---------- v47: WhatsApp Image Share Helper ---------- */
+  async function shareImageToWhatsApp({ imgUrl = '', title = 'مركز فرصة للتخفيضات', text = '' } = {}) {
+    const cleanText = String(text || '').trim();
+    const isHttp = /^https?:\/\//i.test(imgUrl || '');
+    // Try native Web Share with actual image file (best experience on iPhone/Android -> WhatsApp)
+    if (imgUrl && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File === 'function') {
+      try {
+        const parsed = await fetchPhotoBytes(imgUrl);
+        if (parsed && parsed.bytes) {
+          const fname = `fursa-${Date.now()}.${parsed.ext || 'jpg'}`;
+          const file = new File([parsed.bytes], fname, { type: parsed.mime || 'image/jpeg' });
+          if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+            await navigator.share({ title, text: cleanText, files: [file] });
+            return;
+          }
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    // Fallback: open WhatsApp directly with formatted caption + public image link
+    const fullText = [cleanText, isHttp ? `📷 الصورة:\n${imgUrl}` : ''].filter(Boolean).join('\n\n');
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(fullText || title)}`;
+    window.open(waUrl, '_blank', 'noopener');
+    if (imgUrl && !isHttp) toast('تم فتح واتساب — الصورة محلية، شاركها من تطبيق الجوال بعد المزامنة.', 'warning');
   }
 
   function toast(msg, type = '') {
@@ -2092,6 +2397,8 @@
     renderTopNav();
     renderMain();
     window.scrollTo({ top: 0, behavior: 'instant' });
+    maybeRunPendingAutoUpdate();
+    schedulePresenceUpdate();
   }
 
   function renderMain() {
@@ -2140,7 +2447,11 @@
       <div class="panel">
         <div class="panel-header">
           <h3 class="panel-title">إدارة المستخدمين والصلاحيات</h3>
-          <button type="button" class="btn btn-outline btn-xs" id="up-add-role-btn">+ إضافة دور / صفة جديدة</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-success btn-xs" id="up-devices-btn">🟢 الأجهزة المتصلة الآن</button>
+            <button type="button" class="btn btn-primary btn-xs" id="up-force-upd-btn">🔄 تحديث جميع الأجهزة</button>
+            <button type="button" class="btn btn-outline btn-xs" id="up-add-role-btn">+ إضافة دور / صفة جديدة</button>
+          </div>
         </div>
         <div class="panel-body">
           <form id="up-user-form">
@@ -2341,6 +2652,10 @@
       };
     });
 
+    const devBtn = mc.querySelector('#up-devices-btn');
+    if (devBtn) devBtn.onclick = () => openDevicesMonitorModal();
+    const fupBtn = mc.querySelector('#up-force-upd-btn');
+    if (fupBtn) fupBtn.onclick = () => triggerRemoteForceUpdateAll();
     mc.querySelector('#up-add-role-btn').onclick = () => {
       const root = document.getElementById('modal-root');
       root.innerHTML = `<div class="modal-backdrop"><div class="modal"><div class="modal-header"><h3>إضافة دور / صفة جديدة</h3><button class="btn btn-outline btn-xs" id="nr-x">✕</button></div><div class="modal-body">
@@ -2478,6 +2793,9 @@
         const pubNote = (m.type === 'praise' && m.isPublicPraise && m.targetType === 'user' && m.targetLabel)
           ? ` — موجَّهة إلى: ${esc(m.targetLabel)}`
           : '';
+        const myReact = m.reactions && m.reactions[currentUser.id] ? m.reactions[currentUser.id].status : '';
+        const clapsCnt = Object.keys(m.claps || {}).length;
+        const myClap = Boolean(m.claps && m.claps[currentUser.id]);
         return `
           <div class="admin-msg-card ${meta.cls}">
             <div class="admin-msg-head">
@@ -2486,6 +2804,12 @@
             </div>
             ${m.title ? `<div class="admin-msg-title">${esc(m.title)}</div>` : ''}
             <div class="admin-msg-body">${esc(m.body)}</div>
+            <div class="msg-react-row">
+              ${m.type === 'praise'
+                ? `<button type="button" class="msg-react-btn clap ${myClap ? 'active' : ''}" data-amsg-clap="${esc(m.id)}">👏 كفو / أحسنت${clapsCnt > 0 ? ` (${fmtNum(clapsCnt)})` : ''}</button>`
+                : `<button type="button" class="msg-react-btn ${myReact === 'working' ? 'active-warn' : ''}" data-amsg-react="${esc(m.id)}" data-react-st="working">⏳ جاري العمل</button>
+                   <button type="button" class="msg-react-btn ${myReact === 'help' ? 'active-help' : ''}" data-amsg-react="${esc(m.id)}" data-react-st="help">🙋 أحتاج مساعدة</button>`}
+            </div>
             <div class="admin-msg-foot">
               <span class="admin-msg-meta">${m.expiresAt ? `سارية حتى: ${esc(m.expiresAt)}` : 'رسالة مثبّتة في المقدمة'}</span>
               <button type="button" class="btn ${m.type === 'task' ? 'btn-orange' : (m.type === 'praise' ? 'btn-success' : 'btn-primary')} btn-sm" data-amsg-ack="${esc(m.id)}">${esc(meta.btn)}</button>
@@ -2495,6 +2819,34 @@
     </div>`;
   }
   function bindFrontMessages(root, rerenderFn) {
+    root.querySelectorAll('[data-amsg-clap]').forEach((btn) => {
+      btn.onclick = async () => {
+        const msg = (state.adminMessages || []).find((x) => x.id === btn.dataset.amsgClap);
+        if (!msg || !currentUser) return;
+        if (!msg.claps) msg.claps = {};
+        if (msg.claps[currentUser.id]) delete msg.claps[currentUser.id];
+        else msg.claps[currentUser.id] = { name: currentUser.name, at: new Date().toISOString() };
+        msg.updatedAt = new Date().toISOString();
+        queueOp('تفاعل تشجيع على رسالة إدارة');
+        await persistState();
+        if (rerenderFn) rerenderFn();
+      };
+    });
+    root.querySelectorAll('[data-amsg-react]').forEach((btn) => {
+      btn.onclick = async () => {
+        const msg = (state.adminMessages || []).find((x) => x.id === btn.dataset.amsgReact);
+        if (!msg || !currentUser) return;
+        const st = btn.dataset.reactSt;
+        if (!msg.reactions) msg.reactions = {};
+        const now = new Date().toISOString();
+        msg.reactions[currentUser.id] = { status: st, name: currentUser.name, at: now };
+        msg.updatedAt = now;
+        queueOp(st === 'help' ? 'طلب مساعدة في رسالة إدارة' : 'تحديث: جاري العمل');
+        await persistState();
+        toast(st === 'help' ? 'تم إشعار الإدارة بطلب المساعدة 🙋' : 'تم تسجيل «جاري العمل» ⏳', st === 'help' ? 'warning' : 'success');
+        if (rerenderFn) rerenderFn();
+      };
+    });
     root.querySelectorAll('[data-amsg-ack]').forEach((btn) => {
       btn.onclick = async () => {
         const msg = (state.adminMessages || []).find((x) => x.id === btn.dataset.amsgAck);
@@ -2506,6 +2858,8 @@
           if (!msg.completions) msg.completions = {};
           msg.completions[currentUser.id] = { name: currentUser.name, at: now };
         }
+        if (!msg.reactions) msg.reactions = {};
+        msg.reactions[currentUser.id] = { status: 'done', name: currentUser.name, at: now };
         msg.updatedAt = now;
         queueOp(msg.type === 'task' ? `إنجاز مهمة: ${msg.title || msg.body.slice(0, 25)}` : `قراءة رسالة إدارة`);
         await persistState();
@@ -2629,6 +2983,10 @@
                 const targets = getTargetUsersForMessage(m);
                 const reads = Object.values(m.reads || {});
                 const comps = Object.values(m.completions || {});
+                const reacts = Object.values(m.reactions || {});
+                const workingList = reacts.filter((r) => r && r.status === 'working');
+                const helpList = reacts.filter((r) => r && r.status === 'help');
+                const clapsList = Object.values(m.claps || {});
                 const act = isMessageActive(m);
                 return `
                   <div class="msg-track-card">
@@ -2646,16 +3004,22 @@
                     <div class="msg-track-stats">
                       <span class="badge badge-neutral tabular">اطّلع عليها: ${fmtNum(reads.length)} / ${fmtNum(Math.max(targets.length, reads.length))}</span>
                       ${m.type === 'task' ? `<span class="badge badge-success tabular">أنجزها: ${fmtNum(comps.length)} / ${fmtNum(Math.max(targets.length, comps.length))}</span>` : ''}
+                      ${workingList.length ? `<span class="badge badge-warning tabular">⏳ جاري العمل: ${fmtNum(workingList.length)}</span>` : ''}
+                      ${helpList.length ? `<span class="badge badge-red tabular">🙋 طلب مساعدة: ${fmtNum(helpList.length)}</span>` : ''}
+                      ${clapsList.length ? `<span class="badge badge-orange tabular">👏 كفو: ${fmtNum(clapsList.length)}</span>` : ''}
                       <div style="margin-right:auto;display:flex;gap:6px;flex-wrap:wrap">
                         <button type="button" class="btn btn-outline btn-xs" data-am-toggle="${esc(m.id)}">${m.active === false ? 'إعادة تفعيل' : 'أرشفة'}</button>
                         <button type="button" class="btn btn-danger-outline btn-xs" data-am-del="${esc(m.id)}">حذف</button>
                       </div>
                     </div>
-                    ${(reads.length || comps.length) ? `
+                    ${(reads.length || comps.length || workingList.length || helpList.length || clapsList.length) ? `
                       <details class="msg-receipt-details">
-                        <summary>عرض الأسماء والأوقات</summary>
+                        <summary>عرض الأسماء والأوقات والتفاعلات</summary>
                         <div class="msg-receipt-names">
-                          ${(m.type === 'task' ? comps : reads).map((r) => `<span class="badge badge-success">${esc(r.name)} · ${fmtDT(r.at)}</span>`).join('')}
+                          ${(m.type === 'task' ? comps : reads).map((r) => `<span class="badge badge-success">✓ ${esc(r.name)} · ${fmtDT(r.at)}</span>`).join('')}
+                          ${workingList.map((r) => `<span class="badge badge-warning">⏳ ${esc(r.name)} · جاري العمل</span>`).join('')}
+                          ${helpList.map((r) => `<span class="badge badge-red">🙋 ${esc(r.name)} · يحتاج مساعدة</span>`).join('')}
+                          ${clapsList.map((r) => `<span class="badge badge-orange">👏 ${esc(r.name)}</span>`).join('')}
                         </div>
                       </details>` : ''}
                   </div>`;
@@ -2746,6 +3110,77 @@
     });
   }
 
+  /* ---------- v47: Interactive Home Card (Race Position + Daily Progress) ---------- */
+  function buildHomeRaceCardHTML() {
+    const today = todayISO();
+    const isToday = (iso) => String(iso || '').slice(0, 10) === today;
+    const invToday = (state.invoices || []).filter((i) => isToday(i.createdAt) || isToday(i.receivedAt)).length;
+    const recToday = (state.receipts || []).filter((r) => isToday(r.createdAt)).length;
+    const bcToday = (state.barcodeQueue || []).filter((b) => isToday(b.lastPrintedAt || b.printedAt || b.createdAt)).length;
+    const reqDoneToday = (state.requestedItems || []).filter((q) => q.status === 'done' && isToday(q.doneAt || q.updatedAt)).length;
+
+    let rankHTML = '';
+    try {
+      const win = getEvalPeriodWindow();
+      const lb = computeStarsLeaderboard('all');
+      const ranked = (lb.rows || []).filter((r) => r.count > 0).sort((a, b) => (b.avg - a.avg) || (b.count - a.count));
+      const myNameKey = normUserKey(currentUser?.name || '');
+      const myIdx = ranked.findIndex((r) => myNameKey && normUserKey(r.name) === myNameKey);
+      if (myIdx >= 0) {
+        const me = ranked[myIdx];
+        const top = ranked[0];
+        const gap = Math.max(0, Math.round((top.avg - me.avg) * 10) / 10);
+        const pct = Math.max(8, Math.min(100, Math.round(me.avg)));
+        rankHTML = `
+          <div class="race-home-head">
+            <div>
+              <div class="race-home-title">🏆 موقعك في سباق متميزين فرصة (${esc(win.label)})</div>
+              <div class="race-home-sub">
+                ${myIdx === 0
+                  ? `أنت في <strong>الصدارة الآن 🔥</strong> بدرجة <strong>${fmtNum(Math.round(me.avg))}/100</strong>`
+                  : `باقي <strong>${fmtNum(gap)}</strong> درجة على المركز الأول (${esc(top.name)}) — باقي ${fmtNum(win.remainingDays)} يوم على التتويج`}
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span class="race-rank-pill">#${fmtNum(myIdx + 1)} · ${fmtNum(Math.round(me.avg))}/100</span>
+              <button type="button" class="btn btn-outline btn-xs" id="home-open-stars">عرض الترتيب</button>
+            </div>
+          </div>
+          <div class="race-progress-track"><div class="race-progress-fill" style="width:${pct}%"></div></div>`;
+      } else if (ranked.length > 0) {
+        const top = ranked[0];
+        rankHTML = `
+          <div class="race-home-head">
+            <div>
+              <div class="race-home-title">🏆 سباق متميزين فرصة (${esc(win.label)})</div>
+              <div class="race-home-sub">المتصدر الآن: <strong>${esc(top.name)}</strong> (${fmtNum(Math.round(top.avg))}/100) · إجمالي المقيّمين: <strong>${fmtNum(ranked.length)}</strong> · باقي ${fmtNum(win.remainingDays)} يوم</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" id="home-open-stars">شاشة متميزين فرصة</button>
+          </div>`;
+      } else {
+        rankHTML = `
+          <div class="race-home-head">
+            <div>
+              <div class="race-home-title">🔥 إنجاز اليوم في مركز فرصة</div>
+              <div class="race-home-sub">ملخص سريع لنشاط الفريق اليوم (${esc(today)})</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" id="home-open-stars">🏆 متميزين فرصة</button>
+          </div>`;
+      }
+    } catch {}
+
+    return `
+      <div class="race-home-card">
+        ${rankHTML}
+        <div class="daily-stats-strip">
+          <span class="daily-stat-chip">📄 فواتير اليوم: <strong class="tabular">${fmtNum(invToday)}</strong></span>
+          <span class="daily-stat-chip">📦 استلامات اليوم: <strong class="tabular">${fmtNum(recToday)}</strong></span>
+          <span class="daily-stat-chip">🏷 باركود اليوم: <strong class="tabular">${fmtNum(bcToday)}</strong></span>
+          <span class="daily-stat-chip">✅ طلبات توفرت: <strong class="tabular">${fmtNum(reqDoneToday)}</strong></span>
+        </div>
+      </div>`;
+  }
+
   /* ---------- FIRST SCREEN AFTER LOGIN: Clean Numbered 1–10 Menu + Pinned Manager Messages ---------- */
   function renderHome(mc) {
     mainFoldersState.openedId = null;
@@ -2784,6 +3219,7 @@
 
     const frontMsgsHTML = buildFrontMessagesHTML();
     const alertsHTML = buildAlertBannersHTML();
+    const raceCardHTML = buildHomeRaceCardHTML();
     const userGroups = getUserAllowedGroups();
     const grpInfo = userGroups ? ` · المجموعات: ${userGroups.map((g) => getGroupLabel(g)).join('، ')}` : '';
 
@@ -2793,9 +3229,13 @@
           <div class="home-welcome-title">أهلاً يا ${esc(currentUser?.name || '')} 👋</div>
           <div class="home-welcome-sub">${esc(role.name)}${esc(grpInfo)} · غير مستلمة: ${fmtNum(pendingInvCount)} · مستلمة: ${fmtNum(receivedInvCount)}</div>
         </div>
-        ${hasPerm('view_invoices') ? `<button type="button" class="btn btn-outline btn-sm" id="home-quick-folders">فتح مجلدات الفواتير</button>` : ''}
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${hasPerm('manage_users') ? `<button type="button" class="btn btn-success btn-sm" id="home-devices-btn">🟢 الأجهزة المتصلة</button>` : ''}
+          ${hasPerm('view_invoices') ? `<button type="button" class="btn btn-outline btn-sm" id="home-quick-folders">فتح مجلدات الفواتير</button>` : ''}
+        </div>
       </div>
       ${frontMsgsHTML}
+      ${raceCardHTML}
       ${alertsHTML}
       <div class="home-menu-grid">
         ${items.map((it) => `
@@ -2811,6 +3251,10 @@
 
     bindFrontMessages(mc, () => renderHome(mc));
     bindAlertBanners(mc);
+    const devHome = mc.querySelector('#home-devices-btn');
+    if (devHome) devHome.onclick = () => openDevicesMonitorModal();
+    const openStars = mc.querySelector('#home-open-stars');
+    if (openStars) openStars.onclick = () => openStarsDisplay('all');
     const qf = mc.querySelector('#home-quick-folders');
     if (qf) qf.onclick = () => { mainFoldersState.openedId = null; go('today-invoices'); };
     mc.querySelectorAll('[data-hm-go]').forEach((b) => {
@@ -2888,7 +3332,10 @@
               <div style="flex:1;min-width:170px">
                 <strong style="font-size:14.5px">صورة الفاتورة الأصلية</strong>
                 <div class="muted" style="font-size:12px;margin:3px 0 8px">اضغط على الصورة لتكبيرها وتصغيرها وتحريكها بحرية</div>
-                <button type="button" class="btn btn-outline btn-sm" data-open-inv-photo="${esc(inv.id)}">تكبير صورة الفاتورة</button>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-outline btn-sm" data-open-inv-photo="${esc(inv.id)}">تكبير صورة الفاتورة</button>
+                  <button type="button" class="btn btn-wa btn-sm" data-wa-kind="invoice" data-wa-id="${esc(inv.id)}">📲 واتساب</button>
+                </div>
               </div>
             </div>`
           : `<div class="muted" style="font-size:12px;margin-bottom:12px">لم تُرفق صورة للفاتورة.</div>`)
@@ -2929,6 +3376,7 @@
                         ${canCost && c !== null ? `<span class="badge badge-neutral tabular">التكلفة: ${fmtCost(c)}</span>` : ''}
                         ${canCost && sub !== null ? `<span class="badge badge-success tabular">الإجمالي: ${fmtCost(sub)}</span>` : ''}
                       </div>
+                      ${it.photo ? `<div style="margin-top:6px"><button type="button" class="btn btn-wa btn-xs" data-wa-kind="item" data-wa-id="${esc(it.id)}">📲 إرسال بالواتساب</button></div>` : ''}
                     </div>
                   </div>`;
               }).join('')}
@@ -4566,6 +5014,7 @@
                         ${st !== 'done' ? `<button type="button" class="btn btn-success btn-xs" data-rq-set="${it.id}" data-rq-st="done">✓ تم التوفير</button>` : ''}
                         ${st !== 'unavailable' ? `<button type="button" class="btn btn-danger-outline btn-xs" data-rq-set="${it.id}" data-rq-st="unavailable">غير متوفرة</button>` : ''}
                         ${st !== 'pending' ? `<button type="button" class="btn btn-outline btn-xs" data-rq-set="${it.id}" data-rq-st="pending">إعادة للطلب</button>` : ''}
+                        ${it.photo ? `<button type="button" class="btn btn-wa btn-xs" data-wa-kind="requested" data-wa-id="${esc(it.id)}" title="إرسال الصورة والتفاصيل بالواتساب">📲 واتساب</button>` : ''}
                         <button type="button" class="btn btn-danger-outline btn-xs" data-rq-del="${it.id}">حذف</button>
                       </div>
                     </td>
@@ -5014,8 +5463,9 @@
                   </div>
                   <div style="display:flex;flex-wrap:wrap;gap:6px">
                     <button type="button" class="btn ${isRej ? 'btn-primary' : 'btn-outline'} btn-xs" style="flex:1" data-bc-edit="${it.id}">${isRej ? 'تعديل وإعادة إرسال' : 'تعديل'}</button>
+                    ${it.photo ? `<button type="button" class="btn btn-wa btn-xs" data-wa-kind="barcode" data-wa-id="${esc(it.id)}">📲 واتساب</button>` : ''}
                     <button type="button" class="btn btn-danger-outline btn-xs" data-bc-del="${it.id}">حذف</button>
-                  </div>` : `<div class="muted" style="font-size:11.5px;text-align:center">تمت الطباعة بواسطة: <strong>${esc(it.printedByName || 'المحاسب')}</strong>${it.printedAt ? ` · ${fmtDT(it.printedAt)}` : ''}</div>`}
+                  </div>` : `<div style="display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap"><span class="muted" style="font-size:11.5px;text-align:center">تمت الطباعة بواسطة: <strong>${esc(it.printedByName || 'المحاسب')}</strong>${it.printedAt ? ` · ${fmtDT(it.printedAt)}` : ''}</span>${it.photo ? `<button type="button" class="btn btn-wa btn-xs" data-wa-kind="barcode" data-wa-id="${esc(it.id)}">📲 واتساب</button>` : ''}</div>`}
               </div>`;
           }).join('')}
         </div>`;
@@ -5296,7 +5746,7 @@
                 <div style="display:flex;flex-wrap:wrap;gap:6px">
                   <button type="button" class="btn btn-primary btn-xs" style="flex:1;min-width:96px" data-pq-thermal="${it.id}">طباعة حرارية</button>
                   <button type="button" class="btn ${isPrinted ? 'btn-outline' : 'btn-success'} btn-xs" style="flex:1" data-pq-toggle="${it.id}">${isPrinted ? 'إرجاع' : '✓ تمت الطباعة'}</button>
-                  ${it.photo ? `<button type="button" class="btn btn-outline btn-xs" data-pq-dl-img="${it.id}" title="حفظ واستبدال الصورة باسم ${esc(fname)}">حفظ لأونكس</button>` : ''}
+                  ${it.photo ? `<button type="button" class="btn btn-outline btn-xs" data-pq-dl-img="${it.id}" title="حفظ واستبدال الصورة باسم ${esc(fname)}">حفظ لأونكس</button><button type="button" class="btn btn-wa btn-xs" data-wa-kind="barcode" data-wa-id="${esc(it.id)}">📲 واتساب</button>` : ''}
                   <button type="button" class="btn btn-outline btn-xs" data-pq-edit="${it.id}">تعديل</button>
                   ${!isPrinted && !isRej ? `<button type="button" class="btn btn-danger-outline btn-xs" data-pq-reject="${it.id}">إرجاع للتصحيح</button>` : ''}
                   <button type="button" class="btn btn-danger-outline btn-xs" data-pq-del="${it.id}">حذف</button>
@@ -6635,6 +7085,7 @@
                         <div class="recv-inline" style="margin-top:4px">
                           <input type="number" min="1" max="${it.remainingQty}" step="1" class="recv-qty-input tabular" id="rq-${it.id}" data-recv-inp="${it.id}" placeholder="${noStock ? '0' : 'الكمية'}" ${noStock ? 'disabled' : ''} />
                           <button type="button" class="btn ${isDone ? 'btn-outline' : 'btn-success'} btn-sm" id="rbtn-${it.id}" data-recv-btn="${it.id}" ${noStock ? 'disabled' : ''} style="${isDone ? 'color:var(--success);border-color:var(--success-border);background:var(--success-bg);' : ''}">${isDone ? '✓ تم الاستلام' : 'استلام'}</button>
+                          ${it.photo ? `<button type="button" class="btn btn-wa btn-xs" data-wa-kind="item" data-wa-id="${esc(it.id)}" title="إرسال الصورة بالواتساب">📲</button>` : ''}
                           ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-rec-item-del="${it.id}" title="حذف الصنف">🗑</button>` : ''}
                         </div>
                       </div>
@@ -6740,6 +7191,7 @@
                       <div class="recv-inline">
                         <input type="number" min="1" max="${it.remainingQty}" step="1" class="recv-qty-input tabular" id="rq-${it.id}" data-recv-inp="${it.id}" placeholder="${noStock ? '0' : 'الكمية'}" ${noStock ? 'disabled' : ''} />
                         <button type="button" class="btn ${isDone ? 'btn-outline' : 'btn-success'} btn-sm" id="rbtn-${it.id}" data-recv-btn="${it.id}" ${noStock ? 'disabled' : ''} style="${isDone ? 'color:var(--success);border-color:var(--success-border);background:var(--success-bg);' : ''}">${isDone ? '✓ تم الاستلام' : 'استلام'}</button>
+                        ${it.photo ? `<button type="button" class="btn btn-wa btn-xs" data-wa-kind="item" data-wa-id="${esc(it.id)}" title="إرسال الصورة بالواتساب">📲</button>` : ''}
                         ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-rec-item-del="${it.id}" title="حذف الصنف">🗑 حذف</button>` : ''}
                       </div>
                     </td>
@@ -8907,6 +9359,55 @@
       }).catch(() => {});
     }
     setTimeout(() => checkServerVersion(), 1500);
+    setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        checkServerVersion();
+        maybeRunPendingAutoUpdate();
+      }
+    }, 120000);
+    setTimeout(() => sendPresenceHeartbeat(true), 3000);
+    setInterval(() => {
+      if (document.visibilityState === 'visible' && currentUser && navigator.onLine) {
+        sendPresenceHeartbeat(false);
+      }
+    }, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && currentUser && navigator.onLine) {
+        schedulePresenceUpdate();
+      }
+    });
+    document.addEventListener('click', (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-wa-kind]') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const kind = btn.dataset.waKind;
+      const id = btn.dataset.waId;
+      if (kind === 'invoice') {
+        const inv = (state.invoices || []).find((x) => x.id === id);
+        if (!inv) return;
+        const txt = `📄 فاتورة رقم: ${inv.invoiceNo || ''}\nالمورد: ${inv.supplierName || ''}${inv.date ? `\nالتاريخ: ${inv.date}` : ''}${inv.cartonCount ? `\nعدد الكراتين: ${inv.cartonCount}` : ''}`;
+        shareImageToWhatsApp({ imgUrl: inv.photo || '', title: `فاتورة ${inv.invoiceNo || ''}`, text: txt });
+      } else if (kind === 'item') {
+        const it = (state.items || []).find((x) => x.id === id);
+        if (!it) return;
+        const inv = (state.invoices || []).find((x) => x.id === it.invoiceId);
+        const grp = getGroupLabel(it);
+        const txt = `📦 صنف #${it.itemNo || ''}: ${it.name || ''}${inv ? `\nالمورد: ${inv.supplierName || ''} · فاتورة: ${inv.invoiceNo || ''}` : ''}${grp ? `\nالمجموعة: ${grp}` : ''}\nالكمية الواصلة: ${fmtNum(it.initialQty || 0)} · المتبقي: ${fmtNum(it.remainingQty || 0)}`;
+        shareImageToWhatsApp({ imgUrl: it.photo || '', title: it.name || 'صنف', text: txt });
+      } else if (kind === 'requested') {
+        const rq = (state.requestedItems || []).find((x) => x.id === id);
+        if (!rq) return;
+        const stLbl = reqStatusOf(rq) === 'done' ? 'تم التوفير ✓' : (reqStatusOf(rq) === 'unavailable' ? 'غير متوفرة في المخازن' : 'قيد الطلب');
+        const txt = `🛒 صنف مطلوب: ${rq.name || ''}\nالمجموعة: ${getGroupLabel(rq) || rq.section || '—'}\nالكمية: ${fmtNum(rq.qty || 1)}\nالحالة: ${stLbl}${rq.note ? `\nملاحظة: ${rq.note}` : ''}`;
+        shareImageToWhatsApp({ imgUrl: rq.photo || '', title: rq.name || 'صنف مطلوب', text: txt });
+      } else if (kind === 'barcode') {
+        const bc = (state.barcodeQueue || []).find((x) => x.id === id);
+        if (!bc) return;
+        const txt = `🏷 باركود: ${bc.barcode || ''}${bc.name ? `\nالصنف: ${bc.name}` : ''}${bc.price ? `\nالسعر: ${bc.price}` : ''}`;
+        shareImageToWhatsApp({ imgUrl: bc.photo || '', title: bc.name || bc.barcode || 'باركود', text: txt });
+      }
+    });
     window.addEventListener('online', async () => {
       updateNetUI();
       checkServerVersion();
