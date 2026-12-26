@@ -1,6 +1,7 @@
-const CACHE_NAME = 'forsah-wms-v45';
+const CACHE_NAME = 'forsah-wms-v46';
+const MEDIA_CACHE = 'fursa-media-v1';
 const CORE_ASSETS = [
-  './', './index.html', './style.css?v=45', './app.js?v=45', './manifest.json?v=45',
+  './', './index.html', './style.css?v=46', './app.js?v=46', './manifest.json?v=46',
   './assets/logo.png', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon.png'
 ];
 
@@ -15,7 +16,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((ks) => Promise.all(ks.filter((k) => k !== CACHE_NAME && k !== MEDIA_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -23,6 +24,22 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+
+  // Cache-first persistent storage for immutable Supabase Storage photos (dramatically cuts egress)
+  if (url.pathname.includes('/storage/v1/object/public/fursa-media/')) {
+    e.respondWith(
+      caches.open(MEDIA_CACHE).then((ca) =>
+        ca.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+          if (res && res.status === 200) {
+            ca.put(e.request, res.clone());
+          }
+          return res;
+        }))
+      )
+    );
+    return;
+  }
+
   if (url.origin !== location.origin) return;
 
   // Always bypass cache for version check and local LAN sync/API endpoints

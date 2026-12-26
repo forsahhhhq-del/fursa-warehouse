@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 45;
+  const APP_VERSION = 46;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -18,6 +18,7 @@
   const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Nv97SfaJjhEUdNYbR1W4yA_G5sv9_wU';
   const SUPABASE_TABLE = 'fursa_state';
   const SUPABASE_ROW_ID = 'main';
+  const SUPABASE_MEDIA_BUCKET = 'fursa-media';
 
   // Permissions matching the reference Users & Permissions screen + photo/returns controls
   const PERMISSIONS = [
@@ -171,7 +172,7 @@
     } catch {}
   }
 
-  function compressImg(file, maxDim = 760, quality = 0.76) {
+  function compressImg(file, maxDim = 700, quality = 0.72) {
     return new Promise((res, rej) => {
       const fr = new FileReader();
       fr.onerror = () => rej(new Error('تعذر قراءة الصورة'));
@@ -876,6 +877,107 @@
     setLastSupabaseTs(nowIso);
   }
 
+  const MEDIA_FIELDS = [
+    ['invoices', 'photo', 'invoices'],
+    ['items', 'photo', 'items'],
+    ['receipts', 'itemPhoto', 'receipts'],
+    ['returns', 'itemPhoto', 'returns'],
+    ['requestedItems', 'photo', 'requested'],
+    ['barcodeQueue', 'photo', 'barcodes'],
+    ['offerTemplates', 'dataUrl', 'templates'],
+  ];
+  const uploadedMediaCache = new Map();
+  const isDataImageUrl = (s) => typeof s === 'string' && /^data:image\//i.test(s);
+  const isCloudMediaUrl = (s) => typeof s === 'string' && s.includes(`/storage/v1/object/public/${SUPABASE_MEDIA_BUCKET}/`);
+
+  function fastHash32(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  async function uploadDataUrlToSupabaseStorage(dataUrl, folder, keyId) {
+    if (!isDataImageUrl(dataUrl)) return '';
+    const hash = fastHash32(dataUrl);
+    const cacheKey = `${hash}:${dataUrl.length}`;
+    if (uploadedMediaCache.has(cacheKey)) return uploadedMediaCache.get(cacheKey);
+    const parsed = dataUrlToUint8(dataUrl);
+    if (!parsed) return '';
+    const safeId = String(keyId || 'img').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'img';
+    const path = `${folder}/${safeId}-${hash}.${parsed.ext}`;
+    const endpoint = `${SUPABASE_URL}/storage/v1/object/${SUPABASE_MEDIA_BUCKET}/${path}`;
+    const res = await fetchWithTimeout(endpoint, {
+      method: 'POST',
+      headers: supabaseHeaders({
+        'Content-Type': parsed.mime,
+        'x-upsert': 'true',
+        'cache-control': '31536000',
+      }),
+      body: parsed.bytes,
+    }, 45000);
+    if (!res.ok) return '';
+    const pubUrl = `${SUPABASE_URL}/storage/v1/object/public/${SUPABASE_MEDIA_BUCKET}/${path}`;
+    uploadedMediaCache.set(cacheKey, pubUrl);
+    return pubUrl;
+  }
+
+  async function offloadSnapshotMedia(snap) {
+    if (!snap || typeof snap !== 'object') return 0;
+    const tasks = [];
+    for (const [arrKey, field, folder] of MEDIA_FIELDS) {
+      const arr = snap[arrKey];
+      if (!Array.isArray(arr)) continue;
+      for (const rec of arr) {
+        if (rec && isDataImageUrl(rec[field])) {
+          tasks.push({ rec, field, folder, id: rec.id });
+        }
+      }
+    }
+    if (!tasks.length) return 0;
+    let moved = 0;
+    let idx = 0;
+    const workerCount = Math.min(3, tasks.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (idx < tasks.length) {
+        const cur = tasks[idx++];
+        try {
+          const url = await uploadDataUrlToSupabaseStorage(cur.rec[cur.field], cur.folder, cur.id);
+          if (url) {
+            cur.rec[cur.field] = url;
+            moved += 1;
+          }
+        } catch {}
+      }
+    });
+    await Promise.all(workers);
+    return moved;
+  }
+
+  function preferCloudPhotos(merged, serverSnap) {
+    if (!merged || !serverSnap) return;
+    for (const [arrKey, field] of MEDIA_FIELDS) {
+      const sArr = serverSnap[arrKey];
+      const mArr = merged[arrKey];
+      if (!Array.isArray(sArr) || !Array.isArray(mArr)) continue;
+      const sMap = new Map();
+      for (const x of sArr) {
+        if (x && x.id && isCloudMediaUrl(x[field])) sMap.set(x.id, x);
+      }
+      if (!sMap.size) continue;
+      for (const m of mArr) {
+        if (!m || !m.id || !isDataImageUrl(m[field])) continue;
+        const s = sMap.get(m.id);
+        if (!s) continue;
+        const tm = String(m.updatedAt || m.createdAt || '');
+        const ts = String(s.updatedAt || s.createdAt || '');
+        if (tm === ts) m[field] = s[field];
+      }
+    }
+  }
+
   function isEditingForm() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
@@ -949,6 +1051,7 @@
           const prevUnreadIds = currentUser ? new Set((state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser)).map((m) => m.id)) : new Set();
           const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
+          preferCloudPhotos(merged, serverSnap);
           applyMergedSnapshot(merged);
           await persistState();
           const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), c: state.cleanStartAt || '' });
@@ -986,15 +1089,31 @@
     return activeSyncPromise;
   }
 
+  let pushDebounceTimer = null;
+
   async function pushSyncToServer(silent = true) {
+    if (pushDebounceTimer) { clearTimeout(pushDebounceTimer); pushDebounceTimer = null; }
     const mode = getActiveSyncMode();
     if (mode === 'none' || simOffline || (mode !== 'local-lan' && !navigator.onLine)) return false;
     if (syncInFlight) { pendingPushRetry = true; return false; }
     syncInFlight = true;
     try {
       if (mode === 'supabase') {
-        const serverSnap = await fetchSupabaseSnapshot();
-        const merged = mergeSnapshots(serverSnap, buildSnapshot());
+        let merged = buildSnapshot();
+        const hasLocalData = (state.users || []).length > 1 || (state.invoices || []).length > 0 || (state.barcodeQueue || []).length > 0;
+        let needFetch = true;
+        if (hasLocalData && lastSupabaseUpdatedAt) {
+          try {
+            const srvTs = await fetchSupabaseUpdatedAt();
+            if (srvTs && srvTs === lastSupabaseUpdatedAt) needFetch = false;
+          } catch {}
+        }
+        if (needFetch) {
+          const serverSnap = await fetchSupabaseSnapshot();
+          merged = mergeSnapshots(serverSnap, merged);
+          preferCloudPhotos(merged, serverSnap);
+        }
+        await offloadSnapshotMedia(merged);
         await upsertSupabaseSnapshot(merged);
         applyMergedSnapshot(merged);
       } else {
@@ -1039,7 +1158,11 @@
     }
     updateNetUI();
     if ((isOnline() || getActiveSyncMode() === 'local-lan') && !simOffline && hasSync) {
-      setTimeout(() => { pushSyncToServer(true); }, 180);
+      if (pushDebounceTimer) clearTimeout(pushDebounceTimer);
+      pushDebounceTimer = setTimeout(() => {
+        pushDebounceTimer = null;
+        pushSyncToServer(true);
+      }, 700);
     }
   }
 
@@ -1094,7 +1217,7 @@
     try {
       if ('caches' in window) {
         const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
+        await Promise.all(keys.filter((k) => k !== 'fursa-media-v1').map((k) => caches.delete(k)));
       }
       if ('serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations();
@@ -3966,11 +4089,28 @@
     return { bytes, mime, ext };
   }
 
+  async function fetchPhotoBytes(src) {
+    const str = String(src || '');
+    if (!str) return null;
+    if (/^data:/i.test(str)) return dataUrlToUint8(str);
+    if (/^https?:\/\//i.test(str)) {
+      const res = await fetchWithTimeout(str, {}, 30000);
+      if (!res.ok) return null;
+      const mime = String(res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+      const buf = await res.arrayBuffer();
+      const ext = mime.includes('png') || /\.png(\?|$)/i.test(str)
+        ? 'png'
+        : (mime.includes('webp') || /\.webp(\?|$)/i.test(str) ? 'webp' : 'jpg');
+      return { bytes: new Uint8Array(buf), mime: mime || 'image/jpeg', ext };
+    }
+    return null;
+  }
+
   function getBarcodePhotoFilename(barcode, dataUrl = '') {
     const base = sanitizeBarcodeFileBase(barcode);
     let ext = 'jpg';
-    if (dataUrl && /^data:image\/png/i.test(dataUrl)) ext = 'png';
-    else if (dataUrl && /^data:image\/webp/i.test(dataUrl)) ext = 'webp';
+    if (dataUrl && (/^data:image\/png/i.test(dataUrl) || /\.png(\?|$)/i.test(dataUrl))) ext = 'png';
+    else if (dataUrl && (/^data:image\/webp/i.test(dataUrl) || /\.webp(\?|$)/i.test(dataUrl))) ext = 'webp';
     return `${base}.${ext}`;
   }
 
@@ -4080,9 +4220,9 @@
     }, 1500);
   }
 
-  function downloadBarcodePhoto(it) {
+  async function downloadBarcodePhoto(it) {
     if (!it || !it.photo) return toast('لا توجد صورة لهذا الصنف', 'warning');
-    const parsed = dataUrlToUint8(it.photo);
+    const parsed = await fetchPhotoBytes(it.photo);
     if (!parsed) return toast('تعذر قراءة بيانات الصورة', 'error');
     const filename = `${sanitizeBarcodeFileBase(it.barcode)}.${parsed.ext}`;
     triggerBlobDownload(new Blob([parsed.bytes], { type: parsed.mime }), filename);
@@ -4142,17 +4282,17 @@
     return `<div style="font-size:11px;font-weight:700;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:3px 7px;margin-top:4px">🖨 عدد الطباعات: <strong class="tabular">${fmtNum(pc)}</strong> (${fmtNum(tc)} ملصق)${lastAt ? ` · ${fmtDT(lastAt)}` : ''}</div>`;
   }
 
-  function downloadAllBarcodePhotosZip(list) {
+  async function downloadAllBarcodePhotosZip(list) {
     // Sort newest first and keep only the latest photo per exact barcode number so extracting replaces old files in Onyx
     const sorted = [...(list || [])].sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')));
     const seen = new Set();
     const files = [];
     for (const it of sorted) {
       if (!it || !it.photo) continue;
-      const parsed = dataUrlToUint8(it.photo);
-      if (!parsed) continue;
       const base = sanitizeBarcodeFileBase(it.barcode);
       if (seen.has(base)) continue;
+      const parsed = await fetchPhotoBytes(it.photo);
+      if (!parsed) continue;
       seen.add(base);
       files.push({ name: `${base}.${parsed.ext}`, bytes: parsed.bytes });
     }
@@ -4209,7 +4349,7 @@
 
     if (typeof window.showDirectoryPicker !== 'function') {
       toast('هذا المتصفح لا يدعم الكتابة المباشرة للمجلد — تم التحويل لملف ZIP (عند فك الضغط اختر «استبدال الكل»).', 'warning');
-      return downloadAllBarcodePhotosZip(list) || 0;
+      return (await downloadAllBarcodePhotosZip(list)) || 0;
     }
 
     const dirHandle = await getOnyxDirHandle(forceRepick);
@@ -4218,7 +4358,7 @@
     let saved = 0;
     const now = new Date().toISOString();
     for (const { it, base } of unique) {
-      const parsed = dataUrlToUint8(it.photo);
+      const parsed = await fetchPhotoBytes(it.photo);
       if (!parsed) continue;
       try {
         const fname = `${base}.${parsed.ext}`;
@@ -5174,7 +5314,7 @@
             const n = await saveBarcodePhotosToOnyxFolder([it]);
             if (n > 0) drawGrid();
           } else {
-            downloadBarcodePhoto(it);
+            await downloadBarcodePhoto(it);
             it.photoSavedToOnyxAt = new Date().toISOString();
             it.updatedAt = it.photoSavedToOnyxAt;
             await persistState();
@@ -8717,7 +8857,7 @@
         else pullSyncFromServer(false);
       }
     });
-    const syncPollMs = getActiveSyncMode() === 'local-lan' ? 10000 : 25000;
+    const syncPollMs = getActiveSyncMode() === 'local-lan' ? 10000 : 30000;
     setInterval(() => {
       if (document.visibilityState === 'visible' && canTrySync() && !syncInFlight) {
         if (state.syncQueue.length > 0) pushSyncToServer(true);
