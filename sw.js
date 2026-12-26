@@ -1,7 +1,7 @@
-const CACHE_NAME = 'forsah-wms-v48';
+const CACHE_NAME = 'forsah-wms-v49';
 const MEDIA_CACHE = 'fursa-media-v1';
 const CORE_ASSETS = [
-  './', './index.html', './style.css?v=48', './app.js?v=48', './manifest.json?v=48',
+  './', './index.html', './style.css?v=49', './app.js?v=49', './manifest.json?v=49',
   './assets/logo.png', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon.png'
 ];
 
@@ -24,6 +24,12 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+
+  // Never cache live presence heartbeats
+  if (url.pathname.includes('/storage/v1/object/public/fursa-media/_presence/')) {
+    e.respondWith(fetch(e.request, { cache: 'no-store' }));
+    return;
+  }
 
   // Cache-first persistent storage for immutable Supabase Storage photos (dramatically cuts egress)
   if (url.pathname.includes('/storage/v1/object/public/fursa-media/')) {

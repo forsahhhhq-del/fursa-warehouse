@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 48;
+  const APP_VERSION = 49;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -1395,14 +1395,31 @@
   let presenceDebounceTimer = null;
   let lastPresenceSentAt = 0;
 
+  const safePresenceKey = (uidVal) => String(uidVal || 'u').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48);
+
   async function fetchPresenceMap() {
     if (getActiveSyncMode() !== 'supabase' || !isOnline() || simOffline) return {};
     try {
-      const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${SUPABASE_PRESENCE_ROW_ID}&select=payload`;
-      const res = await fetchWithTimeout(endpoint, { headers: supabaseHeaders(), cache: 'no-store' }, 12000);
-      if (!res.ok) return {};
-      const rows = await res.json();
-      const map = Array.isArray(rows) && rows[0] && rows[0].payload && typeof rows[0].payload === 'object' ? rows[0].payload : {};
+      const listRes = await fetchWithTimeout(`${SUPABASE_URL}/storage/v1/object/list/${SUPABASE_MEDIA_BUCKET}`, {
+        method: 'POST',
+        headers: supabaseHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ prefix: '_presence', limit: 100 }),
+        cache: 'no-store',
+      }, 12000);
+      if (!listRes.ok) return {};
+      const files = await listRes.json();
+      const map = {};
+      const targets = (Array.isArray(files) ? files : []).filter((f) => f && f.name && f.name.endsWith('.json') && f.name !== 'state.json');
+      const ts = Date.now();
+      await Promise.all(targets.map(async (f) => {
+        try {
+          const pubUrl = `${SUPABASE_URL}/storage/v1/object/public/${SUPABASE_MEDIA_BUCKET}/_presence/${encodeURIComponent(f.name)}?t=${ts}`;
+          const r = await fetchWithTimeout(pubUrl, { cache: 'no-store' }, 10000);
+          if (!r.ok) return;
+          const obj = await r.json();
+          if (obj && obj.userId) map[obj.userId] = obj;
+        } catch {}
+      }));
       return map;
     } catch { return {}; }
   }
@@ -1414,9 +1431,7 @@
     if (!force && nowMs - lastPresenceSentAt < 25000) return;
     lastPresenceSentAt = nowMs;
     try {
-      const existing = await fetchPresenceMap();
-      const clean = { ...(existing || {}) };
-      clean[currentUser.id] = {
+      const entry = {
         userId: currentUser.id,
         name: currentUser.name || '',
         roleName: getRole(currentUser.roleId).name || '',
@@ -1425,19 +1440,17 @@
         version: APP_VERSION,
         lastSeenAt: new Date(nowMs).toISOString(),
       };
-      const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?on_conflict=id`;
+      const fileName = `${safePresenceKey(currentUser.id)}.json`;
+      const endpoint = `${SUPABASE_URL}/storage/v1/object/${SUPABASE_MEDIA_BUCKET}/_presence/${fileName}`;
       await fetchWithTimeout(endpoint, {
         method: 'POST',
         headers: supabaseHeaders({
           'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates,return=minimal',
+          'x-upsert': 'true',
+          'cache-control': '0',
         }),
-        body: JSON.stringify({
-          id: SUPABASE_PRESENCE_ROW_ID,
-          payload: clean,
-          updated_at: new Date(nowMs).toISOString(),
-        }),
-      }, 15000);
+        body: JSON.stringify(entry),
+      }, 12000);
     } catch {}
   }
 
@@ -1468,11 +1481,11 @@
       const oldVerCnt = rows.filter((r) => r.p && Number(r.p.version || 0) < APP_VERSION).length;
       return `
         <div class="presence-summary-bar">
-          <span class="badge badge-success tabular">🟢 متصل الآن: ${fmtNum(onlineCnt)}</span>
+          <span class="badge badge-success tabular">🟢 متصل: ${fmtNum(onlineCnt)}</span>
           <span class="badge badge-warning tabular">🟡 خامل: ${fmtNum(idleCnt)}</span>
           <span class="badge badge-neutral tabular">⚪ غير متصل: ${fmtNum(rows.length - onlineCnt - idleCnt)}</span>
-          ${oldVerCnt > 0 ? `<span class="badge badge-red tabular">⚠ على نسخة قديمة: ${fmtNum(oldVerCnt)}</span>` : ''}
-          <div style="margin-right:auto;display:flex;gap:6px;flex-wrap:wrap">
+          ${oldVerCnt > 0 ? `<span class="badge badge-red tabular">⚠ نسخة قديمة: ${fmtNum(oldVerCnt)}</span>` : ''}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;width:100%;margin-top:4px">
             <button type="button" class="btn btn-primary btn-xs" id="dm-force-upd-all">🔄 تحديث جميع الأجهزة الآن</button>
             <button type="button" class="btn btn-outline btn-xs" id="dm-refresh-btn">↻ تحديث القائمة</button>
           </div>
@@ -1487,7 +1500,7 @@
                 return `
                   <div class="presence-card ${st === 'online' ? 'is-online' : (st === 'idle' ? 'is-idle' : '')}">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-                      <div style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:14px">
+                      <div style="display:flex;align-items:center;gap:7px;font-weight:800;font-size:14px;min-width:0">
                         <span class="presence-dot ${st}"></span>
                         <span>${esc(u.name)}</span>
                       </div>
@@ -1498,7 +1511,7 @@
                       <div style="font-size:12px;color:var(--text-main)">📱 ${esc(p.device || 'جهاز غير معروف')}</div>
                       <div style="font-size:12px;color:var(--text-secondary)">📍 آخر شاشة: <strong>${esc(p.view || 'الرئيسية')}</strong></div>
                       <div class="muted" style="font-size:11.5px">🕒 آخر نشاط: ${esc(fmtRelativeAgo(p.lastSeenAt))}</div>
-                    ` : `<div class="muted" style="font-size:11.5px">لم يُسجّل دخول من نسخة v47 بعد</div>`}
+                    ` : `<div class="muted" style="font-size:11.5px">لم يُسجّل اتصال من النسخة الجديدة بعد</div>`}
                   </div>`;
               }).join('')}
             </div>`}
@@ -1514,12 +1527,12 @@
     const renderShell = (map, loading = false) => {
       root.innerHTML = `
         <div class="modal-backdrop" id="dm-backdrop">
-          <div class="modal" style="max-width:760px;width:96%">
-            <div class="modal-header">
-              <h3 class="modal-title">الأجهزة والموظفون المتصلون الآن</h3>
+          <div class="modal dm-modal-box" style="max-width:720px;width:100%">
+            <div class="modal-header" style="gap:8px">
+              <h3 class="modal-title" style="min-width:0">الأجهزة المتصلة الآن</h3>
               <button type="button" class="btn btn-outline btn-xs" id="dm-x-btn">✕</button>
             </div>
-            <div class="modal-body" id="dm-body" style="max-height:74vh;overflow-y:auto">${renderBody(map, loading)}</div>
+            <div class="modal-body" id="dm-body" style="max-height:74vh;overflow-y:auto;overflow-x:hidden">${renderBody(map, loading)}</div>
             <div class="modal-footer">
               <button type="button" class="btn btn-outline" id="dm-close-btn">إغلاق</button>
             </div>
