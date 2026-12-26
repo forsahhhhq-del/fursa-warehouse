@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 43;
+  const APP_VERSION = 44;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -791,20 +791,53 @@
     };
   }
 
+  const SRV_TS_KEY = 'fursa_wms_last_srv_ts';
+  let lastSupabaseUpdatedAt = (() => { try { return localStorage.getItem(SRV_TS_KEY) || ''; } catch { return ''; } })();
+  let pendingPushRetry = false;
+  const setLastSupabaseTs = (ts) => {
+    if (!ts) return;
+    lastSupabaseUpdatedAt = ts;
+    try { localStorage.setItem(SRV_TS_KEY, ts); } catch {}
+  };
+
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
+    if (typeof AbortController === 'undefined') return fetch(url, options);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: ctrl.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function fetchSupabaseUpdatedAt() {
+    const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${SUPABASE_ROW_ID}&select=updated_at`;
+    const res = await fetchWithTimeout(endpoint, { headers: supabaseHeaders(), cache: 'no-store' }, 12000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rows = await res.json();
+    return Array.isArray(rows) && rows[0] ? (rows[0].updated_at || '') : '';
+  }
+
   async function fetchSupabaseSnapshot() {
     const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${SUPABASE_ROW_ID}&select=payload,updated_at`;
-    const res = await fetch(endpoint, { headers: supabaseHeaders(), cache: 'no-store' });
+    const res = await fetchWithTimeout(endpoint, { headers: supabaseHeaders(), cache: 'no-store' }, 90000);
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
       throw new Error(`HTTP ${res.status}${txt ? `: ${txt.slice(0, 80)}` : ''}`);
     }
     const rows = await res.json();
-    return Array.isArray(rows) && rows[0] && rows[0].payload ? rows[0].payload : null;
+    if (Array.isArray(rows) && rows[0]) {
+      if (rows[0].updated_at) setLastSupabaseTs(rows[0].updated_at);
+      return rows[0].payload || null;
+    }
+    return null;
   }
 
   async function upsertSupabaseSnapshot(snapshot) {
     const endpoint = `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?on_conflict=id`;
-    const res = await fetch(endpoint, {
+    const nowIso = new Date().toISOString();
+    const res = await fetchWithTimeout(endpoint, {
       method: 'POST',
       headers: supabaseHeaders({
         'Content-Type': 'application/json',
@@ -813,13 +846,14 @@
       body: JSON.stringify({
         id: SUPABASE_ROW_ID,
         payload: snapshot,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       }),
-    });
+    }, 90000);
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
       throw new Error(`HTTP ${res.status}${txt ? `: ${txt.slice(0, 80)}` : ''}`);
     }
+    setLastSupabaseTs(nowIso);
   }
 
   function isEditingForm() {
@@ -855,6 +889,16 @@
       try {
         let serverSnap = null;
         if (mode === 'supabase') {
+          // Tiny metadata check (~100 bytes) first so phones skip re-downloading 8+ MB when nothing changed
+          const hasLocalData = (state.users || []).length > 1 || (state.invoices || []).length > 0 || (state.barcodeQueue || []).length > 0;
+          if (!forceRender && hasLocalData && lastSupabaseUpdatedAt) {
+            const srvTs = await fetchSupabaseUpdatedAt();
+            if (srvTs && srvTs === lastSupabaseUpdatedAt) {
+              lastSyncedAt = new Date().toISOString();
+              updateNetUI();
+              return true;
+            }
+          }
           serverSnap = await fetchSupabaseSnapshot();
           if (!serverSnap) {
             await upsertSupabaseSnapshot(buildSnapshot());
@@ -864,7 +908,7 @@
           }
         } else {
           const endpoint = getSyncEndpointUrl();
-          const res = await fetch(endpoint, { cache: 'no-store' });
+          const res = await fetchWithTimeout(endpoint, { cache: 'no-store' }, 45000);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json().catch(() => null);
           if (mode === 'local-lan') {
@@ -913,6 +957,10 @@
       } finally {
         syncInFlight = false;
         activeSyncPromise = null;
+        if (pendingPushRetry && (state.syncQueue || []).length > 0) {
+          pendingPushRetry = false;
+          setTimeout(() => pushSyncToServer(true), 250);
+        }
       }
     })();
     return activeSyncPromise;
@@ -920,7 +968,8 @@
 
   async function pushSyncToServer(silent = true) {
     const mode = getActiveSyncMode();
-    if (mode === 'none' || simOffline || (mode !== 'local-lan' && !navigator.onLine) || syncInFlight) return false;
+    if (mode === 'none' || simOffline || (mode !== 'local-lan' && !navigator.onLine)) return false;
+    if (syncInFlight) { pendingPushRetry = true; return false; }
     syncInFlight = true;
     try {
       if (mode === 'supabase') {
@@ -930,7 +979,7 @@
         applyMergedSnapshot(merged);
       } else {
         const endpoint = getSyncEndpointUrl();
-        const res = await fetch(endpoint, {
+        const res = await fetchWithTimeout(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -938,7 +987,7 @@
             queue: state.syncQueue,
             snapshot: buildSnapshot(),
           }),
-        });
+        }, 60000);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json().catch(() => null);
         if (mode === 'local-lan') {
@@ -948,6 +997,7 @@
         if (data && data.snapshot) applyMergedSnapshot(data.snapshot);
       }
       state.syncQueue = [];
+      pendingPushRetry = false;
       lastSyncedAt = new Date().toISOString();
       await persistState();
       updateNetUI();
@@ -8519,9 +8569,20 @@
       document.getElementById('login-screen').classList.remove('hidden');
       pinInp.value = '';
     };
-    document.getElementById('sync-status-btn').onclick = () => {
-      if (hasPerm('manage_users')) { usersPermsTab = 'permissions'; go('users-perms'); }
-      else toast(isOnline() ? `متصل · العمليات المعلقة: ${state.syncQueue.length}` : 'وضع بدون إنترنت — الحفظ محلياً', isOnline() ? 'success' : 'warning');
+    document.getElementById('sync-status-btn').onclick = async () => {
+      if (state.syncQueue.length > 0 && (isOnline() || getActiveSyncMode() === 'local-lan') && !simOffline) {
+        toast('جاري رفع العمليات المعلّقة الآن...', 'warning');
+        await pushSyncToServer(false);
+        return;
+      }
+      if (hasPerm('manage_users')) { usersPermsTab = 'permissions'; go('users-perms'); return; }
+      if ((isOnline() || getActiveSyncMode() === 'local-lan') && !simOffline && getActiveSyncMode() !== 'none') {
+        toast('جاري التحقق من آخر التحديثات...', 'warning');
+        const ok = await pullSyncFromServer(true);
+        toast(ok ? 'متصل ومحدّث بآخر البيانات ✓' : 'تعذر التحديث الآن — تحقق من الإنترنت', ok ? 'success' : 'error');
+      } else {
+        toast('وضع بدون إنترنت — الحفظ محلياً وسيتم الرفع عند عودة الاتصال', 'warning');
+      }
     };
 
     // Support direct Hall TV Display launch: ?display=stars (read-only, auto-synced)
