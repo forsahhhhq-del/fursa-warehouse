@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 49;
+  const APP_VERSION = 50;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -3217,6 +3217,89 @@
       </div>`;
   }
 
+  /* ---------- v50: Self-Service Change My PIN Modal ---------- */
+  function openChangeMyPinModal() {
+    if (!currentUser) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const close = () => { root.innerHTML = ''; };
+    root.innerHTML = `
+      <div class="modal-backdrop" id="cp-backdrop">
+        <div class="modal dm-modal-box" style="max-width:420px;width:100%">
+          <div class="modal-header" style="gap:8px">
+            <h3 class="modal-title">🔑 تغيير رمزي السري</h3>
+            <button type="button" class="btn btn-outline btn-xs" id="cp-x-btn">✕</button>
+          </div>
+          <form id="cp-form" class="modal-body" style="gap:10px">
+            <div class="muted" style="font-size:12.5px">الحساب: <strong>${esc(currentUser.name || '')}</strong> (<span class="tabular">${esc(currentUser.userNo || '')}</span>)</div>
+            <div class="input-group">
+              <label for="cp-old">الرمز الحالي *</label>
+              <input id="cp-old" type="password" class="form-control" autocomplete="current-password" placeholder="أدخل رمزك الحالي" required />
+            </div>
+            <div class="input-group">
+              <label for="cp-new">الرمز الجديد * (4 أحرف/أرقام على الأقل)</label>
+              <input id="cp-new" type="password" class="form-control" autocomplete="new-password" placeholder="أدخل الرمز الجديد" required />
+            </div>
+            <div class="input-group">
+              <label for="cp-confirm">تأكيد الرمز الجديد *</label>
+              <input id="cp-confirm" type="password" class="form-control" autocomplete="new-password" placeholder="أعد كتابة الرمز الجديد" required />
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;color:var(--text-secondary)">
+              <input type="checkbox" id="cp-show-pw" style="width:16px;height:16px;accent-color:var(--brand-red)" />
+              <span>إظهار الرموز</span>
+            </label>
+            <div id="cp-error" class="notice-box hidden" style="margin:0;padding:8px 10px;background:#fef2f2;border-color:#fecaca;color:#991b1b;font-size:12.5px"></div>
+          </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" id="cp-cancel-btn">إلغاء</button>
+            <button type="submit" form="cp-form" class="btn btn-primary" id="cp-save-btn">حفظ الرمز الجديد</button>
+          </div>
+        </div>
+      </div>`;
+    root.querySelector('#cp-x-btn').onclick = close;
+    root.querySelector('#cp-cancel-btn').onclick = close;
+    root.querySelector('#cp-backdrop').onclick = (e) => { if (e.target.id === 'cp-backdrop') close(); };
+    const oldInp = root.querySelector('#cp-old');
+    const newInp = root.querySelector('#cp-new');
+    const cfmInp = root.querySelector('#cp-confirm');
+    const errEl = root.querySelector('#cp-error');
+    const showErr = (msg) => {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    };
+    root.querySelector('#cp-show-pw').onchange = (e) => {
+      const t = e.target.checked ? 'text' : 'password';
+      oldInp.type = t;
+      newInp.type = t;
+      cfmInp.type = t;
+    };
+    root.querySelector('#cp-form').onsubmit = async (e) => {
+      e.preventDefault();
+      errEl.classList.add('hidden');
+      const u = state.users.find((x) => x.id === currentUser.id);
+      if (!u) return showErr('تعذر العثور على الحساب.');
+      const curRaw = oldInp.value.trim();
+      const newRaw = newInp.value.trim();
+      const cfmRaw = cfmInp.value.trim();
+      const curMatches = (u.pin === curRaw) || (normDigits(u.pin) === normDigits(curRaw));
+      if (!curRaw || !curMatches) return showErr('الرمز الحالي غير صحيح.');
+      if (newRaw.length < 4) return showErr('الرمز الجديد يجب أن يكون 4 أحرف أو أرقام على الأقل.');
+      if (newRaw !== cfmRaw) return showErr('تأكيد الرمز الجديد غير مطابق.');
+      if (newRaw === u.pin || normDigits(newRaw) === normDigits(u.pin)) return showErr('اختر رمزاً جديداً مختلفاً عن الرمز الحالي.');
+      const saveBtn = root.querySelector('#cp-save-btn');
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'جاري الحفظ...'; }
+      u.pin = normDigits(newRaw) || newRaw;
+      u.updatedAt = new Date().toISOString();
+      currentUser = u;
+      queueOp(`تغيير رمز المستخدم: ${u.name}`);
+      await persistState();
+      if (isOnline() && getActiveSyncMode() !== 'none') pushSyncToServer(true);
+      close();
+      toast('تم تغيير رمزك السري بنجاح وحفظه على جميع الأجهزة ✓', 'success');
+    };
+    setTimeout(() => { try { oldInp.focus(); } catch {} }, 60);
+  }
+
   /* ---------- FIRST SCREEN AFTER LOGIN: Clean Numbered 1–10 Menu + Pinned Manager Messages ---------- */
   function renderHome(mc) {
     mainFoldersState.openedId = null;
@@ -3266,6 +3349,7 @@
           <div class="home-welcome-sub">${esc(role.name)}${esc(grpInfo)} · غير مستلمة: ${fmtNum(pendingInvCount)} · مستلمة: ${fmtNum(receivedInvCount)}</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-outline btn-sm" id="home-change-pin-btn">🔑 تغيير رمزي</button>
           ${hasPerm('manage_users') ? `<button type="button" class="btn btn-success btn-sm" id="home-devices-btn">🟢 الأجهزة المتصلة</button>` : ''}
           ${hasPerm('view_invoices') ? `<button type="button" class="btn btn-outline btn-sm" id="home-quick-folders">فتح مجلدات الفواتير</button>` : ''}
         </div>
@@ -3287,6 +3371,8 @@
 
     bindFrontMessages(mc, () => renderHome(mc));
     bindAlertBanners(mc);
+    const cpBtn = mc.querySelector('#home-change-pin-btn');
+    if (cpBtn) cpBtn.onclick = () => openChangeMyPinModal();
     const devHome = mc.querySelector('#home-devices-btn');
     if (devHome) devHome.onclick = () => openDevicesMonitorModal();
     const openStars = mc.querySelector('#home-open-stars');
