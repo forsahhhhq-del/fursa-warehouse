@@ -94,16 +94,29 @@ function mergeAdminMessages(a = [], b = [], deletedIds = []) {
     if (!msg || !msg.id || delSet.has(msg.id)) continue;
     const prev = map.get(msg.id);
     if (!prev) {
-      map.set(msg.id, { ...msg, reads: { ...(msg.reads || {}) }, completions: { ...(msg.completions || {}) } });
+      map.set(msg.id, {
+        ...msg,
+        reads: { ...(msg.reads || {}) },
+        completions: { ...(msg.completions || {}) },
+        reactions: { ...(msg.reactions || {}) },
+        claps: { ...(msg.claps || {}) },
+      });
       continue;
     }
     const tPrev = String(prev.updatedAt || prev.createdAt || '');
     const tNew = String(msg.updatedAt || msg.createdAt || '');
     const base = tNew >= tPrev ? msg : prev;
+    const mergedReacts = { ...(prev.reactions || {}) };
+    for (const [uidKey, rv] of Object.entries(msg.reactions || {})) {
+      const old = mergedReacts[uidKey];
+      if (!old || String(rv?.at || '') >= String(old?.at || '')) mergedReacts[uidKey] = rv;
+    }
     map.set(msg.id, {
       ...base,
       reads: { ...(prev.reads || {}), ...(msg.reads || {}) },
       completions: { ...(prev.completions || {}), ...(msg.completions || {}) },
+      reactions: mergedReacts,
+      claps: { ...(prev.claps || {}), ...(msg.claps || {}) },
     });
   }
   return [...map.values()].sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
@@ -201,6 +214,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     deletedEvalCritIds,
     deletedEvalIds,
     cleanStartAt,
+    forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
+    forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
     invoices: mergedInvoices,
     items: mergedItems,
     receipts: mergedReceipts,
