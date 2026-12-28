@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 50;
+  const APP_VERSION = 51;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -1067,7 +1067,7 @@
           const cgSig = () => (state.customGroups || []).map((x) => `${x.id}:${x.no}:${x.name}`).join('|');
           const msgSig = () => (state.adminMessages || []).map((x) => `${x.id}:${x.active !== false}:${Object.keys(x.reads || {}).length}:${Object.keys(x.completions || {}).length}:${x.updatedAt || ''}`).join('|');
           const evSig = () => JSON.stringify({ c: state.evalConfig, s: (state.evalSupervisors || []).length, e: (state.evalEmployees || []).length, cr: (state.evalCriteria || []).map((x) => `${x.id}:${x.name}`).join('|'), ev: (state.evaluations || []).map((x) => `${x.id}:${x.totalScore}:${x.updatedAt || ''}`).join('|') });
-          const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.rejectNote || ''}:${x.printCount || 0}:${x.totalCopiesPrinted || 0}:${x.photo ? 1 : 0}:${x.updatedAt || ''}`).join('|');
+          const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.empFingerprint || ''}:${x.rejectNote || ''}:${x.printCount || 0}:${x.totalCopiesPrinted || 0}:${x.photo ? 1 : 0}:${x.updatedAt || ''}`).join('|');
           const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
           const prevUnreadIds = currentUser ? new Set((state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser)).map((m) => m.id)) : new Set();
           const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), c: state.cleanStartAt || '' });
@@ -1793,7 +1793,7 @@
   let receiveFolderSearch = '';
   const bcState = { tab: 'pending', q: '' };
   const pqState = { tab: 'pending', q: '' };
-  const bcDraft = { barcode: '', name: '', price: '', copies: '1', photo: '' };
+  const bcDraft = { barcode: '', name: '', price: '', copies: '1', empFingerprint: '', photo: '' };
   const offerDraft = {
     templateId: 'classic-red',
     price: '1900',
@@ -3916,9 +3916,9 @@
               </div>
               ${canInvPhoto ? `
                 <div class="input-group form-full">
-                  <label>صورة الفاتورة (تظهر فقط لمن يملك صلاحية «صورة فاتورة»)</label>
-                  <div class="photo-upload-box">
-                    ${draftInv.photo ? `<img src="${esc(draftInv.photo)}" class="photo-upload-preview" data-zoom="${esc(draftInv.photo)}" data-cap="صورة الفاتورة" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">فاتورة</div>`}
+                  <label>صورة الفاتورة * <span class="muted" style="font-weight:600;font-size:11.5px">(إجبارية قبل استلام الفاتورة — تظهر فقط لمن يملك صلاحية «صورة فاتورة»)</span></label>
+                  <div class="photo-upload-box" id="f-add-inv-photo-box">
+                    ${draftInv.photo ? `<img src="${esc(draftInv.photo)}" class="photo-upload-preview" data-zoom="${esc(draftInv.photo)}" data-cap="صورة الفاتورة" />` : `<div class="item-thumb-ph" style="width:68px;height:68px;border-color:var(--brand-red-border);color:var(--brand-red-dark)">فاتورة *</div>`}
                     <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="f-add-inv-cam" /></label>
                     <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="f-add-inv-file" /></label>
                     ${draftInv.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="f-add-inv-del">حذف الصورة</button>` : ''}
@@ -3963,6 +3963,12 @@
       if (!sup) { toast('أدخل اسم المورد', 'warning'); return mc.querySelector('#f-supplier').focus(); }
       if (!invNo) { toast('أدخل رقم الفاتورة', 'warning'); return mc.querySelector('#f-invno').focus(); }
       if (!cartons || cartons <= 0) { toast('أدخل عدد الكراتين بشكل صحيح', 'warning'); return mc.querySelector('#f-cartons').focus(); }
+      if (canInvPhoto && !draftInv.photo) {
+        toast('يجب إضافة صورة الفاتورة أولاً (إجبارية قبل حفظ واستلام الفاتورة)', 'warning');
+        const pbox = mc.querySelector('#f-add-inv-photo-box');
+        if (pbox) pbox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
 
       const now = new Date().toISOString();
       state.invoices.unshift({
@@ -4046,9 +4052,9 @@
 
           ${canInvPhoto ? `
             <div class="input-group" style="margin-top:16px">
-              <label>صورة الفاتورة (اختياري — تظهر فقط لمن يملك صلاحية «صورة فاتورة»)</label>
-              <div class="photo-upload-box">
-                ${draftInv.photo ? `<img src="${esc(draftInv.photo)}" class="photo-upload-preview" data-zoom="${esc(draftInv.photo)}" data-cap="صورة الفاتورة" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">فاتورة</div>`}
+              <label>صورة الفاتورة * <span class="muted" style="font-weight:600;font-size:11.5px">(إجبارية قبل استلام الفاتورة — تظهر فقط لمن يملك صلاحية «صورة فاتورة»)</span></label>
+              <div class="photo-upload-box" id="f-inv-photo-box">
+                ${draftInv.photo ? `<img src="${esc(draftInv.photo)}" class="photo-upload-preview" data-zoom="${esc(draftInv.photo)}" data-cap="صورة الفاتورة" />` : `<div class="item-thumb-ph" style="width:68px;height:68px;border-color:var(--brand-red-border);color:var(--brand-red-dark)">فاتورة *</div>`}
                 <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="f-inv-cam" /></label>
                 <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="f-inv-file" /></label>
                 ${draftInv.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="f-inv-del">حذف الصورة</button>` : ''}
@@ -4226,6 +4232,18 @@
     });
 
     mc.querySelector('#save-invoice-final-btn').onclick = async () => {
+      const finalInvPhoto = draftInv.photo || inv.photo || '';
+      if (!finalInvPhoto) {
+        toast(
+          canInvPhoto
+            ? 'لا يمكن استلام الفاتورة بدون صورة! أضف صورة الفاتورة بالأعلى أولاً.'
+            : 'لا يمكن استلام الفاتورة قبل إضافة صورة الفاتورة (تأكد من تفعيل صلاحية «صورة فاتورة»).',
+          'warning'
+        );
+        const pbox = mc.querySelector('#f-inv-photo-box');
+        if (pbox) pbox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
       const pendingName = (draftInv.itemName || '').trim();
       const pendingQty = Math.floor(Number(normDigits(draftInv.itemQty)));
       const invGrp = draftInv.groupId ? getGroupById(draftInv.groupId) : null;
@@ -4250,7 +4268,7 @@
       const now = new Date().toISOString();
       inv.status = 'received';
       if (!inv.entryStatus) inv.entryStatus = 'pending';
-      inv.photo = draftInv.photo || inv.photo || '';
+      inv.photo = finalInvPhoto;
       if (invGrp) { inv.groupId = invGrp.id; inv.groupName = invGrp.name; }
       inv.receivedAt = now;
       inv.receivedByName = currentUser.name;
@@ -5294,6 +5312,10 @@
               <label for="bce-name">اسم الصنف</label>
               <input id="bce-name" class="form-control" value="${esc(it.name || '')}" />
             </div>
+            <div class="input-group" style="margin-bottom:10px">
+              <label for="bce-emp-fp">بصمة الموظف (رقم البصمة / الاسم) *</label>
+              <input id="bce-emp-fp" list="bc-emp-fp-list" class="form-control tabular" placeholder="مثال: 105 أو اسم الموظف" value="${esc(it.empFingerprint || '')}" required />
+            </div>
             <div class="form-grid-2">
               <div class="input-group">
                 <label for="bce-price">السعر *</label>
@@ -5319,14 +5341,17 @@
       e.preventDefault();
       const barcode = normDigits(root.querySelector('#bce-code').value);
       const name = root.querySelector('#bce-name').value.trim();
+      const empFingerprint = normDigits(root.querySelector('#bce-emp-fp').value);
       const price = normDigits(root.querySelector('#bce-price').value);
       const priceNum = Number(price.replace(/,/g, ''));
       const copies = Math.min(100, Math.max(1, Math.floor(Number(normDigits(root.querySelector('#bce-copies').value)) || 1)));
       if (!barcode) return toast('أدخل رقم الباركود', 'warning');
+      if (!empFingerprint) return toast('أدخل بصمة الموظف الذي طلب الطباعة', 'warning');
       if (!price || Number.isNaN(priceNum) || priceNum <= 0) return toast('أدخل سعراً صحيحاً أكبر من صفر', 'warning');
       const now = new Date().toISOString();
       it.barcode = barcode;
       it.name = name;
+      it.empFingerprint = empFingerprint;
       it.price = price;
       it.copies = copies;
       it.photoName = getBarcodePhotoFilename(barcode, it.photo);
@@ -5439,6 +5464,16 @@
                 <label for="bc-copies">عدد الملصقات</label>
                 <input id="bc-copies" type="number" min="1" max="100" step="1" class="form-control tabular" value="${esc(bcDraft.copies || '1')}" />
               </div>
+              <div class="input-group form-full">
+                <label for="bc-emp-fp">بصمة الموظف الذي طلب الطباعة (رقم البصمة / الاسم) *</label>
+                <input id="bc-emp-fp" list="bc-emp-fp-list" class="form-control tabular" placeholder="أدخل رقم بصمة الموظف أو اختر اسمه (مثال: 105)" value="${esc(bcDraft.empFingerprint || '')}" required />
+                <datalist id="bc-emp-fp-list">
+                  ${[...new Set([
+                    ...(state.evalEmployees || []).filter((x) => x && x.active !== false && x.name).map((x) => x.name.trim()),
+                    ...(state.users || []).filter((x) => x && x.active !== false && x.name).map((x) => x.userNo ? `${x.userNo} - ${x.name}` : x.name),
+                  ])].map((v) => `<option value="${esc(v)}"></option>`).join('')}
+                </datalist>
+              </div>
               <div id="bc-live-preview" class="form-full ${bcDraft.barcode.trim() ? '' : 'hidden'}"></div>
               <div class="input-group form-full">
                 <label>صورة الصنف * <span class="muted" style="font-weight:600;font-size:11.5px">(إلزامي — تُحفظ تلقائياً باسم رقم الباركود لسهولة ربطها في أونكس)</span></label>
@@ -5482,7 +5517,7 @@
         </div>
         <div class="panel-body">
           <div style="margin-bottom:14px;display:flex;gap:8px;flex-wrap:wrap">
-            <input type="search" class="form-control" id="bc-search" style="flex:1;min-width:200px" placeholder="بحث برقم الباركود أو اسم الصنف أو السعر..." value="${esc(bcState.q)}" />
+            <input type="search" class="form-control" id="bc-search" style="flex:1;min-width:200px" placeholder="بحث بالباركود أو الصنف أو السعر أو بصمة الموظف..." value="${esc(bcState.q)}" />
           </div>
           <div id="bc-grid-host"></div>
         </div>
@@ -5528,7 +5563,7 @@
       if (bcState.tab === 'rejected') list = list.filter((x) => x.status === 'rejected');
       if (bcState.tab === 'printed') list = list.filter((x) => x.status === 'printed');
       const q = (bcState.q || '').trim().toLowerCase();
-      if (q) list = list.filter((x) => `${x.barcode || ''} ${x.name || ''} ${x.price || ''} ${x.photoName || ''}`.toLowerCase().includes(q));
+      if (q) list = list.filter((x) => `${x.barcode || ''} ${x.name || ''} ${x.price || ''} ${x.empFingerprint || ''} ${x.photoName || ''}`.toLowerCase().includes(q));
       return list;
     };
 
@@ -5538,7 +5573,7 @@
       if (cntEl) cntEl.textContent = list.length;
       const host = mc.querySelector('#bc-grid-host');
       if (!list.length) {
-        host.innerHTML = `<div class="empty-state">${bcState.tab === 'rejected' ? 'لا توجد أصناف مرجعة للتصحيح حالياً.' : 'لا توجد أصناف في هذا القسم حالياً — امسح الباركود وأدخل السعر والصورة ثم اضغط «حفظ وإرسال للطباعة».'}</div>`;
+        host.innerHTML = `<div class="empty-state">${bcState.tab === 'rejected' ? 'لا توجد أصناف مرجعة للتصحيح حالياً.' : 'لا توجد أصناف في هذا القسم حالياً — امسح الباركود وأدخل السعر وبصمة الموظف والصورة ثم اضغط «حفظ وإرسال للطباعة».'}</div>`;
         return;
       }
       const sz = getThermalSize();
@@ -5563,6 +5598,7 @@
                     </div>
                     ${it.name ? `<div style="font-weight:700;font-size:13px;margin-top:2px">${esc(it.name)}</div>` : ''}
                     ${it.price ? `<div style="font-weight:800;font-size:13px;color:var(--ink-900);margin-top:1px">السعر: <span class="tabular" dir="ltr">${esc(it.price)}</span></div>` : ''}
+                    ${it.empFingerprint ? `<div style="font-size:11.5px;font-weight:700;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:7px;padding:2px 7px;margin-top:3px;display:inline-block">🪪 بصمة الموظف: <span class="tabular">${esc(it.empFingerprint)}</span></div>` : ''}
                     ${it.photo ? `<div class="muted tabular" dir="ltr" style="font-size:11px;margin-top:2px;text-align:right">📁 ${esc(fname)}</div>` : (it.photoClearedAt ? `<div class="muted" style="font-size:10.5px;margin-top:2px">تم حذف الصورة بعد الطباعة لتسريع المزامنة</div>` : '')}
                     <div class="muted" style="font-size:11px;margin-top:2px">${fmtLabel} · ${esc(it.createdByName || '')}${it.createdAt ? ` · ${fmtDT(it.createdAt)}` : ''}</div>
                     ${buildBarcodeStatsLineHTML(it)}
@@ -5670,6 +5706,8 @@
     mc.querySelector('#bc-name').oninput = (e) => { bcDraft.name = e.target.value; drawLivePreview(); };
     mc.querySelector('#bc-price').oninput = (e) => { bcDraft.price = e.target.value; drawLivePreview(); };
     mc.querySelector('#bc-copies').oninput = (e) => { bcDraft.copies = e.target.value; };
+    const empFpInp = mc.querySelector('#bc-emp-fp');
+    if (empFpInp) empFpInp.oninput = (e) => { bcDraft.empFingerprint = e.target.value; };
 
     const handleBcPhoto = async (e) => {
       const f = e.target.files?.[0]; if (!f) return;
@@ -5686,11 +5724,17 @@
       e.preventDefault();
       const barcode = normDigits(bcDraft.barcode);
       const price = normDigits(bcDraft.price);
+      const empFingerprint = normDigits(bcDraft.empFingerprint || '');
       const priceNum = Number(price.replace(/,/g, ''));
       if (!barcode) { toast('امسح أو أدخل رقم باركود الصنف', 'warning'); return mc.querySelector('#bc-code').focus(); }
       if (!price || Number.isNaN(priceNum) || priceNum <= 0) {
         toast('يجب إدخال سعر الصنف بشكل صحيح (أكبر من صفر)', 'warning');
         return mc.querySelector('#bc-price').focus();
+      }
+      if (!empFingerprint) {
+        toast('يجب إدخال بصمة الموظف (رقم البصمة أو الاسم) الذي طلب طباعة الباركود', 'warning');
+        if (empFpInp) empFpInp.focus();
+        return;
       }
       if (!bcDraft.photo) {
         toast('يجب إضافة صورة الصنف أولاً قبل الحفظ والإرسال للطباعة', 'warning');
@@ -5703,6 +5747,7 @@
         barcode,
         name: bcDraft.name.trim(),
         price,
+        empFingerprint,
         copies: Math.min(100, Math.max(1, Math.floor(Number(normDigits(bcDraft.copies)) || 1))),
         photo: bcDraft.photo,
         photoName,
@@ -5712,9 +5757,9 @@
         createdAt: now,
         updatedAt: now,
       });
-      queueOp(`إرسال باركود ${barcode} (السعر ${price}) إلى شاشة الطباعة`);
+      queueOp(`إرسال باركود ${barcode} (السعر ${price} · بصمة ${empFingerprint}) إلى شاشة الطباعة`);
       await persistState();
-      bcDraft.barcode = ''; bcDraft.name = ''; bcDraft.price = ''; bcDraft.copies = '1'; bcDraft.photo = '';
+      bcDraft.barcode = ''; bcDraft.name = ''; bcDraft.price = ''; bcDraft.copies = '1'; bcDraft.empFingerprint = ''; bcDraft.photo = '';
       bcState.tab = 'pending';
       renderTopNav();
       toast(`تم حفظ الباركود ${barcode} وإرساله إلى شاشة «الطباعة» لمراجعة المحاسب`, 'success');
@@ -5797,7 +5842,7 @@
             ${supportsDirPicker ? `<button type="button" class="btn btn-outline btn-xs" id="pq-pick-onyx-dir">${cachedOnyxDirName ? `📂 مجلد أونكس: ${esc(cachedOnyxDirName)} (تغيير)` : '📂 تحديد مجلد أونكس'}</button>` : ''}
           </div>
           <div style="margin-bottom:14px;display:flex;gap:8px;flex-wrap:wrap">
-            <input type="search" class="form-control" id="pq-search" style="flex:1;min-width:200px" placeholder="بحث برقم الباركود أو اسم الصنف أو السعر..." value="${esc(pqState.q)}" />
+            <input type="search" class="form-control" id="pq-search" style="flex:1;min-width:200px" placeholder="بحث بالباركود أو الصنف أو السعر أو بصمة الموظف..." value="${esc(pqState.q)}" />
           </div>
           <div id="pq-grid-host"></div>
         </div>
@@ -5810,7 +5855,7 @@
       if (pqState.tab === 'printed') list = list.filter((x) => x.status === 'printed');
       if (pqState.tab === 'rejected') list = list.filter((x) => x.status === 'rejected');
       const q = (pqState.q || '').trim().toLowerCase();
-      if (q) list = list.filter((x) => `${x.barcode || ''} ${x.name || ''} ${x.price || ''} ${x.createdByName || ''} ${x.photoName || ''}`.toLowerCase().includes(q));
+      if (q) list = list.filter((x) => `${x.barcode || ''} ${x.name || ''} ${x.price || ''} ${x.empFingerprint || ''} ${x.createdByName || ''} ${x.photoName || ''}`.toLowerCase().includes(q));
       return list;
     };
 
@@ -5845,6 +5890,7 @@
                     </div>
                     ${it.name ? `<div style="font-weight:700;font-size:13px;margin-top:2px">${esc(it.name)}</div>` : ''}
                     ${it.price ? `<div style="font-weight:800;font-size:13.5px;color:var(--ink-900);margin-top:1px">السعر: <span class="tabular" dir="ltr">${esc(it.price)}</span></div>` : ''}
+                    ${it.empFingerprint ? `<div style="font-size:11.5px;font-weight:700;color:#1e40af;background:#eff6ff;border:1px solid #bfdbfe;border-radius:7px;padding:2px 7px;margin-top:3px;display:inline-block">🪪 بصمة الموظف: <span class="tabular">${esc(it.empFingerprint)}</span></div>` : ''}
                     ${it.photo ? `<div class="muted tabular" dir="ltr" style="font-size:11px;margin-top:2px;text-align:right">📁 ${esc(fname)}${it.photoSavedToOnyxAt ? ' ✓ محفوظ بأونكس' : ''}</div>` : (it.photoClearedAt ? `<div class="muted" style="font-size:10.5px;margin-top:2px">تم حذف الصورة بعد الطباعة</div>` : '')}
                     <div class="muted" style="font-size:11px;margin-top:2px">${fmtLabel} · أُرسل بواسطة: ${esc(it.createdByName || '')}</div>
                     ${buildBarcodeStatsLineHTML(it)}
@@ -9526,7 +9572,7 @@
       } else if (kind === 'barcode') {
         const bc = (state.barcodeQueue || []).find((x) => x.id === id);
         if (!bc) return;
-        const txt = `🏷 باركود: ${bc.barcode || ''}${bc.name ? `\nالصنف: ${bc.name}` : ''}${bc.price ? `\nالسعر: ${bc.price}` : ''}`;
+        const txt = `🏷 باركود: ${bc.barcode || ''}${bc.name ? `\nالصنف: ${bc.name}` : ''}${bc.price ? `\nالسعر: ${bc.price}` : ''}${bc.empFingerprint ? `\n🪪 بصمة الموظف: ${bc.empFingerprint}` : ''}`;
         shareImageToWhatsApp({ imgUrl: bc.photo || '', title: bc.name || bc.barcode || 'باركود', text: txt });
       }
     });
