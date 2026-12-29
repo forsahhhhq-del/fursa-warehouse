@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 51;
+  const APP_VERSION = 52;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -4795,6 +4795,134 @@
     return out;
   }
 
+  const xmlEsc = (v) => String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+
+  function buildOnyxBarcodeXlsxBytes(list) {
+    const enc = new TextEncoder();
+    const colLetter = (idx) => String.fromCharCode(65 + idx);
+    const cellStr = (r, c, val, style = 2) => `<c r="${colLetter(c)}${r}" t="inlineStr" s="${style}"><is><t xml:space="preserve">${xmlEsc(val)}</t></is></c>`;
+    // Exact format required by ONYX Pro ERP -> INV_IMPXLS_AVLQTY (reads from row 2):
+    // رقم الصنف - اسم الصنف - الاسم الأجنبي - الوحدة
+    const headers = ['رقم الصنف', 'اسم الصنف', 'الاسم الأجنبي', 'الوحدة'];
+    const rowsXml = [];
+    rowsXml.push(`<row r="1">${headers.map((h, ci) => cellStr(1, ci, h, 1)).join('')}</row>`);
+    const seen = new Set();
+    let rowNo = 2;
+    for (const it of (list || [])) {
+      const code = String(normDigits(it && it.barcode ? it.barcode : '')).trim();
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      const name = String(it.name || '').trim();
+      rowsXml.push(`<row r="${rowNo}">${[
+        cellStr(rowNo, 0, code, 2),
+        cellStr(rowNo, 1, name, 2),
+        cellStr(rowNo, 2, '', 2),
+        cellStr(rowNo, 3, 'حبة', 2),
+      ].join('')}</row>`);
+      rowNo += 1;
+    }
+
+    const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>`;
+    const rootRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+    const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>
+</workbook>`;
+    const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+    const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="3">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF9C0102"/></patternFill></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="3">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="49" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+  </cellXfs>
+</styleSheet>`;
+    const sheet1 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>
+  <cols>
+    <col min="1" max="1" width="18" customWidth="1"/>
+    <col min="2" max="2" width="38" customWidth="1"/>
+    <col min="3" max="3" width="22" customWidth="1"/>
+    <col min="4" max="4" width="12" customWidth="1"/>
+  </cols>
+  <sheetData>${rowsXml.join('')}</sheetData>
+</worksheet>`;
+
+    return buildStoreZipBytes([
+      { name: '[Content_Types].xml', bytes: enc.encode(contentTypes) },
+      { name: '_rels/.rels', bytes: enc.encode(rootRels) },
+      { name: 'xl/workbook.xml', bytes: enc.encode(workbook) },
+      { name: 'xl/_rels/workbook.xml.rels', bytes: enc.encode(wbRels) },
+      { name: 'xl/styles.xml', bytes: enc.encode(styles) },
+      { name: 'xl/worksheets/sheet1.xml', bytes: enc.encode(sheet1) },
+    ]);
+  }
+
+  function exportOnyxBarcodeExcel(list) {
+    const uniqueCodes = new Set((list || []).map((it) => String(normDigits(it && it.barcode ? it.barcode : '')).trim()).filter(Boolean));
+    if (!uniqueCodes.size) return toast('لا توجد باركودات في القائمة الحالية للتصدير', 'warning');
+    const bytes = buildOnyxBarcodeXlsxBytes(list);
+    const fname = `onyx-import-${todayISO()}.xlsx`;
+    triggerBlobDownload(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
+    toast(`تم تصدير ${fmtNum(uniqueCodes.size)} صنف إلى ${fname} — استورده من شاشة «إستيراد من ملف إكسل» بأونكس ثم اضغط أيقونة الباركود ✓`, 'success');
+    return uniqueCodes.size;
+  }
+
+  async function copyTextSafe(txt, okMsg = 'تم النسخ ✓') {
+    const s = String(txt ?? '');
+    if (!s) return false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(s);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = s;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      toast(okMsg, 'success');
+      return true;
+    } catch {
+      toast('تعذر النسخ التلقائي — انسخ الرقم يدوياً', 'warning');
+      return false;
+    }
+  }
+
   function triggerBlobDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -5286,7 +5414,7 @@
           <div class="tl-footer">
             <div class="tl-meta">
               <div class="tl-code" dir="ltr">${esc(code)}</div>
-              ${price ? `<div class="tl-price" dir="ltr">${esc(price)}</div>` : ''}
+              ${price ? `<div class="tl-price" dir="rtl">السعر : <span dir="ltr">YER ${esc(price)}</span></div>` : ''}
             </div>
           </div>
         </div>
@@ -5809,9 +5937,11 @@
 
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">الطباعة — مراجعة المحاسب (<span id="pq-list-cnt">0</span>)</h3>
+          <h3 class="panel-title">الطباعة والتصدير لأونكس (<span id="pq-list-cnt">0</span>)</h3>
           <div style="display:flex;flex-wrap:wrap;gap:8px">
             <button type="button" class="btn btn-primary btn-sm" id="pq-thermal-all-btn">طباعة حرارية للكل</button>
+            <button type="button" class="btn btn-success btn-sm" id="pq-export-onyx-xlsx" title="تصدير ملف Excel مطابق لصيغة استيراد أونكس (رقم الصنف - اسم الصنف - الاسم الأجنبي - الوحدة)">📊 Excel لأونكس</button>
+            <button type="button" class="btn btn-outline btn-sm" id="pq-copy-all-codes" title="نسخ أرقام الأصناف للّصق السريع">📋 نسخ الأرقام</button>
             <button type="button" class="btn btn-outline btn-sm" id="pq-save-onyx-btn" title="حفظ واستبدال الصور تلقائياً داخل مجلد أونكس بناءً على رقم الباركود">📁 حفظ لأونكس (استبدال)</button>
             <button type="button" class="btn btn-outline btn-sm" id="pq-dl-all-imgs-btn" title="تحميل كل الصور داخل ملف مضغوط ZIP باسم رقم الباركود">ZIP</button>
             <button type="button" class="btn btn-outline btn-sm" id="pq-print-all-btn">A4 PDF</button>
@@ -5822,7 +5952,7 @@
         </div>
         <div class="panel-body">
           <div class="notice-box" style="margin-bottom:12px">
-            اضغط <strong>«📁 حفظ لأونكس (استبدال)»</strong> لحفظ الصور مباشرة بأسماء الباركود واستبدال القديمة تلقائياً — وعند الضغط على <strong>«✓ تمت الطباعة»</strong> يُحفظ <strong>عدد الطباعات والوقت</strong> وتُحذف الصورة تلقائياً لتبقى المزامنة فائقة السرعة!
+            للطباعة من <strong>أونكس</strong> بأسعاره الرسمية: اضغط <strong>«📊 Excel لأونكس»</strong> (بنفس الأعمدة الأربعة: <em>رقم الصنف - اسم الصنف - الاسم الأجنبي - الوحدة</em>)، واستورده من شاشة <strong>«إستيراد من ملف إكسل»</strong> ثم اضغط أيقونة الباركود — واضغط <strong>«📁 حفظ لأونكس (استبدال)»</strong> لحفظ الصور تلقائياً!
           </div>
           <div class="tl-settings-bar">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -5914,6 +6044,7 @@
                 <div style="display:flex;flex-wrap:wrap;gap:6px">
                   <button type="button" class="btn btn-primary btn-xs" style="flex:1;min-width:96px" data-pq-thermal="${it.id}">طباعة حرارية</button>
                   <button type="button" class="btn ${isPrinted ? 'btn-outline' : 'btn-success'} btn-xs" style="flex:1" data-pq-toggle="${it.id}">${isPrinted ? 'إرجاع' : '✓ تمت الطباعة'}</button>
+                  <button type="button" class="btn btn-outline btn-xs" data-pq-copy="${esc(it.barcode)}" title="نسخ رقم الصنف للّصق في أونكس">📋 نسخ</button>
                   ${it.photo ? `<button type="button" class="btn btn-outline btn-xs" data-pq-dl-img="${it.id}" title="حفظ واستبدال الصورة باسم ${esc(fname)}">حفظ لأونكس</button><button type="button" class="btn btn-wa btn-xs" data-wa-kind="barcode" data-wa-id="${esc(it.id)}">📲 واتساب</button>` : ''}
                   <button type="button" class="btn btn-outline btn-xs" data-pq-edit="${it.id}">تعديل</button>
                   ${!isPrinted && !isRej ? `<button type="button" class="btn btn-danger-outline btn-xs" data-pq-reject="${it.id}">إرجاع للتصحيح</button>` : ''}
@@ -5924,6 +6055,9 @@
         </div>`;
 
       bindZoom(host);
+      host.querySelectorAll('[data-pq-copy]').forEach((b) => {
+        b.onclick = () => copyTextSafe(b.dataset.pqCopy, `تم نسخ الرقم ${b.dataset.pqCopy} ✓`);
+      });
       host.querySelectorAll('[data-pq-dl-img]').forEach((b) => {
         b.onclick = async () => {
           const it = state.barcodeQueue.find((x) => x.id === b.dataset.pqDlImg);
@@ -6065,6 +6199,14 @@
       queueOp(`طباعة حرارية جماعية (${list.length} صنف)`);
       await persistState();
       setTimeout(() => { if (activeView === 'print-queue') drawGrid(); }, 500);
+    };
+    mc.querySelector('#pq-export-onyx-xlsx').onclick = () => {
+      exportOnyxBarcodeExcel(getFiltered());
+    };
+    mc.querySelector('#pq-copy-all-codes').onclick = () => {
+      const codes = [...new Set(getFiltered().map((x) => String(normDigits(x.barcode || '')).trim()).filter(Boolean))];
+      if (!codes.length) return toast('لا توجد أرقام أصناف للنسخ', 'warning');
+      copyTextSafe(codes.join('\n'), `تم نسخ ${fmtNum(codes.length)} رقم صنف ✓`);
     };
     mc.querySelector('#pq-save-onyx-btn').onclick = async () => {
       const saved = await saveBarcodePhotosToOnyxFolder(getFiltered());
