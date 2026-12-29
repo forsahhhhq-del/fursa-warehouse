@@ -46,6 +46,7 @@ fs.mkdirSync(BACKUP_DIR, { recursive: true });
 /* ---------- Snapshot Merge Logic (matches app.js 100%) ---------- */
 const invStatus = (inv) => (inv && inv.status === 'pending' ? 'pending' : 'received');
 const invEntryStatus = (inv) => (inv && inv.entryStatus === 'done' ? 'done' : 'pending');
+const invPhotoStatus = (inv) => (inv && inv.photoStatus === 'done' ? 'done' : 'pending');
 
 function mergeById(a = [], b = [], deletedIds = []) {
   const delSet = new Set(deletedIds || []);
@@ -77,6 +78,7 @@ function mergeInvoices(a = [], b = [], deletedIds = []) {
     } else if (tn === tp) {
       if (ns === 'received' && ps === 'pending') map.set(inv.id, inv);
       else if (ns === ps && invEntryStatus(inv) === 'done' && invEntryStatus(prev) !== 'done') map.set(inv.id, inv);
+      else if (ns === ps && invPhotoStatus(inv) === 'done' && invPhotoStatus(prev) !== 'done') map.set(inv.id, inv);
     }
   }
   return [...map.values()].sort((x, y) => {

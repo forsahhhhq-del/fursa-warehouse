@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 52;
+  const APP_VERSION = 53;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -25,6 +25,7 @@
     { key: 'view_invoices', label: 'شاشة فواتير المخازن' },
     { key: 'add_invoice', label: 'إضافة فاتورة جديدة' },
     { key: 'keeper_receive', label: 'استلام أمين مخزن' },
+    { key: 'item_photography', label: 'تصوير أصناف الفواتير' },
     { key: 'section_receive', label: 'استلام مشرف قسم' },
     { key: 'requested_items', label: 'الأصناف المطلوبة' },
     { key: 'barcode_print', label: 'طباعة الباركود' },
@@ -427,6 +428,21 @@
           </div>`);
       }
     }
+    if (hasPerm('item_photography')) {
+      const pendPhoto = state.invoices.filter((i) => invStatus(i) === 'received' && invPhotoStatus(i) !== 'done');
+      if (pendPhoto.length > 0) {
+        const old = oldestIso(pendPhoto, 'receivedAt');
+        blocks.push(`
+          <div class="motiv-banner entry">
+            <div class="motiv-banner-text">
+              <strong>📷 تنبيه تصوير الأصناف — ${esc(name)}</strong>
+              <span>لديك <strong>${fmtNum(pendPhoto.length)}</strong> فاتورة مستلمة من المخازن بانتظار تصوير أصنافها.</span>
+              ${old ? `<div style="margin-top:4px;font-size:11.5px">⏱ أقدم فاتورة بانتظار التصوير منذ: <strong data-live-timer="${esc(old)}">${fmtElapsed(old)}</strong></div>` : ''}
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-alert-go="item-photography">فتح تصوير الأصناف (${fmtNum(pendPhoto.length)})</button>
+          </div>`);
+      }
+    }
     return blocks.join('');
   }
   function bindAlertBanners(root) {
@@ -442,6 +458,10 @@
         if (t === 'data-entry') {
           dataEntryState.statusTab = 'pending';
           dataEntryState.openedId = null;
+        }
+        if (t === 'item-photography') {
+          photoHubState.tab = 'pending';
+          photoHubState.openedId = null;
         }
         go(t);
       };
@@ -488,6 +508,8 @@
 
   const invStatus = (inv) => (inv && inv.status === 'pending' ? 'pending' : 'received');
   const invEntryStatus = (inv) => (inv && inv.entryStatus === 'done' ? 'done' : 'pending');
+  const invPhotoStatus = (inv) => (inv && inv.photoStatus === 'done' ? 'done' : 'pending');
+  const countPendingPhotoInvoices = () => (state.invoices || []).filter((i) => invStatus(i) === 'received' && invPhotoStatus(i) !== 'done').length;
   const isLocalLanOrigin = () => {
     try {
       const h = (location.hostname || '').toLowerCase();
@@ -588,6 +610,7 @@
       } else if (tn === tp) {
         if (ns === 'received' && ps === 'pending') map.set(inv.id, inv);
         else if (ns === ps && invEntryStatus(inv) === 'done' && invEntryStatus(prev) !== 'done') map.set(inv.id, inv);
+        else if (ns === ps && invPhotoStatus(inv) === 'done' && invPhotoStatus(prev) !== 'done') map.set(inv.id, inv);
       }
     }
     return [...map.values()].sort((x, y) => {
@@ -1002,7 +1025,7 @@
   function isEditingForm() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
-    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
+    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'item-photography' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
   }
 
   let syncInFlight = false;
@@ -1061,7 +1084,7 @@
           serverSnap = data && data.snapshot ? data.snapshot : null;
         }
         if (serverSnap) {
-          const invSig = () => state.invoices.map((x) => `${x.id}:${invStatus(x)}:${invEntryStatus(x)}:${x.groupId || ''}:${x.updatedAt || ''}`).join('|');
+          const invSig = () => state.invoices.map((x) => `${x.id}:${invStatus(x)}:${invEntryStatus(x)}:${x.photoStatus || ''}:${x.groupId || ''}:${x.updatedAt || ''}`).join('|');
           const reqSig = () => (state.requestedItems || []).map((x) => `${x.id}:${x.status || ''}:${x.groupId || ''}:${x.updatedAt || ''}`).join('|');
           const retSig = () => (state.returns || []).map((x) => `${x.id}:${x.handoverStatus || ''}:${x.updatedAt || ''}`).join('|');
           const cgSig = () => (state.customGroups || []).map((x) => `${x.id}:${x.no}:${x.name}`).join('|');
@@ -1353,6 +1376,7 @@
     'offer-sheets': '9- أوراق العرض',
     'admin-messages': '10- رسائل الإدارة',
     'eval-hub': '11- تقييم الأداء',
+    'item-photography': '12- تصوير الأصناف',
   };
 
   function detectDeviceLabel() {
@@ -1768,7 +1792,11 @@
     reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
     msg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
+    camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
   };
+
+  const photoHubState = { tab: 'pending', q: '', openedId: null };
+  const photoItemDraft = { itemNo: '1', name: '', qty: '', cost: '', groupId: '', photo: '' };
 
   let usersPermsTab = 'users'; // users | permissions
   let opsMenuOpen = false;
@@ -1853,6 +1881,10 @@
     if (hasPerm('offer_sheets')) tabs.push({ id: 'offer-sheets', label: '9- أوراق العرض', icon: OPS_ICONS.offer, active: activeView === 'offer-sheets' });
     if (hasPerm('admin_messages')) tabs.push({ id: 'admin-messages', label: '10- رسائل الإدارة', icon: OPS_ICONS.msg, active: activeView === 'admin-messages' });
     if (hasPerm('eval_supervise')) tabs.push({ id: 'eval-hub', label: '11- تقييم الأداء', icon: OPS_ICONS.trophy, active: activeView === 'eval-hub' });
+    if (hasPerm('item_photography')) {
+      const photoPendCnt = countPendingPhotoInvoices();
+      tabs.push({ id: 'item-photography', label: photoPendCnt > 0 ? `12- تصوير الأصناف (${photoPendCnt})` : '12- تصوير الأصناف', icon: OPS_ICONS.camera, active: activeView === 'item-photography' });
+    }
 
     nav.classList.remove('hidden');
     nav.innerHTML = tabs.map((t) => `
@@ -2450,6 +2482,7 @@
     if (activeView === 'offer-sheets') return renderOfferSheets(mc);
     if (activeView === 'admin-messages') return renderAdminMessages(mc);
     if (activeView === 'eval-hub') return renderEvalHub(mc);
+    if (activeView === 'item-photography') return renderItemPhotography(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -3330,6 +3363,10 @@
     if (hasPerm('offer_sheets')) items.push({ num: '9', id: 'offer-sheets', title: 'أوراق العرض', sub: 'طباعة عروض A4 ونصف A4', icon: OPS_ICONS.offer, color: 'emerald', badge: 0 });
     if (hasPerm('admin_messages')) items.push({ num: '10', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال مهام وطلبات وتحفيز', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt > 0 ? activeMsgsCnt : 0 });
     if (hasPerm('eval_supervise')) items.push({ num: '11', id: 'eval-hub', title: 'تقييم الأداء', sub: 'لوحة التحكم وشاشة متميزين فرصة', icon: OPS_ICONS.trophy, color: '', badge: 0 });
+    if (hasPerm('item_photography')) {
+      const photoPendCnt = countPendingPhotoInvoices();
+      items.push({ num: '12', id: 'item-photography', title: 'تصوير الأصناف', sub: 'استلام الفواتير وتصوير أصنافها', icon: OPS_ICONS.camera, color: 'purple', badge: photoPendCnt > 0 ? photoPendCnt : 0, danger: photoPendCnt > 0 });
+    }
 
     if (!items.length) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
@@ -3740,6 +3777,11 @@
           btn.onclick = async () => {
             const inv = state.invoices.find((i) => i.id === btn.dataset.quickRecv);
             if (!inv) return;
+            if (!inv.photo) {
+              toast('لا يمكن استلام الفاتورة بدون صورة! أضف صورة الفاتورة أولاً.', 'warning');
+              startReceiveInvoice(inv.id);
+              return;
+            }
             const now = new Date().toISOString();
             if (Array.isArray(inv.savedDraftItems) && inv.savedDraftItems.length) {
               const reposted = inv.savedDraftItems.map((x) => ({
@@ -3757,12 +3799,13 @@
             inv.revertedByName = '';
             inv.status = 'received';
             if (!inv.entryStatus) inv.entryStatus = 'pending';
+            if (!inv.photoStatus) inv.photoStatus = 'pending';
             inv.receivedAt = now;
             inv.receivedByName = currentUser.name;
             inv.updatedAt = now;
             queueOp(`استلام سريع للفاتورة ${inv.invoiceNo} — ${inv.supplierName}`);
             await persistState();
-            toast(`تم استلام الفاتورة ${inv.invoiceNo} ونقلها إلى «فواتير مستلمة في المخازن» و«الإدخال ← فواتير غير مشتغلة»`, 'success');
+            toast(`تم استلام الفاتورة ${inv.invoiceNo} وترحيلها إلى «12- تصوير الأصناف» و«الإدخال ← فواتير غير مشتغلة»`, 'success');
             rerender();
           };
         });
@@ -3787,6 +3830,7 @@
                 <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
                   <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
                   <span class="badge ${isEntryDone ? 'badge-success' : 'badge-warning'}">${isEntryDone ? '✓ مشتغلة' : 'غير مشتغلة'}</span>
+                  <span class="badge ${invPhotoStatus(inv) === 'done' ? 'badge-success' : 'badge-orange'}">${invPhotoStatus(inv) === 'done' ? '📷 تم التصوير' : '📷 بانتظار التصوير'}</span>
                 </div>
                 <span class="inv-folder-supplier">${esc(inv.supplierName)}</span>
                 <span class="inv-folder-meta">
@@ -3893,7 +3937,7 @@
         </div>
         <div class="panel-body">
           <div class="notice-box" style="margin-bottom:16px">
-            سجّل بيانات الفاتورة (المورد، رقم الفاتورة، صورة الفاتورة، عدد الكراتين) لتُحفظ في مجلد <strong>«فواتير غير مستلمة»</strong>. وعندما يستلمها أمين المخازن يضغط <strong>«استلام الفاتورة»</strong> لاختيار المجموعة وإضافة الأصناف والصور.
+            سجّل بيانات الفاتورة (المورد، رقم الفاتورة، عدد الكراتين، و<strong>صورة الفاتورة الإجبارية</strong>) لتُحفظ في <strong>«فواتير غير مستلمة»</strong>. بعدها يستلمها أمين المخازن بسرعة، ثم ترحّل تلقائياً إلى شاشة <strong>«12- تصوير الأصناف»</strong> لموظف التصوير.
           </div>
           <form id="add-pending-inv-form">
             <div class="form-grid-2">
@@ -3993,14 +4037,14 @@
     };
   }
 
-  /* ---------- STAGE 2: استلام فاتورة (صورة الفاتورة + الأصناف وصورها والكميات → فواتير مستلمة في المخازن) ---------- */
+  /* ---------- STAGE 2: استلام سريع لأمين المخازن (صورة الفاتورة الإجبارية + المجموعة → ترحيل تلقائي لتصوير الأصناف والإدخال) ---------- */
   function renderReceiveInvoiceDetails(mc) {
     if (!canReceiveInvoice()) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية استلام الفواتير.</div>`; return; }
     const inv = draftInv && draftInv.receivingInvoiceId
       ? state.invoices.find((i) => i.id === draftInv.receivingInvoiceId)
       : null;
     if (!inv) {
-      mc.innerHTML = `<div class="panel"><div class="empty-state">اختر فاتورة من بند «فواتير غير مستلمة» واضغط «استلام فاتورة».</div><div style="text-align:center;padding-bottom:24px"><button type="button" class="btn btn-primary" id="go-pend-empty">فتح الفواتير غير المستلمة</button></div></div>`;
+      mc.innerHTML = `<div class="panel"><div class="empty-state">اختر فاتورة من بند «فواتير غير مستلمة» واضغط «استلام الفاتورة».</div><div style="text-align:center;padding-bottom:24px"><button type="button" class="btn btn-primary" id="go-pend-empty">فتح الفواتير غير المستلمة</button></div></div>`;
       mc.querySelector('#go-pend-empty').onclick = () => {
         mainFoldersState.statusTab = 'pending';
         mainFoldersState.openedId = null;
@@ -4012,13 +4056,13 @@
     const canInvPhoto = hasPerm('invoice_photo');
     const allGroups = getGroups();
     if (!draftInv.groupId && inv.groupId) draftInv.groupId = inv.groupId;
-    if (!draftInv.itemGroupId && draftInv.groupId) draftInv.itemGroupId = draftInv.groupId;
     const selectedGroupObj = draftInv.groupId ? getGroupById(draftInv.groupId) : null;
+    const currentInvPhoto = draftInv.photo || inv.photo || '';
 
     mc.innerHTML = `
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">استلام الفاتورة واختيار المجموعة وإضافة الأصناف</h3>
+          <h3 class="panel-title">استلام الفاتورة (مبسّط وسريع لأمين المخازن)</h3>
           <button type="button" class="btn btn-outline btn-sm" id="back-pending-btn">← العودة للفواتير غير المستلمة</button>
         </div>
         <div class="panel-body">
@@ -4029,11 +4073,21 @@
             <div class="receive-summary-item"><small>التاريخ</small><strong class="tabular">${esc(inv.date)}</strong></div>
             <span class="badge badge-warning" style="margin-right:auto">${inv.revertedAt ? '↩ إعادة استلام للتصحيح' : 'قيد الاستلام'}</span>
           </div>
+
+          <div class="notice-box" style="margin-top:12px">
+            <strong>الخطوة التالية تلقائياً:</strong> بعد تأكيد الاستلام هنا، تُرحَّل الفاتورة فوراً إلى <strong>«12- تصوير الأصناف»</strong> ليقوم موظف التصوير بإدخال الأصناف وتصويرها بموجب الفاتورة، وإلى <strong>«3- الإدخال»</strong>.
+          </div>
+
           ${inv.revertedAt ? `
             <div class="notice-box" style="margin-top:12px;background:#fef2f2;border-color:#fecaca;color:#991b1b">
               <strong>فاتورة مسترجعة للتصحيح${inv.revertedByName ? ` (${esc(inv.revertedByName)})` : ''}:</strong>
               ${inv.revertNote ? esc(inv.revertNote) : 'تم استرجاعها من المستلمة لإعادة الاستلام بشكل صحيح.'}
-              ${draftInv.items.length ? ` — تم تحميل <strong>${fmtNum(draftInv.items.length)}</strong> أصناف سابقة بالأسفل لتعديلها.` : ''}
+              ${draftInv.items.length ? ` — سيتم الحفاظ على <strong>${fmtNum(draftInv.items.length)}</strong> أصناف سابقة وترحيلها كما هي لشاشة التصوير.` : ''}
+            </div>` : ''}
+
+          ${!inv.revertedAt && draftInv.items.length ? `
+            <div class="notice-box" style="margin-top:12px">
+              توجد <strong>${fmtNum(draftInv.items.length)}</strong> أصناف محفوظة مسبقاً على هذه الفاتورة — سيتم الحفاظ عليها تلقائياً وترحيلها مع الفاتورة.
             </div>` : ''}
 
           <div class="up-groups-box" style="margin-top:16px">
@@ -4047,115 +4101,28 @@
                   ${esc(g.no)} - ${esc(g.name)}
                 </button>`).join('')}
             </div>
-            ${selectedGroupObj ? `<div class="muted" style="font-size:11.5px;margin-top:8px">المجموعة المحددة حالياً: <strong>${esc(selectedGroupObj.no)} - ${esc(selectedGroupObj.name)}</strong> (تُطبَّق تلقائياً على الأصناف المضافة).</div>` : `<div class="muted" style="font-size:11.5px;margin-top:8px">اختر المجموعة ليظهر كل صنف تلقائياً لمشرف مجموعته فقط.</div>`}
+            ${selectedGroupObj ? `<div class="muted" style="font-size:11.5px;margin-top:8px">المجموعة المحددة حالياً: <strong>${esc(selectedGroupObj.no)} - ${esc(selectedGroupObj.name)}</strong>.</div>` : `<div class="muted" style="font-size:11.5px;margin-top:8px">يمكنك اختيار المجموعة الآن أو تعديلها لاحقاً في شاشة «12- تصوير الأصناف».</div>`}
           </div>
 
           ${canInvPhoto ? `
             <div class="input-group" style="margin-top:16px">
               <label>صورة الفاتورة * <span class="muted" style="font-weight:600;font-size:11.5px">(إجبارية قبل استلام الفاتورة — تظهر فقط لمن يملك صلاحية «صورة فاتورة»)</span></label>
               <div class="photo-upload-box" id="f-inv-photo-box">
-                ${draftInv.photo ? `<img src="${esc(draftInv.photo)}" class="photo-upload-preview" data-zoom="${esc(draftInv.photo)}" data-cap="صورة الفاتورة" />` : `<div class="item-thumb-ph" style="width:68px;height:68px;border-color:var(--brand-red-border);color:var(--brand-red-dark)">فاتورة *</div>`}
+                ${currentInvPhoto ? `<img src="${esc(currentInvPhoto)}" class="photo-upload-preview" data-zoom="${esc(currentInvPhoto)}" data-cap="صورة الفاتورة ${esc(inv.invoiceNo)}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px;border-color:var(--brand-red-border);color:var(--brand-red-dark)">فاتورة *</div>`}
                 <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="f-inv-cam" /></label>
                 <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="f-inv-file" /></label>
-                ${draftInv.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="f-inv-del">حذف الصورة</button>` : ''}
+                ${currentInvPhoto && draftInv.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="f-inv-del">حذف الصورة</button>` : ''}
+                ${inv.photo ? `<button type="button" class="btn btn-wa btn-sm" data-wa-kind="invoice" data-wa-id="${esc(inv.id)}">📲 واتساب</button>` : ''}
               </div>
             </div>` : `<div class="notice-box" style="margin-top:14px">صورة الفاتورة مخفية عن هذا الحساب حسب الصلاحيات</div>`}
-        </div>
-      </div>
 
-      <div class="panel">
-        <div class="panel-header">
-          <h3 class="panel-title"><span class="step-badge">2</span> إضافة صنف إلى الفاتورة وصورة الصنف (اختياري)</h3>
-          <span class="badge badge-orange">يمكنك الحفظ والترحيل مباشرة بدون صور أو أصناف</span>
-        </div>
-        <div class="panel-body">
-          <div class="form-grid-4">
-            <div class="input-group">
-              <label for="f-itemno">رقم الصنف في الفاتورة *</label>
-              <input id="f-itemno" class="form-control tabular" placeholder="1" value="${esc(draftInv.itemNo)}" />
-            </div>
-            <div class="input-group">
-              <label for="f-itemname">اسم الصنف *</label>
-              <input id="f-itemname" class="form-control" placeholder="أدخل اسم الصنف" value="${esc(draftInv.itemName)}" />
-            </div>
-            <div class="input-group">
-              <label for="f-itemqty">الكمية الواصلة *</label>
-              <input id="f-itemqty" type="number" min="1" step="1" class="form-control tabular" placeholder="أدخل الكمية" value="${esc(draftInv.itemQty)}" />
-            </div>
-            <div class="input-group">
-              <label for="f-itemcost">تكلفة الصنف (سعر الوحدة)</label>
-              <input id="f-itemcost" type="number" min="0" step="any" inputmode="decimal" class="form-control tabular" placeholder="أدخل التكلفة" value="${esc(draftInv.itemCost)}" />
-            </div>
-            <div class="input-group form-full">
-              <label for="f-itemgrp">مجموعة الصنف</label>
-              <select id="f-itemgrp" class="form-control">
-                <option value="">— نفس مجموعة الفاتورة —</option>
-                ${allGroups.map((g) => `<option value="${esc(g.id)}" ${(draftInv.itemGroupId || draftInv.groupId) === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
-              </select>
-            </div>
-            <div class="input-group form-full">
-              <label>صورة الصنف (اختياري)</label>
-              <div class="photo-upload-box">
-                ${draftInv.itemPhoto ? `<img src="${esc(draftInv.itemPhoto)}" class="photo-upload-preview" data-zoom="${esc(draftInv.itemPhoto)}" data-cap="${esc(draftInv.itemName || 'صورة الصنف')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">بدون صورة</div>`}
-                <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="f-item-cam" /></label>
-                <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="f-item-file" /></label>
-                ${draftInv.itemPhoto ? `<button type="button" class="btn btn-danger-outline btn-sm" id="f-item-del">حذف</button>` : ''}
-                <button type="button" id="add-item-to-list-btn" class="btn btn-orange" style="margin-right:auto;min-width:165px">+ إضافة الصنف</button>
-              </div>
-            </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;align-items:center">
+            <button type="button" id="save-invoice-final-btn" class="btn btn-success btn-lg" style="flex:1;min-width:240px">
+              ✓ تأكيد استلام الفاتورة وترحيلها لتصوير الأصناف
+            </button>
           </div>
         </div>
       </div>
-
-      ${(() => {
-        const draftTotalCost = draftInv.items.reduce((s, it) => s + ((it.cost !== null && it.cost !== undefined && it.cost !== '' ? Number(it.cost) : 0) * Number(it.qty || 0)), 0);
-        return `
-      <div class="panel">
-        <div class="panel-header">
-          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
-            <h3 class="panel-title"><span class="step-badge">3</span> الأصناف المضافة للفاتورة (${draftInv.items.length})</h3>
-            ${draftTotalCost > 0 ? `<span class="badge badge-red tabular">إجمالي التكلفة: ${fmtCost(draftTotalCost)}</span>` : ''}
-          </div>
-          <button type="button" id="save-invoice-final-btn" class="btn btn-primary">
-            حفظ وترحيل الفاتورة
-          </button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>الصنف</th>
-                <th>المجموعة</th>
-                <th>الكمية</th>
-                <th>التكلفة</th>
-                <th>إجمالي التكلفة</th>
-                <th>صورة الصنف</th>
-                <th style="width:76px">إزالة</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${draftInv.items.length === 0
-                ? `<tr><td colspan="7" class="empty-state">لم تُضف أصناف بعد — يمكنك الضغط على «حفظ وترحيل الفاتورة» مباشرة بدون أصناف أو صور.</td></tr>`
-                : draftInv.items.map((it) => {
-                  const hasC = it.cost !== null && it.cost !== undefined && it.cost !== '';
-                  const sub = hasC ? Number(it.cost) * Number(it.qty || 0) : null;
-                  const gLbl = getGroupLabel(it);
-                  return `
-                  <tr>
-                    <td><span class="badge badge-neutral">#${esc(it.itemNo)}</span> <strong>${esc(it.name)}</strong></td>
-                    <td>${gLbl ? `<span class="group-badge">${esc(gLbl)}</span>` : '—'}</td>
-                    <td class="tabular"><strong style="color:var(--brand-red-dark);font-size:15px">${fmtNum(it.qty)}</strong></td>
-                    <td class="tabular">${fmtCost(hasC ? it.cost : null)}</td>
-                    <td class="tabular"><strong>${fmtCost(sub)}</strong></td>
-                    <td>${it.photo ? `<img src="${esc(it.photo)}" class="item-thumb-sm" data-zoom="${esc(it.photo)}" data-cap="${esc(it.name)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
-                    <td><button type="button" class="btn btn-danger-outline btn-xs" data-rm-draft="${it.key}">حذف</button></td>
-                  </tr>`;
-                }).join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>`;
-      })()}
     `;
 
     mc.querySelector('#back-pending-btn').onclick = () => {
@@ -4176,11 +4143,6 @@
         renderReceiveInvoiceDetails(mc);
       };
     });
-    mc.querySelector('#f-itemno').oninput = (e) => { draftInv.itemNo = e.target.value; };
-    mc.querySelector('#f-itemname').oninput = (e) => { draftInv.itemName = e.target.value; };
-    mc.querySelector('#f-itemqty').oninput = (e) => { draftInv.itemQty = e.target.value; };
-    mc.querySelector('#f-itemcost').oninput = (e) => { draftInv.itemCost = e.target.value; };
-    mc.querySelector('#f-itemgrp').onchange = (e) => { draftInv.itemGroupId = e.target.value; };
 
     const handleInvPhoto = async (e) => {
       const f = e.target.files?.[0]; if (!f) return;
@@ -4189,47 +4151,7 @@
     };
     const invCam = mc.querySelector('#f-inv-cam'); if (invCam) invCam.onchange = handleInvPhoto;
     const invFile = mc.querySelector('#f-inv-file'); if (invFile) invFile.onchange = handleInvPhoto;
-    const invDel = mc.querySelector('#f-inv-del'); if (invDel) invDel.onclick = () => { draftInv.photo = ''; renderReceiveInvoiceDetails(mc); };
-
-    const handleItemPhoto = async (e) => {
-      const f = e.target.files?.[0]; if (!f) return;
-      draftInv.itemPhoto = await compressImg(f, 540, 0.76);
-      renderReceiveInvoiceDetails(mc); toast('تم إرفاق صورة الصنف', 'success');
-    };
-    mc.querySelector('#f-item-cam').onchange = handleItemPhoto;
-    mc.querySelector('#f-item-file').onchange = handleItemPhoto;
-    const itDel = mc.querySelector('#f-item-del'); if (itDel) itDel.onclick = () => { draftInv.itemPhoto = ''; renderReceiveInvoiceDetails(mc); };
-
-    mc.querySelector('#add-item-to-list-btn').onclick = () => {
-      const itemNo = normDigits(draftInv.itemNo) || String(draftInv.items.length + 1);
-      const name = draftInv.itemName.trim();
-      const qty = Math.floor(Number(normDigits(draftInv.itemQty)));
-      const rawCost = normDigits(draftInv.itemCost).replace(/,/g, '');
-      const cost = rawCost === '' ? null : Number(rawCost);
-      const gid = draftInv.itemGroupId || draftInv.groupId || '';
-      const grp = gid ? getGroupById(gid) : null;
-      if (!name) { toast('أدخل اسم الصنف', 'warning'); return mc.querySelector('#f-itemname').focus(); }
-      if (!qty || qty <= 0) { toast('أدخل الكمية الواصلة', 'warning'); return mc.querySelector('#f-itemqty').focus(); }
-      if (cost !== null && (Number.isNaN(cost) || cost < 0)) { toast('أدخل التكلفة بشكل صحيح', 'warning'); return mc.querySelector('#f-itemcost').focus(); }
-
-      draftInv.items.push({ key: uid('d'), itemNo, name, supplierName: inv.supplierName, qty, cost, groupId: grp ? grp.id : '', groupName: grp ? grp.name : '', photo: draftInv.itemPhoto || '' });
-      draftInv.itemNo = String(draftInv.items.length + 1);
-      draftInv.itemName = '';
-      draftInv.itemQty = '';
-      draftInv.itemCost = '';
-      draftInv.itemPhoto = '';
-      renderReceiveInvoiceDetails(mc);
-      toast(`تمت إضافة «${name}» للقائمة بالأسفل`, 'success');
-      const nextInput = document.getElementById('f-itemno');
-      if (nextInput) nextInput.focus();
-    };
-
-    mc.querySelectorAll('[data-rm-draft]').forEach((b) => {
-      b.onclick = () => {
-        draftInv.items = draftInv.items.filter((x) => x.key !== b.dataset.rmDraft);
-        renderReceiveInvoiceDetails(mc);
-      };
-    });
+    const invDel = mc.querySelector('#f-inv-del'); if (invDel) invDel.onclick = () => { draftInv.photo = ''; inv.photo = ''; renderReceiveInvoiceDetails(mc); };
 
     mc.querySelector('#save-invoice-final-btn').onclick = async () => {
       const finalInvPhoto = draftInv.photo || inv.photo || '';
@@ -4244,48 +4166,34 @@
         if (pbox) pbox.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
-      const pendingName = (draftInv.itemName || '').trim();
-      const pendingQty = Math.floor(Number(normDigits(draftInv.itemQty)));
-      const invGrp = draftInv.groupId ? getGroupById(draftInv.groupId) : null;
-      if (pendingName && pendingQty > 0) {
-        const rawCost = normDigits(draftInv.itemCost).replace(/,/g, '');
-        const pendingCost = rawCost === '' ? null : Number(rawCost);
-        const pGid = draftInv.itemGroupId || draftInv.groupId || '';
-        const pGrp = pGid ? getGroupById(pGid) : null;
-        draftInv.items.push({
-          key: uid('d'),
-          itemNo: normDigits(draftInv.itemNo) || String(draftInv.items.length + 1),
-          name: pendingName,
-          supplierName: inv.supplierName,
-          qty: pendingQty,
-          cost: (pendingCost !== null && !Number.isNaN(pendingCost) && pendingCost >= 0) ? pendingCost : null,
-          groupId: pGrp ? pGrp.id : '',
-          groupName: pGrp ? pGrp.name : '',
-          photo: draftInv.itemPhoto || '',
-        });
-      }
 
+      const invGrp = draftInv.groupId ? getGroupById(draftInv.groupId) : null;
       const now = new Date().toISOString();
       inv.status = 'received';
       if (!inv.entryStatus) inv.entryStatus = 'pending';
+      inv.photoStatus = inv.photoStatus === 'done' ? 'done' : 'pending';
       inv.photo = finalInvPhoto;
       if (invGrp) { inv.groupId = invGrp.id; inv.groupName = invGrp.name; }
+      inv.savedDraftItems = [];
+      inv.revertNote = '';
+      inv.revertedAt = '';
+      inv.revertedByName = '';
       inv.receivedAt = now;
       inv.receivedByName = currentUser.name;
       inv.updatedAt = now;
 
-      const posted = draftInv.items.map((x) => ({
+      const posted = (draftInv.items || []).map((x) => ({
         id: uid('it'), invoiceId: inv.id, invoiceNo: inv.invoiceNo, supplierName: inv.supplierName,
-        itemNo: x.itemNo, name: x.name, initialQty: x.qty, receivedQty: 0, returnedQty: 0,
-        remainingQty: x.qty, unitCost: (x.cost !== null && x.cost !== undefined && x.cost !== '') ? Number(x.cost) : null,
+        itemNo: x.itemNo || '1', name: x.name, initialQty: Number(x.qty || 1), receivedQty: 0, returnedQty: 0,
+        remainingQty: Number(x.qty || 1), unitCost: (x.cost !== null && x.cost !== undefined && x.cost !== '') ? Number(x.cost) : null,
         groupId: x.groupId || (invGrp ? invGrp.id : ''), groupName: x.groupName || (invGrp ? invGrp.name : ''),
-        photo: x.photo || '', createdAt: now,
+        photo: x.photo || '', createdAt: now, updatedAt: now,
       }));
       if (posted.length) state.items.unshift(...posted);
-      queueOp(`استلام فاتورة ${inv.invoiceNo} — ${inv.supplierName}${invGrp ? ` (${invGrp.name})` : ''} (${posted.length} أصناف)`);
+      queueOp(`استلام سريع للفاتورة ${inv.invoiceNo} — ${inv.supplierName}${invGrp ? ` (${invGrp.name})` : ''}${posted.length ? ` (حفظ ${posted.length} أصناف سابقة)` : ''}`);
       await persistState();
       resetDraftInv();
-      toast(`تم استلام وترحيل الفاتورة ${inv.invoiceNo} إلى «فواتير مستلمة» و«الإدخال ← فواتير غير مشتغلة»`, 'success');
+      toast(`تم استلام الفاتورة ${inv.invoiceNo} وترحيلها إلى «12- تصوير الأصناف» و«الإدخال ← فواتير غير مشتغلة»`, 'success');
       mainFoldersState.statusTab = 'received';
       mainFoldersState.openedId = null;
       go('today-invoices');
@@ -4293,6 +4201,462 @@
 
     bindZoom(mc);
   }
+
+  /* ---------- STAGE 3: 12- تصوير الأصناف (موظف مستقل يستلم الفاتورة من المخازن ويصور الأصناف بموجبها) ---------- */
+  function renderItemPhotography(mc) {
+    if (!hasPerm('item_photography')) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية تصوير أصناف الفواتير.</div>`;
+      return;
+    }
+
+    const canInvPhoto = hasPerm('invoice_photo');
+    const canCost = hasPerm('view_cost');
+    const canDel = canDeleteRecords();
+    const allGroups = getGroups();
+    const receivedAll = sortInvoicesNewestFirst(state.invoices.filter((i) => invStatus(i) === 'received'));
+    const pendingList = receivedAll.filter((i) => invPhotoStatus(i) !== 'done');
+    const doneList = receivedAll.filter((i) => invPhotoStatus(i) === 'done');
+
+    const openedInv = photoHubState.openedId
+      ? state.invoices.find((i) => i.id === photoHubState.openedId && invStatus(i) === 'received')
+      : null;
+
+    if (openedInv) {
+      const invItems = state.items.filter((it) => it.invoiceId === openedInv.id);
+      const withPhotoCnt = invItems.filter((it) => Boolean(it.photo)).length;
+      const isDone = invPhotoStatus(openedInv) === 'done';
+      if (!photoItemDraft.itemNo || photoItemDraft._invId !== openedInv.id) {
+        photoItemDraft._invId = openedInv.id;
+        photoItemDraft.itemNo = String(invItems.length + 1);
+        photoItemDraft.name = '';
+        photoItemDraft.qty = '';
+        photoItemDraft.cost = '';
+        photoItemDraft.groupId = openedInv.groupId || '';
+        photoItemDraft.photo = '';
+      }
+      const selectedGrpObj = openedInv.groupId ? getGroupById(openedInv.groupId) : null;
+
+      mc.innerHTML = `
+        <div class="panel">
+          <div class="panel-header">
+            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+              <h3 class="panel-title">📷 تصوير أصناف الفاتورة ${esc(openedInv.invoiceNo)}</h3>
+              <span class="badge ${isDone ? 'badge-success' : 'badge-orange'}">${isDone ? '✓ اكتمل التصوير' : 'بانتظار التصوير'}</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px">
+              <button type="button" class="btn btn-outline btn-sm" id="ph-back-list">← العودة للقائمة</button>
+              ${isDone
+                ? `<button type="button" class="btn btn-danger-outline btn-sm" id="ph-reopen-top">↩ إعادة لـ «بانتظار التصوير»</button>`
+                : `<button type="button" class="btn btn-success btn-sm" id="ph-done-top">✓ إنهاء تصوير الفاتورة</button>`}
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="receive-summary-bar">
+              <div class="receive-summary-item"><small>رقم الفاتورة</small><strong class="tabular" style="color:var(--brand-red-dark)">${esc(openedInv.invoiceNo)}</strong></div>
+              <div class="receive-summary-item"><small>اسم المورد</small><strong>${esc(openedInv.supplierName)}</strong></div>
+              <div class="receive-summary-item"><small>الكراتين</small><strong class="tabular">${fmtNum(openedInv.cartons || 0)} كرتون</strong></div>
+              <div class="receive-summary-item"><small>التاريخ</small><strong class="tabular">${esc(openedInv.date)}</strong></div>
+              <div class="receive-summary-item"><small>الأصناف المسجلة</small><strong class="tabular">${fmtNum(invItems.length)} (${fmtNum(withPhotoCnt)} بصورة)</strong></div>
+            </div>
+
+            ${isDone && (openedInv.photographedByName || openedInv.photographedAt) ? `
+              <div class="notice-box" style="margin-top:12px;background:#ecfdf5;border-color:#a7f3d0;color:#065f46">
+                ✓ تم إنهاء تصوير هذه الفاتورة بواسطة <strong>${esc(openedInv.photographedByName || 'الموظف')}</strong>${openedInv.photographedAt ? ` · ${fmtDT(openedInv.photographedAt)}` : ''}.
+              </div>` : ''}
+
+            <div style="margin-top:14px">
+              ${canInvPhoto
+                ? (openedInv.photo
+                    ? `<div class="inv-photo-banner">
+                        <img src="${esc(openedInv.photo)}" data-zoom="${esc(openedInv.photo)}" data-cap="فاتورة ${esc(openedInv.invoiceNo)} — ${esc(openedInv.supplierName)}" />
+                        <div style="flex:1;min-width:170px">
+                          <strong style="font-size:14.5px">صورة الفاتورة المرجعية</strong>
+                          <div class="muted" style="font-size:12px;margin:3px 0 8px">قارن الأصناف بصورة الفاتورة واضغط عليها للتكبير</div>
+                          <div style="display:flex;gap:6px;flex-wrap:wrap">
+                            <button type="button" class="btn btn-outline btn-sm" id="ph-zoom-inv-btn">تكبير صورة الفاتورة</button>
+                            <button type="button" class="btn btn-wa btn-sm" data-wa-kind="invoice" data-wa-id="${esc(openedInv.id)}">📲 واتساب</button>
+                          </div>
+                        </div>
+                      </div>`
+                    : `<div class="muted" style="font-size:12px">لا توجد صورة فاتورة مرفقة.</div>`)
+                : `<div class="notice-box">صورة الفاتورة مخفية عن هذا الحساب حسب الصلاحيات</div>`}
+            </div>
+
+            <div class="up-groups-box" style="margin-top:14px">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+                <div class="up-groups-title" style="margin:0">مجموعة الفاتورة (لإرسال صور الأصناف لمشرف القسم الصحيح):</div>
+                <button type="button" class="btn btn-outline btn-xs" id="ph-add-group-btn">+ إضافة مجموعة جديدة</button>
+              </div>
+              <div class="group-pills">
+                ${allGroups.map((g) => `
+                  <button type="button" class="group-pill ${openedInv.groupId === g.id ? 'active' : ''}" data-ph-grp="${esc(g.id)}">
+                    ${esc(g.no)} - ${esc(g.name)}
+                  </button>`).join('')}
+              </div>
+              ${selectedGrpObj ? `<div class="muted" style="font-size:11.5px;margin-top:8px">المجموعة الحالية: <strong>${esc(selectedGrpObj.no)} - ${esc(selectedGrpObj.name)}</strong></div>` : `<div class="muted" style="font-size:11.5px;margin-top:8px">اختر المجموعة ليظهر كل صنف لمشرف مجموعته فقط.</div>`}
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title">+ إضافة وتصوير صنف في الفاتورة</h3>
+            <span class="badge badge-neutral tabular">الصنف القادم: #${esc(photoItemDraft.itemNo)}</span>
+          </div>
+          <div class="panel-body">
+            <div class="form-grid-4">
+              <div class="input-group">
+                <label for="ph-itemno">رقم الصنف *</label>
+                <input id="ph-itemno" class="form-control tabular" placeholder="1" value="${esc(photoItemDraft.itemNo)}" />
+              </div>
+              <div class="input-group">
+                <label for="ph-itemname">اسم الصنف *</label>
+                <input id="ph-itemname" class="form-control" placeholder="أدخل اسم الصنف" value="${esc(photoItemDraft.name)}" />
+              </div>
+              <div class="input-group">
+                <label for="ph-itemqty">الكمية *</label>
+                <input id="ph-itemqty" type="number" min="1" step="1" class="form-control tabular" placeholder="أدخل الكمية" value="${esc(photoItemDraft.qty)}" />
+              </div>
+              ${canCost ? `
+                <div class="input-group">
+                  <label for="ph-itemcost">التكلفة (سعر الوحدة)</label>
+                  <input id="ph-itemcost" type="number" min="0" step="any" inputmode="decimal" class="form-control tabular" placeholder="اختياري" value="${esc(photoItemDraft.cost)}" />
+                </div>` : ''}
+              <div class="input-group ${canCost ? 'form-full' : ''}">
+                <label for="ph-itemgrp">مجموعة الصنف</label>
+                <select id="ph-itemgrp" class="form-control">
+                  <option value="">— نفس مجموعة الفاتورة —</option>
+                  ${allGroups.map((g) => `<option value="${esc(g.id)}" ${(photoItemDraft.groupId || openedInv.groupId) === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="input-group form-full">
+                <label>صورة الصنف</label>
+                <div class="photo-upload-box">
+                  ${photoItemDraft.photo ? `<img src="${esc(photoItemDraft.photo)}" class="photo-upload-preview" data-zoom="${esc(photoItemDraft.photo)}" data-cap="${esc(photoItemDraft.name || 'صورة الصنف')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">بدون صورة</div>`}
+                  <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="ph-item-cam" /></label>
+                  <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="ph-item-file" /></label>
+                  ${photoItemDraft.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="ph-item-del">حذف</button>` : ''}
+                  <button type="button" id="ph-add-item-btn" class="btn btn-orange" style="margin-right:auto;min-width:175px">+ إضافة الصنف للفاتورة</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3 class="panel-title">الأصناف المضافة في هذه الفاتورة (${fmtNum(invItems.length)})</h3>
+            <span class="badge badge-success tabular">بصورة: ${fmtNum(withPhotoCnt)} / ${fmtNum(invItems.length)}</span>
+          </div>
+          <div class="panel-body">
+            ${invItems.length === 0
+              ? `<div class="empty-state">لم يتم إضافة أصناف بعد — ابدأ بتصوير وإضافة أول صنف بالأعلى.</div>`
+              : `<div class="inv-gallery-grid">
+                  ${invItems.map((it) => {
+                    const c = invCostVal(it);
+                    const sub = c !== null ? c * Number(it.initialQty || 0) : null;
+                    const gLbl = getGroupLabel(it);
+                    return `
+                      <div class="inv-gallery-card">
+                        <div class="inv-gallery-img-wrap">
+                          ${it.photo
+                            ? `<img src="${esc(it.photo)}" class="inv-gallery-img" data-zoom="${esc(it.photo)}" data-cap="#${esc(it.itemNo)} ${esc(it.name)} — ${esc(openedInv.supplierName)}" /><span class="inv-gallery-zoom-hint">اضغط للتكبير</span>`
+                            : `<div class="muted" style="font-size:13px;font-weight:700">بدون صورة</div>`}
+                        </div>
+                        <div class="inv-gallery-body">
+                          <div class="inv-gallery-title"><span class="badge badge-neutral">#${esc(it.itemNo)}</span> ${esc(it.name)}</div>
+                          <div class="inv-gallery-meta">
+                            ${gLbl ? `<span class="group-badge">${esc(gLbl)}</span>` : ''}
+                            <span class="badge badge-orange tabular">الكمية: ${fmtNum(it.initialQty)}</span>
+                            <span class="badge badge-neutral tabular">المتبقي: ${fmtNum(it.remainingQty)}</span>
+                            ${canCost && c !== null ? `<span class="badge badge-neutral tabular">التكلفة: ${fmtCost(c)}</span>` : ''}
+                            ${canCost && sub !== null ? `<span class="badge badge-success tabular">الإجمالي: ${fmtCost(sub)}</span>` : ''}
+                          </div>
+                          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+                            <label class="file-btn" style="padding:5px 9px;font-size:11.5px">📷 ${it.photo ? 'تغيير الصورة' : 'تصوير الصنف'}<input type="file" accept="image/*" capture="environment" data-ph-replace-img="${esc(it.id)}" /></label>
+                            ${it.photo ? `<button type="button" class="btn btn-wa btn-xs" data-wa-kind="item" data-wa-id="${esc(it.id)}">📲 واتساب</button>` : ''}
+                            ${canDel ? `<button type="button" class="btn btn-danger-outline btn-xs" data-ph-del-item="${esc(it.id)}">🗑 حذف</button>` : ''}
+                          </div>
+                        </div>
+                      </div>`;
+                  }).join('')}
+                </div>`}
+
+            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;padding-top:14px;border-top:1px solid var(--border)">
+              ${isDone
+                ? `<button type="button" class="btn btn-danger-outline btn-lg" id="ph-reopen-bot" style="flex:1;min-width:220px">↩ إعادة لـ «بانتظار التصوير»</button>`
+                : `<button type="button" class="btn btn-success btn-lg" id="ph-done-bot" style="flex:1;min-width:220px">✓ إنهاء تصوير الفاتورة</button>`}
+            </div>
+          </div>
+        </div>
+      `;
+
+      bindZoom(mc);
+      mc.querySelector('#ph-back-list').onclick = () => {
+        photoHubState.openedId = null;
+        photoItemDraft._invId = null;
+        renderItemPhotography(mc);
+      };
+      const zBtn = mc.querySelector('#ph-zoom-inv-btn');
+      if (zBtn && openedInv.photo) zBtn.onclick = () => zoom(openedInv.photo, `فاتورة ${openedInv.invoiceNo} — ${openedInv.supplierName}`);
+
+      mc.querySelector('#ph-add-group-btn').onclick = () => promptAddCustomGroup(async (grp) => {
+        openedInv.groupId = grp.id;
+        openedInv.groupName = grp.name;
+        openedInv.updatedAt = new Date().toISOString();
+        photoItemDraft.groupId = grp.id;
+        queueOp(`تعيين مجموعة ${grp.name} للفاتورة ${openedInv.invoiceNo}`);
+        await persistState();
+        renderItemPhotography(mc);
+      });
+      mc.querySelectorAll('[data-ph-grp]').forEach((btn) => {
+        btn.onclick = async () => {
+          const grp = getGroupById(btn.dataset.phGrp);
+          if (!grp) return;
+          openedInv.groupId = grp.id;
+          openedInv.groupName = grp.name;
+          openedInv.updatedAt = new Date().toISOString();
+          photoItemDraft.groupId = grp.id;
+          await persistState();
+          renderItemPhotography(mc);
+        };
+      });
+
+      mc.querySelector('#ph-itemno').oninput = (e) => { photoItemDraft.itemNo = e.target.value; };
+      mc.querySelector('#ph-itemname').oninput = (e) => { photoItemDraft.name = e.target.value; };
+      mc.querySelector('#ph-itemqty').oninput = (e) => { photoItemDraft.qty = e.target.value; };
+      const costIn = mc.querySelector('#ph-itemcost');
+      if (costIn) costIn.oninput = (e) => { photoItemDraft.cost = e.target.value; };
+      mc.querySelector('#ph-itemgrp').onchange = (e) => { photoItemDraft.groupId = e.target.value; };
+
+      const handlePhItemPhoto = async (e) => {
+        const f = e.target.files?.[0]; if (!f) return;
+        photoItemDraft.photo = await compressImg(f, 540, 0.76);
+        renderItemPhotography(mc);
+        toast('تم إرفاق صورة الصنف', 'success');
+      };
+      mc.querySelector('#ph-item-cam').onchange = handlePhItemPhoto;
+      mc.querySelector('#ph-item-file').onchange = handlePhItemPhoto;
+      const phDel = mc.querySelector('#ph-item-del');
+      if (phDel) phDel.onclick = () => { photoItemDraft.photo = ''; renderItemPhotography(mc); };
+
+      mc.querySelector('#ph-add-item-btn').onclick = async () => {
+        const itemNo = normDigits(photoItemDraft.itemNo) || String(invItems.length + 1);
+        const name = (photoItemDraft.name || '').trim();
+        const qty = Math.floor(Number(normDigits(photoItemDraft.qty)));
+        let cost = null;
+        if (canCost) {
+          const rawCost = normDigits(photoItemDraft.cost).replace(/,/g, '');
+          cost = rawCost === '' ? null : Number(rawCost);
+          if (cost !== null && (Number.isNaN(cost) || cost < 0)) {
+            toast('أدخل التكلفة بشكل صحيح', 'warning');
+            if (costIn) costIn.focus();
+            return;
+          }
+        }
+        if (!name) { toast('أدخل اسم الصنف', 'warning'); return mc.querySelector('#ph-itemname').focus(); }
+        if (!qty || qty <= 0) { toast('أدخل الكمية بشكل صحيح', 'warning'); return mc.querySelector('#ph-itemqty').focus(); }
+
+        const gid = photoItemDraft.groupId || openedInv.groupId || '';
+        const grp = gid ? getGroupById(gid) : null;
+        const now = new Date().toISOString();
+        state.items.unshift({
+          id: uid('it'),
+          invoiceId: openedInv.id,
+          invoiceNo: openedInv.invoiceNo,
+          supplierName: openedInv.supplierName,
+          itemNo,
+          name,
+          initialQty: qty,
+          receivedQty: 0,
+          returnedQty: 0,
+          remainingQty: qty,
+          unitCost: cost,
+          groupId: grp ? grp.id : '',
+          groupName: grp ? grp.name : '',
+          photo: photoItemDraft.photo || '',
+          addedByName: currentUser.name,
+          createdAt: now,
+          updatedAt: now,
+        });
+        openedInv.updatedAt = now;
+        photoItemDraft.itemNo = String(invItems.length + 2);
+        photoItemDraft.name = '';
+        photoItemDraft.qty = '';
+        photoItemDraft.cost = '';
+        photoItemDraft.photo = '';
+        queueOp(`تصوير وإضافة صنف «${name}» للفاتورة ${openedInv.invoiceNo}`);
+        await persistState();
+        toast(`تمت إضافة «${name}» للفاتورة ${openedInv.invoiceNo}`, 'success');
+        renderItemPhotography(mc);
+        const nextEl = document.getElementById('ph-itemname');
+        if (nextEl) nextEl.focus();
+      };
+
+      mc.querySelectorAll('[data-ph-replace-img]').forEach((inp) => {
+        inp.onchange = async (e) => {
+          const f = e.target.files?.[0]; if (!f) return;
+          const it = state.items.find((x) => x.id === inp.dataset.phReplaceImg);
+          if (!it) return;
+          it.photo = await compressImg(f, 540, 0.76);
+          it.updatedAt = new Date().toISOString();
+          openedInv.updatedAt = it.updatedAt;
+          queueOp(`تحديث صورة الصنف «${it.name}»`);
+          await persistState();
+          toast(`تم حفظ صورة «${it.name}»`, 'success');
+          renderItemPhotography(mc);
+        };
+      });
+
+      mc.querySelectorAll('[data-ph-del-item]').forEach((btn) => {
+        btn.onclick = () => confirmDeleteItem(btn.dataset.phDelItem, () => renderItemPhotography(mc));
+      });
+
+      const markDone = async () => {
+        const now = new Date().toISOString();
+        openedInv.photoStatus = 'done';
+        openedInv.photographedAt = now;
+        openedInv.photographedByName = currentUser.name;
+        openedInv.updatedAt = now;
+        queueOp(`إنهاء تصوير الفاتورة ${openedInv.invoiceNo} — ${openedInv.supplierName}`);
+        await persistState();
+        toast(`تم إنهاء تصوير الفاتورة ${openedInv.invoiceNo} ونقلها إلى «اكتمل التصوير»`, 'success');
+        photoHubState.openedId = null;
+        photoItemDraft._invId = null;
+        renderTopNav();
+        renderItemPhotography(mc);
+      };
+      const markPending = async () => {
+        const now = new Date().toISOString();
+        openedInv.photoStatus = 'pending';
+        openedInv.updatedAt = now;
+        queueOp(`إعادة الفاتورة ${openedInv.invoiceNo} إلى بانتظار التصوير`);
+        await persistState();
+        toast(`أُعيدت الفاتورة ${openedInv.invoiceNo} إلى «بانتظار التصوير»`, 'warning');
+        renderTopNav();
+        renderItemPhotography(mc);
+      };
+      const dTop = mc.querySelector('#ph-done-top'); if (dTop) dTop.onclick = markDone;
+      const dBot = mc.querySelector('#ph-done-bot'); if (dBot) dBot.onclick = markDone;
+      const rTop = mc.querySelector('#ph-reopen-top'); if (rTop) rTop.onclick = markPending;
+      const rBot = mc.querySelector('#ph-reopen-bot'); if (rBot) rBot.onclick = markPending;
+      return;
+    }
+
+    // List view: pending vs done tabs
+    const activeList = photoHubState.tab === 'done' ? doneList : pendingList;
+    const q = (photoHubState.q || '').trim().toLowerCase();
+    const filtered = q
+      ? activeList.filter((inv) => {
+          const gLbl = (getGroupLabel(inv) || '').toLowerCase();
+          const hasItem = state.items.some((it) => it.invoiceId === inv.id && String(it.name || '').toLowerCase().includes(q));
+          return String(inv.invoiceNo || '').toLowerCase().includes(q)
+            || String(inv.supplierName || '').toLowerCase().includes(q)
+            || gLbl.includes(q)
+            || hasItem;
+        })
+      : activeList;
+
+    mc.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">
+            <h3 class="panel-title">12- تصوير الأصناف</h3>
+            <span class="badge badge-orange tabular">بانتظار التصوير: ${fmtNum(pendingList.length)}</span>
+            <span class="badge badge-success tabular">اكتمل التصوير: ${fmtNum(doneList.length)}</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="ph-home-btn">← الرئيسية</button>
+        </div>
+        <div class="panel-body">
+          <div class="notice-box" style="margin-bottom:14px">
+            هنا تظهر جميع الفواتير التي استلمها أمين المخازن. افتح الفاتورة لإدخال أصنافها وتصويرها بموجب صورة الفاتورة، ثم اضغط <strong>«✓ إنهاء تصوير الفاتورة»</strong>.
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px">
+            <div class="inv-view-toggle" style="flex-shrink:0">
+              <button type="button" class="${photoHubState.tab !== 'done' ? 'active' : ''}" data-ph-tab="pending">بانتظار التصوير (${fmtNum(pendingList.length)})</button>
+              <button type="button" class="${photoHubState.tab === 'done' ? 'active' : ''}" data-ph-tab="done">اكتمل التصوير (${fmtNum(doneList.length)})</button>
+            </div>
+            <input id="ph-search" class="form-control" style="flex:1;min-width:200px" placeholder="بحث برقم الفاتورة أو المورد أو المجموعة أو اسم الصنف..." value="${esc(photoHubState.q)}" />
+          </div>
+
+          <div id="ph-list-host"></div>
+        </div>
+      </div>
+    `;
+
+    const listHost = mc.querySelector('#ph-list-host');
+    const renderCards = (items) => {
+      if (!items.length) {
+        listHost.innerHTML = `<div class="empty-state">${photoHubState.tab === 'done' ? 'لا توجد فواتير مكتملة التصوير بعد.' : 'لا توجد فواتير بانتظار التصوير حالياً 🎉'}</div>`;
+        return;
+      }
+      listHost.innerHTML = `
+        <div class="inv-folders-grid">
+          ${items.map((inv) => {
+            const invIts = state.items.filter((it) => it.invoiceId === inv.id);
+            const phCnt = invIts.filter((it) => Boolean(it.photo)).length;
+            const gLbl = getGroupLabel(inv);
+            const isDone = invPhotoStatus(inv) === 'done';
+            const tIso = inv.receivedAt || inv.createdAt || inv.date;
+            const tLvl = elapsedLevel(tIso);
+            return `
+              <div class="inv-folder-card ${isDone ? '' : 'pending-card'}" style="cursor:pointer" data-ph-open="${esc(inv.id)}">
+                <span class="inv-folder-icon ${isDone ? '' : 'pending-icon'}">${OPS_ICONS.camera}</span>
+                <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px">
+                  <span class="badge badge-red tabular">${esc(inv.invoiceNo)}</span>
+                  <span class="badge ${isDone ? 'badge-success' : 'badge-orange'}">${isDone ? '✓ اكتمل التصوير' : 'بانتظار التصوير'}</span>
+                  ${!isDone && tIso ? `<span class="timer-pill ${tLvl}" data-live-timer="${esc(tIso)}" data-live-prefix="منذ ">منذ ${fmtElapsed(tIso)}</span>` : ''}
+                </div>
+                <span class="inv-folder-supplier">${esc(inv.supplierName)}</span>
+                <span class="inv-folder-meta">
+                  ${gLbl ? `<span class="group-badge">${esc(gLbl)}</span>` : ''}
+                  <span class="badge badge-neutral tabular">${esc(inv.date)}</span>
+                  ${inv.cartons ? `<span class="badge badge-warning tabular">${fmtNum(inv.cartons)} كرتون</span>` : ''}
+                  <span class="badge badge-neutral tabular">${fmtNum(invIts.length)} أصناف (${fmtNum(phCnt)} بصورة)</span>
+                  ${inv.photo && canInvPhoto ? `<span class="badge badge-success">📷 فاتورة</span>` : ''}
+                </span>
+                ${isDone && inv.photographedByName ? `<div class="muted" style="font-size:11px">صوّرها: ${esc(inv.photographedByName)}${inv.photographedAt ? ` · ${fmtDT(inv.photographedAt)}` : ''}</div>` : ''}
+                <button type="button" class="btn ${isDone ? 'btn-outline' : 'btn-primary'} btn-sm" style="width:100%;margin-top:6px" data-ph-open="${esc(inv.id)}">
+                  ${isDone ? 'عرض / تعديل الأصناف' : '📷 فتح وتصوير الأصناف'}
+                </button>
+              </div>`;
+          }).join('')}
+        </div>`;
+      listHost.querySelectorAll('[data-ph-open]').forEach((el) => {
+        el.onclick = () => {
+          photoHubState.openedId = el.dataset.phOpen;
+          photoItemDraft._invId = null;
+          renderItemPhotography(mc);
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        };
+      });
+    };
+
+    renderCards(filtered);
+    mc.querySelector('#ph-home-btn').onclick = () => go('home');
+    mc.querySelectorAll('[data-ph-tab]').forEach((b) => {
+      b.onclick = () => {
+        photoHubState.tab = b.dataset.phTab;
+        renderItemPhotography(mc);
+      };
+    });
+    mc.querySelector('#ph-search').oninput = (e) => {
+      photoHubState.q = e.target.value;
+      const term = photoHubState.q.trim().toLowerCase();
+      const next = term
+        ? activeList.filter((inv) => {
+            const gLbl = (getGroupLabel(inv) || '').toLowerCase();
+            const hasItem = state.items.some((it) => it.invoiceId === inv.id && String(it.name || '').toLowerCase().includes(term));
+            return String(inv.invoiceNo || '').toLowerCase().includes(term)
+              || String(inv.supplierName || '').toLowerCase().includes(term)
+              || gLbl.includes(term)
+              || hasItem;
+          })
+        : activeList;
+      renderCards(next);
+    };
+  }
+
 
   /* ---------- Code 128B Pure-JS Offline SVG Barcode Generator ---------- */
   const C128_PATTERNS = [
