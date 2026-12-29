@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 53;
+  const APP_VERSION = 54;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -544,6 +544,7 @@
     if (k === 'view_invoices') return userHasViewInvoices(currentUser, perms);
     if (k === 'report_receipts') return perms.includes('report_stock') || perms.includes('report_receipts');
     if (k === 'data_entry') return perms.includes('data_entry') || perms.includes('manage_users');
+    if (k === 'item_photography') return perms.includes('item_photography') || perms.includes('manage_users');
     if (k === 'requested_items') return perms.includes('requested_items') || perms.includes('manage_users');
     if (k === 'barcode_print') return perms.includes('barcode_print') || perms.includes('manage_users');
     if (k === 'print_approval') return perms.includes('print_approval') || perms.includes('manage_users');
@@ -2510,6 +2511,9 @@
       : [...rawPerms];
     if (editingUser && userHasEvalSupervise(editingUser, rawPerms) && !activePerms.includes('eval_supervise')) {
       activePerms.push('eval_supervise');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('item_photography')) {
+      activePerms.push('item_photography');
     }
 
     mc.innerHTML = `
