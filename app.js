@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 54;
+  const APP_VERSION = 55;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -3196,37 +3196,46 @@
     try {
       const win = getEvalPeriodWindow();
       const lb = computeStarsLeaderboard('all');
-      const ranked = (lb.rows || []).filter((r) => r.count > 0).sort((a, b) => (b.avg - a.avg) || (b.count - a.count));
+      const isCum = lb.scoreMode === 'cumulative';
+      const wDays = lb.workDays || 7;
+      const ranked = (lb.ranked || []).filter((r) => r.count > 0);
       const myNameKey = normUserKey(currentUser?.name || '');
       const myIdx = ranked.findIndex((r) => myNameKey && normUserKey(r.name) === myNameKey);
       if (myIdx >= 0) {
         const me = ranked[myIdx];
         const top = ranked[0];
-        const gap = Math.max(0, Math.round((top.avg - me.avg) * 10) / 10);
-        const pct = Math.max(8, Math.min(100, Math.round(me.avg)));
+        const gap = Math.max(0, Math.round((top.displayScore - me.displayScore) * 10) / 10);
+        const pct = Math.max(6, Math.min(100, me.displayScore));
+        const scoreLbl = isCum ? `${me.pct}%` : `${me.avg}/100`;
+        const unitLbl = isCum ? `${fmtNum(me.count)}/${fmtNum(wDays)} يوم · متوسط ${me.avg}` : `${fmtNum(me.count)} تقييم`;
+        const chipsHTML = (me.criteriaStats && me.criteriaStats.length)
+          ? `<div class="race-criteria-row home">${buildCriteriaChipsHTML(me.criteriaStats)}</div>`
+          : '';
         rankHTML = `
           <div class="race-home-head">
             <div>
-              <div class="race-home-title">🏆 موقعك في سباق متميزين فرصة (${esc(win.label)})</div>
+              <div class="race-home-title">🏆 موقعك في سباق متميزين فرصة (${esc(win.label)}${isCum ? ' — تراكمي' : ''})</div>
               <div class="race-home-sub">
                 ${myIdx === 0
-                  ? `أنت في <strong>الصدارة الآن 🔥</strong> بدرجة <strong>${fmtNum(Math.round(me.avg))}/100</strong>`
-                  : `باقي <strong>${fmtNum(gap)}</strong> درجة على المركز الأول (${esc(top.name)}) — باقي ${fmtNum(win.remainingDays)} يوم على التتويج`}
+                  ? `أنت في <strong>الصدارة الآن 🔥</strong> بنتيجة <strong>${esc(scoreLbl)}</strong> (${esc(unitLbl)})`
+                  : `باقي <strong>${fmtNum(gap)}${isCum ? '%' : ' درجة'}</strong> على المركز الأول (${esc(top.name)}) — باقي ${fmtNum(win.remainingDays)} يوم على التتويج`}
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span class="race-rank-pill">#${fmtNum(myIdx + 1)} · ${fmtNum(Math.round(me.avg))}/100</span>
+              <span class="race-rank-pill">#${fmtNum(myIdx + 1)} · ${esc(scoreLbl)}</span>
               <button type="button" class="btn btn-outline btn-xs" id="home-open-stars">عرض الترتيب</button>
             </div>
           </div>
-          <div class="race-progress-track"><div class="race-progress-fill" style="width:${pct}%"></div></div>`;
+          <div class="race-progress-track"><div class="race-progress-fill" style="width:${pct}%"></div></div>
+          ${chipsHTML}`;
       } else if (ranked.length > 0) {
         const top = ranked[0];
+        const topLbl = isCum ? `${top.pct}%` : `${top.avg}/100`;
         rankHTML = `
           <div class="race-home-head">
             <div>
-              <div class="race-home-title">🏆 سباق متميزين فرصة (${esc(win.label)})</div>
-              <div class="race-home-sub">المتصدر الآن: <strong>${esc(top.name)}</strong> (${fmtNum(Math.round(top.avg))}/100) · إجمالي المقيّمين: <strong>${fmtNum(ranked.length)}</strong> · باقي ${fmtNum(win.remainingDays)} يوم</div>
+              <div class="race-home-title">🏆 سباق متميزين فرصة (${esc(win.label)}${isCum ? ' — تراكمي' : ''})</div>
+              <div class="race-home-sub">المتصدر الآن: <strong>${esc(top.name)}</strong> (${esc(topLbl)}) · المقيّمين: <strong>${fmtNum(ranked.length)}</strong> · باقي ${fmtNum(win.remainingDays)} يوم</div>
             </div>
             <button type="button" class="btn btn-outline btn-xs" id="home-open-stars">شاشة متميزين فرصة</button>
           </div>`;
@@ -8974,10 +8983,15 @@
   /* ==========================================================================
      v36: 11- تقييم الأداء + لوحة التحكم + شاشة «متميزين فرصة» الكبيرة
      ========================================================================== */
+  let starsShowCriteria = true;
+  try { starsShowCriteria = localStorage.getItem('forsah_stars_show_crit') !== '0'; } catch {}
+
   function ensureEvalState() {
     if (!state.evalConfig || typeof state.evalConfig !== 'object') {
-      state.evalConfig = { period: 'weekly', startDate: '', updatedAt: '' };
+      state.evalConfig = { period: 'weekly', scoreMode: 'cumulative', workDays: 7, startDate: '', updatedAt: '' };
     }
+    if (!state.evalConfig.scoreMode) state.evalConfig.scoreMode = 'cumulative';
+    if (!state.evalConfig.workDays) state.evalConfig.workDays = 7;
     if (!Array.isArray(state.evalSupervisors)) state.evalSupervisors = [];
     if (!Array.isArray(state.evalEmployees)) state.evalEmployees = [];
     if (!Array.isArray(state.evalCriteria)) state.evalCriteria = [];
@@ -8986,6 +9000,31 @@
     if (!Array.isArray(state.deletedEvalEmpIds)) state.deletedEvalEmpIds = [];
     if (!Array.isArray(state.deletedEvalCritIds)) state.deletedEvalCritIds = [];
     if (!Array.isArray(state.deletedEvalIds)) state.deletedEvalIds = [];
+  }
+
+  function getEvalScoreMode() {
+    ensureEvalState();
+    const p = state.evalConfig.period || 'weekly';
+    if (p !== 'weekly') return 'average';
+    return state.evalConfig.scoreMode === 'average' ? 'average' : 'cumulative';
+  }
+
+  function getEvalWorkDays() {
+    ensureEvalState();
+    return Number(state.evalConfig.workDays) === 6 ? 6 : 7;
+  }
+
+  function shortCritLabel(name) {
+    const s = String(name || '').trim();
+    return s.length > 18 ? `${s.slice(0, 17)}…` : s;
+  }
+
+  function buildCriteriaChipsHTML(criteriaStats = []) {
+    if (!Array.isArray(criteriaStats) || !criteriaStats.length) return '';
+    return criteriaStats.map((cs) => {
+      const cls = cs.pct >= 85 ? 'good' : (cs.pct >= 70 ? 'mid' : 'fail');
+      return `<span class="crit-chip ${cls}" title="${esc(cs.name)}: ${cs.pct}%">${esc(shortCritLabel(cs.name))} <strong class="tabular">${cs.pct}%</strong>${cs.pct < 70 ? ' ⚠' : ''}</span>`;
+    }).join('');
   }
 
   function getActiveEvalCriteria() {
@@ -9082,6 +9121,11 @@
   function computeStarsLeaderboard(scopeGroupId = 'all') {
     ensureEvalState();
     const win = getEvalPeriodWindow();
+    const scoreMode = getEvalScoreMode();
+    const workDays = getEvalWorkDays();
+    const maxTotal = scoreMode === 'cumulative' ? workDays * 100 : 100;
+    const activeCriteria = getActiveEvalCriteria();
+
     const periodEvals = state.evaluations.filter((ev) => {
       if (!ev || !ev.date) return false;
       const d = String(ev.date).slice(0, 10);
@@ -9089,44 +9133,70 @@
     });
     const emps = state.evalEmployees.filter((e) => e && e.active !== false && (scopeGroupId === 'all' || e.groupId === scopeGroupId));
     const map = new Map();
+    const initRow = (base) => ({ ...base, sum: 0, count: 0, avg: 0, pct: 0, displayScore: 0, _crit: {} });
     for (const e of emps) {
-      map.set(e.id, {
+      map.set(e.id, initRow({
         employeeId: e.id,
         name: e.name,
         groupId: e.groupId || '',
         groupName: e.groupName || (getGroupById(e.groupId)?.name || ''),
-        sum: 0,
-        count: 0,
-        avg: 0,
-      });
+      }));
     }
     for (const ev of periodEvals) {
       if (scopeGroupId !== 'all' && ev.groupId !== scopeGroupId) continue;
       let row = map.get(ev.employeeId);
       if (!row) {
-        row = {
+        row = initRow({
           employeeId: ev.employeeId,
           name: ev.employeeName || 'موظف',
           groupId: ev.groupId || '',
           groupName: ev.groupName || '',
-          sum: 0,
-          count: 0,
-          avg: 0,
-        };
+        });
         map.set(ev.employeeId, row);
       }
       row.sum += Number(ev.totalScore || 0);
       row.count += 1;
+      if (ev.scores && typeof ev.scores === 'object') {
+        const scKeys = Object.keys(ev.scores);
+        const evMax = Number(ev.maxPerCrit) > 0 ? Number(ev.maxPerCrit) : getCritMaxScore(scKeys.length || activeCriteria.length);
+        if (evMax > 0) {
+          for (const cid of scKeys) {
+            const val = Number(ev.scores[cid]);
+            if (Number.isNaN(val)) continue;
+            if (!row._crit[cid]) row._crit[cid] = { got: 0, max: 0 };
+            row._crit[cid].got += Math.max(0, val);
+            row._crit[cid].max += evMax;
+          }
+        }
+      }
     }
-    const ranked = [...map.values()].map((r) => ({
-      ...r,
-      avg: r.count > 0 ? Math.round((r.sum / r.count) * 10) / 10 : 0,
-    })).sort((a, b) => {
-      if (b.avg !== a.avg) return b.avg - a.avg;
+    const ranked = [...map.values()].map((r) => {
+      const avg = r.count > 0 ? Math.round((r.sum / r.count) * 10) / 10 : 0;
+      const pct = r.count > 0
+        ? (scoreMode === 'cumulative' ? Math.min(100, Math.round((r.sum / maxTotal) * 1000) / 10) : avg)
+        : 0;
+      const criteriaStats = activeCriteria
+        .filter((c) => r._crit[c.id] && r._crit[c.id].max > 0)
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          pct: Math.min(100, Math.round((r._crit[c.id].got / r._crit[c.id].max) * 100)),
+        }));
+      const { _crit, ...clean } = r;
+      return {
+        ...clean,
+        avg,
+        pct,
+        displayScore: pct,
+        criteriaStats,
+      };
+    }).sort((a, b) => {
+      if (b.displayScore !== a.displayScore) return b.displayScore - a.displayScore;
+      if (b.sum !== a.sum) return b.sum - a.sum;
       if (b.count !== a.count) return b.count - a.count;
       return String(a.name || '').localeCompare(String(b.name || ''), 'ar');
     });
-    return { win, ranked, totalPeriodEvals: periodEvals.length };
+    return { win, ranked, totalPeriodEvals: periodEvals.length, scoreMode, workDays, maxTotal };
   }
 
   function starsTrophySVG(rank = 1) {
@@ -9142,9 +9212,22 @@
     </svg>`;
   }
 
-  function getRaceMotivation(row, idx, topScore) {
+  function getRaceMotivation(row, idx, topScore, scoreMode = 'cumulative', workDays = 7) {
     if (!row.count) return '✨ بانتظار أول تقييم لك هذا الأسبوع — انطلق!';
+    const weak = (row.criteriaStats || []).filter((c) => c.pct < 70).sort((a, b) => a.pct - b.pct)[0];
+    if (scoreMode === 'cumulative') {
+      const gap = Math.round((topScore - row.displayScore) * 10) / 10;
+      if (idx === 0) {
+        return row.count >= workDays
+          ? '🔥 متصدر الأسبوع ومكتمل الأيام — مبروك التميّز!'
+          : `🔥 متصدر الأسبوع (${fmtNum(row.count)}/${fmtNum(workDays)} أيام) — واصل لتصل إلى 100%!`;
+      }
+      if (weak) return `⚡ ركّز على «${shortCritLabel(weak.name)}» (${weak.pct}%) لترفع نسبتك الأسبوعية!`;
+      if (gap <= 10 && gap > 0) return `⚡ قريب جداً! باقي ${gap}% فقط على الصدارة — كل يوم يرفعك!`;
+      return `💪 استمر بالتقييم اليومي لتتقدم نحو 100% — باقي ${fmtNum(Math.max(0, workDays - row.count))} أيام!`;
+    }
     if (idx === 0) return '🔥 متصدر السباق — حافظ على القمة والكأس الذهبي!';
+    if (weak) return `⚡ ركّز على «${shortCritLabel(weak.name)}» (${weak.pct}%) لتقفز للصدارة!`;
     const gap = Math.round((topScore - row.avg) * 10) / 10;
     if (gap <= 5 && gap > 0) return `⚡ قريب جداً! باقي ${gap} نقطة فقط للصدارة!`;
     if (gap === 0) return '🏆 متعادل على القمة — تقييم واحد يفصلك عن الانفراد!';
@@ -9195,10 +9278,11 @@
     if (starsDisplayScope !== 'all' && !groupsWithEmps.some((g) => g.id === starsDisplayScope)) {
       starsDisplayScope = 'all';
     }
-    const { win, ranked } = computeStarsLeaderboard(starsDisplayScope);
+    const { win, ranked, scoreMode, workDays, maxTotal } = computeStarsLeaderboard(starsDisplayScope);
+    const isCum = scoreMode === 'cumulative';
     const activeRanked = ranked.filter((r) => r.count > 0);
     const top3 = [0, 1, 2].map((i) => activeRanked[i] || null);
-    const topScore = activeRanked[0]?.avg || 100;
+    const topScore = activeRanked[0]?.displayScore || 100;
     const scopeTitle = starsDisplayScope === 'all'
       ? 'أبطال مركز فرصة (الترتيب العام)'
       : `أبطال قسم: ${getGroupLabel(starsDisplayScope)}`;
@@ -9212,6 +9296,9 @@
       : (win.remainingDays === 0
         ? `🏁 اليوم الختامي للتتويج (${win.label})`
         : `⏳ باقي ${fmtNum(win.remainingDays)} ${win.remainingDays === 1 ? 'يوم' : (win.remainingDays === 2 ? 'يومان' : (win.remainingDays <= 10 ? 'أيام' : 'يوماً'))} على التتويج`);
+    const modeSub = isCum
+      ? `تراكمي أسبوعي (${fmtNum(workDays)} أيام · كل يوم نسبة نحو 100%)`
+      : 'المتوسط من 100 نقطة';
 
     const publicPraises = (state.adminMessages || []).filter((m) => isMessageActive(m) && m.type === 'praise' && (m.isPublicPraise || m.targetType === 'all'));
     const tickerText = publicPraises.length
@@ -9235,13 +9322,14 @@
           <div class="stars-controls">
             <button type="button" class="stars-ctrl-btn ${starsDisplayScope === 'all' ? 'active' : ''}" data-st-scope="all">الكل</button>
             ${groupsWithEmps.map((g) => `<button type="button" class="stars-ctrl-btn ${starsDisplayScope === g.id ? 'active' : ''}" data-st-scope="${esc(g.id)}">${esc(g.name)}</button>`).join('')}
+            <button type="button" class="stars-ctrl-btn ${starsShowCriteria ? 'active' : ''}" id="st-crit-btn">${starsShowCriteria ? '📊 إخفاء المعايير' : '📊 إظهار المعايير'}</button>
             <button type="button" class="stars-ctrl-btn ${starsAutoRotate ? 'active' : ''}" id="st-rot-btn">${starsAutoRotate ? '⟳ تقليب تلقائي' : '⏸ مثبّت'}</button>
             <button type="button" class="stars-ctrl-btn" id="st-fs-btn">⛶ ملء الشاشة</button>
             <button type="button" class="stars-ctrl-btn" id="st-close-btn">✕ خروج</button>
           </div>
         </div>
 
-        <div class="stars-date-strip">${esc(dateStr)} · اليوم ${fmtNum(win.elapsedDays)} من ${fmtNum(win.totalDays)}</div>
+        <div class="stars-date-strip">${esc(dateStr)} · اليوم ${fmtNum(win.elapsedDays)} من ${fmtNum(win.totalDays)} · ${esc(modeSub)}</div>
 
         <div class="stars-podium">
           ${[1, 0, 2].map((pos) => {
@@ -9253,8 +9341,8 @@
                 <span class="podium-rank-badge">${rank === 1 ? '🥇 المركز الأول' : (rank === 2 ? '🥈 المركز الثاني' : '🥉 المركز الثالث')}</span>
                 ${w
                   ? `<div class="podium-name">${esc(w.name)}</div>
-                     <div class="podium-dept">${esc(w.groupName || 'مركز فرصة')} · ${fmtNum(w.count)} ${w.count === 1 ? 'تقييم' : 'تقييمات'}</div>
-                     <div class="podium-score">${w.avg} <small>/ 100</small></div>`
+                     <div class="podium-dept">${esc(w.groupName || 'مركز فرصة')} · ${isCum ? `${fmtNum(w.count)}/${fmtNum(workDays)} أيام · متوسط ${w.avg}` : `${fmtNum(w.count)} ${w.count === 1 ? 'تقييم' : 'تقييمات'}`}</div>
+                     <div class="podium-score">${isCum ? `${w.pct}%` : w.avg} <small>${isCum ? `/ ${fmtNum(maxTotal)} نقطة` : '/ 100'}</small></div>`
                   : `<div class="podium-name" style="opacity:0.65">مقعد شاغر</div>
                      <div class="podium-dept">بانتظار تقييمات المشرفين</div>
                      <div class="podium-score" style="opacity:0.5">—</div>`}
@@ -9265,29 +9353,39 @@
         <div class="stars-race-panel">
           <div class="stars-race-head">
             <h3>🏁 سباق الأداء المباشر للموظفين</h3>
-            <span class="stars-race-sub">المتوسط من 100 نقطة</span>
+            <span class="stars-race-sub">${esc(modeSub)}</span>
           </div>
           ${ranked.length === 0 ? `<div class="stars-empty">لم تتم إضافة موظفين أو تقييمات بعد — ابدأ من «لوحة التحكم» داخل بند «11- تقييم الأداء».</div>` : ranked.map((r, idx) => {
             const rank = idx + 1;
-            const widthPct = r.count > 0 ? Math.max(8, Math.min(100, r.avg)) : 0;
+            const widthPct = r.count > 0 ? Math.max(8, Math.min(100, r.displayScore)) : 0;
             const fillCls = idx === 0 ? 'r1' : (idx === 1 ? 'r2' : (idx === 2 ? 'r3' : ''));
             const rkCls = idx === 0 ? 'top1' : (idx === 1 ? 'top2' : (idx === 2 ? 'top3' : ''));
+            const chipsHTML = (starsShowCriteria && r.criteriaStats && r.criteriaStats.length)
+              ? `<div class="race-criteria-row">${buildCriteriaChipsHTML(r.criteriaStats)}</div>`
+              : '';
             return `
               <div class="race-row">
                 <div class="race-rank ${rkCls}">${r.count > 0 ? rank : '—'}</div>
                 <div class="race-emp">
                   <strong>${esc(r.name)}</strong>
-                  <small>${esc(r.groupName || '—')} · ${fmtNum(r.count)} تقييم</small>
+                  <small>${esc(r.groupName || '—')} · ${isCum ? `${fmtNum(r.count)}/${fmtNum(workDays)} أيام · متوسط ${r.avg}` : `${fmtNum(r.count)} تقييم`}</small>
                 </div>
                 <div class="race-bar-col">
                   <div class="race-track">
-                    <div class="race-fill ${fillCls}" style="width:${widthPct}%">${widthPct >= 14 ? (idx === 0 ? '👑' : '🏃') : ''}</div>
+                    <div class="race-fill ${fillCls}" style="width:${widthPct}%">${widthPct >= 10 ? `<span class="race-runner-ico">${idx === 0 ? '👑' : '🏃'}</span>` : ''}</div>
                   </div>
-                  <div class="race-motiv">${esc(getRaceMotivation(r, idx, topScore))}</div>
+                  <div class="race-motiv">${esc(getRaceMotivation(r, idx, topScore, scoreMode, workDays))}</div>
+                  ${chipsHTML}
                 </div>
-                <div class="race-score">${r.count > 0 ? r.avg : '—'}<small>/ 100</small></div>
+                <div class="race-score">${r.count > 0 ? (isCum ? `${r.pct}%` : r.avg) : '—'}<small>${isCum ? `${fmtNum(Math.round(r.sum))}/${fmtNum(maxTotal)}` : '/ 100'}</small></div>
               </div>`;
           }).join('')}
+          ${starsShowCriteria && activeRanked.length > 0 ? `
+            <div class="stars-crit-legend">
+              <span class="crit-chip good">85%+ ممتاز</span>
+              <span class="crit-chip mid">70–84% متوسط</span>
+              <span class="crit-chip fail">أقل من 70% إخفاق ⚠</span>
+            </div>` : ''}
         </div>
 
         <div class="stars-ticker">${esc(tickerText)}</div>
@@ -9297,6 +9395,12 @@
     root.querySelectorAll('[data-st-scope]').forEach((b) => {
       b.onclick = () => { starsDisplayScope = b.dataset.stScope; starsAutoRotate = false; renderStarsDisplayContent(); };
     });
+    const critBtn = root.querySelector('#st-crit-btn');
+    if (critBtn) critBtn.onclick = () => {
+      starsShowCriteria = !starsShowCriteria;
+      try { localStorage.setItem('forsah_stars_show_crit', starsShowCriteria ? '1' : '0'); } catch {}
+      renderStarsDisplayContent();
+    };
     root.querySelector('#st-rot-btn').onclick = () => { starsAutoRotate = !starsAutoRotate; renderStarsDisplayContent(); };
     root.querySelector('#st-fs-btn').onclick = () => {
       if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
@@ -9689,18 +9793,20 @@
     const groups = getGroups();
     const criteria = getActiveEvalCriteria();
     const perCrit = getCritMaxScore(criteria.length);
-    const cfg = state.evalConfig || { period: 'weekly', startDate: '' };
-    const { ranked } = computeStarsLeaderboard('all');
+    const cfg = state.evalConfig || { period: 'weekly', scoreMode: 'cumulative', workDays: 7, startDate: '' };
+    const curMode = cfg.scoreMode === 'average' ? 'average' : 'cumulative';
+    const curDays = Number(cfg.workDays) === 6 ? 6 : 7;
+    const { ranked, scoreMode: activeMode } = computeStarsLeaderboard('all');
     const topWinners = ranked.filter((r) => r.count > 0).slice(0, 3);
 
     body.innerHTML = `
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">إعدادات دورة السباق (أسبوعي افتراضياً)</h3>
+          <h3 class="panel-title">إعدادات دورة السباق (أسبوعي تراكمي افتراضياً)</h3>
           ${topWinners.length ? `<button type="button" class="btn btn-orange btn-xs" id="ev-praise-top3">⭐ تهنئة الفائزين الثلاثة في رسائل الإدارة</button>` : ''}
         </div>
         <div class="panel-body">
-          <div class="form-grid-3">
+          <div class="form-grid-4">
             <div class="input-group">
               <label for="ec-period">مدة السباق</label>
               <select id="ec-period" class="form-control">
@@ -9710,10 +9816,24 @@
               </select>
             </div>
             <div class="input-group">
+              <label for="ec-mode">طريقة احتساب الأسبوعي</label>
+              <select id="ec-mode" class="form-control">
+                <option value="cumulative" ${curMode === 'cumulative' ? 'selected' : ''}>تراكمي (كل يوم نسبة نحو 100%)</option>
+                <option value="average" ${curMode === 'average' ? 'selected' : ''}>متوسط التقييمات (من 100)</option>
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="ec-workdays">عدد أيام الأسبوع للتراكمي</label>
+              <select id="ec-workdays" class="form-control">
+                <option value="7" ${curDays === 7 ? 'selected' : ''}>7 أيام (700 نقطة)</option>
+                <option value="6" ${curDays === 6 ? 'selected' : ''}>6 أيام عمل (600 نقطة)</option>
+              </select>
+            </div>
+            <div class="input-group">
               <label for="ec-start">تاريخ بداية السباق (اختياري)</label>
               <input id="ec-start" type="date" class="form-control tabular" value="${esc(cfg.startDate || '')}" />
             </div>
-            <div class="input-group" style="justify-content:flex-end">
+            <div class="input-group form-full" style="align-items:flex-start">
               <button type="button" class="btn btn-primary" id="ec-save-cfg" style="height:44px">حفظ إعدادات السباق</button>
             </div>
           </div>
@@ -9790,18 +9910,20 @@
     body.querySelector('#ec-save-cfg').onclick = async () => {
       state.evalConfig = {
         period: body.querySelector('#ec-period').value,
+        scoreMode: body.querySelector('#ec-mode').value === 'average' ? 'average' : 'cumulative',
+        workDays: Number(body.querySelector('#ec-workdays').value) === 6 ? 6 : 7,
         startDate: body.querySelector('#ec-start').value || '',
         updatedAt: new Date().toISOString(),
       };
-      queueOp(`تحديث إعدادات سباق التقييم (${state.evalConfig.period})`);
+      queueOp(`تحديث إعدادات سباق التقييم (${state.evalConfig.period} / ${state.evalConfig.scoreMode})`);
       await persistState();
-      toast('تم حفظ إعدادات فترة السباق بنجاح', 'success');
+      toast('تم حفظ إعدادات فترة وطريقة احتساب السباق بنجاح', 'success');
       renderEvalHub(hubMc);
     };
 
     const praiseBtn = body.querySelector('#ev-praise-top3');
     if (praiseBtn) praiseBtn.onclick = async () => {
-      const names = topWinners.map((w, i) => `${i === 0 ? '🥇' : (i === 1 ? '🥈' : '🥉')} ${w.name} (${w.avg}/100)`).join(' · ');
+      const names = topWinners.map((w, i) => `${i === 0 ? '🥇' : (i === 1 ? '🥈' : '🥉')} ${w.name} (${activeMode === 'cumulative' ? `${w.pct}%` : `${w.avg}/100`})`).join(' · ');
       const now = new Date().toISOString();
       if (!Array.isArray(state.adminMessages)) state.adminMessages = [];
       state.adminMessages.unshift({
