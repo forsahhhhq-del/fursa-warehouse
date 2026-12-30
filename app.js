@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 55;
+  const APP_VERSION = 56;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -4216,6 +4216,145 @@
   }
 
   /* ---------- STAGE 3: 12- تصوير الأصناف (موظف مستقل يستلم الفاتورة من المخازن ويصور الأصناف بموجبها) ---------- */
+  function openPhotoItemEditModal(itemId, inv, onDone) {
+    if (!hasPerm('item_photography')) { toast('ليس لديك صلاحية تعديل الأصناف', 'warning'); return; }
+    const it = state.items.find((x) => x.id === itemId);
+    if (!it) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const canCost = hasPerm('view_cost');
+    const allGroups = getGroups();
+    const minAllowedQty = Math.max(1, Number(it.receivedQty || 0) + Number(it.returnedQty || 0));
+    const draft = {
+      itemNo: String(it.itemNo || ''),
+      name: String(it.name || ''),
+      qty: String(it.initialQty || 1),
+      cost: (it.unitCost !== null && it.unitCost !== undefined && it.unitCost !== '') ? String(it.unitCost) : '',
+      groupId: it.groupId || inv?.groupId || '',
+      photo: it.photo || '',
+    };
+    const close = () => { root.innerHTML = ''; };
+
+    const draw = () => {
+      root.innerHTML = `
+        <div class="modal-backdrop" id="phe-bg">
+          <div class="modal dm-modal-box" style="max-width:500px;width:100%">
+            <div class="modal-header">
+              <h3 class="modal-title">✎ تعديل الصنف #${esc(it.itemNo)}</h3>
+              <button type="button" class="btn btn-outline btn-xs" id="phe-close">إغلاق</button>
+            </div>
+            <form id="phe-form">
+              <div class="modal-body" style="display:flex;flex-direction:column;gap:12px">
+                <div class="form-grid-2">
+                  <div class="input-group">
+                    <label for="phe-no">رقم الصنف *</label>
+                    <input id="phe-no" class="form-control tabular" value="${esc(draft.itemNo)}" required />
+                  </div>
+                  <div class="input-group">
+                    <label for="phe-qty">الكمية * ${minAllowedQty > 1 ? `<span class="muted" style="font-size:11px">(أدنى حد: ${fmtNum(minAllowedQty)})</span>` : ''}</label>
+                    <input id="phe-qty" type="number" min="${minAllowedQty}" step="1" class="form-control tabular" value="${esc(draft.qty)}" required />
+                  </div>
+                  <div class="input-group form-full">
+                    <label for="phe-name">اسم الصنف *</label>
+                    <input id="phe-name" class="form-control" value="${esc(draft.name)}" required />
+                  </div>
+                  ${canCost ? `
+                    <div class="input-group">
+                      <label for="phe-cost">التكلفة (سعر الوحدة)</label>
+                      <input id="phe-cost" type="number" min="0" step="any" inputmode="decimal" class="form-control tabular" value="${esc(draft.cost)}" placeholder="اختياري" />
+                    </div>` : ''}
+                  <div class="input-group ${canCost ? '' : 'form-full'}">
+                    <label for="phe-grp">مجموعة الصنف</label>
+                    <select id="phe-grp" class="form-control">
+                      <option value="">— نفس مجموعة الفاتورة —</option>
+                      ${allGroups.map((g) => `<option value="${esc(g.id)}" ${draft.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="input-group form-full">
+                    <label>صورة الصنف</label>
+                    <div class="photo-upload-box">
+                      ${draft.photo ? `<img src="${esc(draft.photo)}" class="photo-upload-preview" data-zoom="${esc(draft.photo)}" data-cap="${esc(draft.name || 'صورة الصنف')}" />` : `<div class="item-thumb-ph" style="width:68px;height:68px">بدون صورة</div>`}
+                      <label class="file-btn">التقاط بالكاميرا<input type="file" accept="image/*" capture="environment" id="phe-cam" /></label>
+                      <label class="file-btn">اختيار من المعرض<input type="file" accept="image/*" id="phe-file" /></label>
+                      ${draft.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="phe-del-img">حذف الصورة</button>` : ''}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+                <button type="button" class="btn btn-outline" id="phe-cancel">إلغاء</button>
+                <button type="submit" class="btn btn-primary">حفظ التعديل</button>
+              </div>
+            </form>
+          </div>
+        </div>`;
+
+      bindZoom(root);
+      root.querySelector('#phe-bg').onclick = (e) => { if (e.target.id === 'phe-bg') close(); };
+      root.querySelector('#phe-close').onclick = close;
+      root.querySelector('#phe-cancel').onclick = close;
+      root.querySelector('#phe-no').oninput = (e) => { draft.itemNo = e.target.value; };
+      root.querySelector('#phe-name').oninput = (e) => { draft.name = e.target.value; };
+      root.querySelector('#phe-qty').oninput = (e) => { draft.qty = e.target.value; };
+      const cIn = root.querySelector('#phe-cost');
+      if (cIn) cIn.oninput = (e) => { draft.cost = e.target.value; };
+      root.querySelector('#phe-grp').onchange = (e) => { draft.groupId = e.target.value; };
+
+      const onPhoto = async (e) => {
+        const f = e.target.files?.[0]; if (!f) return;
+        draft.photo = await compressImg(f, 540, 0.76);
+        draw();
+        toast('تم تحديث معاينة الصورة — اضغط حفظ التعديل', 'success');
+      };
+      root.querySelector('#phe-cam').onchange = onPhoto;
+      root.querySelector('#phe-file').onchange = onPhoto;
+      const dImg = root.querySelector('#phe-del-img');
+      if (dImg) dImg.onclick = () => { draft.photo = ''; draw(); };
+
+      root.querySelector('#phe-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const itemNo = normDigits(draft.itemNo).trim() || it.itemNo || '1';
+        const name = (draft.name || '').trim();
+        const qty = Math.floor(Number(normDigits(draft.qty)));
+        if (!name) { toast('أدخل اسم الصنف', 'warning'); return root.querySelector('#phe-name').focus(); }
+        if (!qty || qty < minAllowedQty) {
+          toast(`الكمية يجب أن تكون ${fmtNum(minAllowedQty)} على الأقل (لحماية الكميات المستلمة/المرتجعة)`, 'warning');
+          return root.querySelector('#phe-qty').focus();
+        }
+        let unitCost = it.unitCost ?? null;
+        if (canCost) {
+          const rawCost = normDigits(draft.cost).replace(/,/g, '');
+          unitCost = rawCost === '' ? null : Number(rawCost);
+          if (unitCost !== null && (Number.isNaN(unitCost) || unitCost < 0)) {
+            toast('أدخل التكلفة بشكل صحيح', 'warning');
+            if (cIn) cIn.focus();
+            return;
+          }
+        }
+        const grp = draft.groupId ? getGroupById(draft.groupId) : null;
+        const now = new Date().toISOString();
+        it.itemNo = itemNo;
+        it.name = name;
+        it.initialQty = qty;
+        it.remainingQty = Math.max(0, qty - Number(it.receivedQty || 0) - Number(it.returnedQty || 0));
+        it.unitCost = unitCost;
+        it.groupId = grp ? grp.id : '';
+        it.groupName = grp ? grp.name : '';
+        it.photo = draft.photo || '';
+        it.updatedAt = now;
+        it.editedByName = currentUser.name;
+        if (inv) inv.updatedAt = now;
+        queueOp(`تعديل صنف «${name}» في الفاتورة ${inv?.invoiceNo || it.invoiceNo || ''}`);
+        await persistState();
+        close();
+        toast(`تم تعديل الصنف «${name}» بنجاح`, 'success');
+        if (typeof onDone === 'function') onDone();
+      };
+    };
+
+    draw();
+  }
+
   function renderItemPhotography(mc) {
     if (!hasPerm('item_photography')) {
       mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية تصوير أصناف الفواتير.</div>`;
@@ -4386,9 +4525,10 @@
                             ${canCost && sub !== null ? `<span class="badge badge-success tabular">الإجمالي: ${fmtCost(sub)}</span>` : ''}
                           </div>
                           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+                            <button type="button" class="btn btn-outline btn-xs" data-ph-edit-item="${esc(it.id)}">✎ تعديل</button>
                             <label class="file-btn" style="padding:5px 9px;font-size:11.5px">📷 ${it.photo ? 'تغيير الصورة' : 'تصوير الصنف'}<input type="file" accept="image/*" capture="environment" data-ph-replace-img="${esc(it.id)}" /></label>
                             ${it.photo ? `<button type="button" class="btn btn-wa btn-xs" data-wa-kind="item" data-wa-id="${esc(it.id)}">📲 واتساب</button>` : ''}
-                            ${canDel ? `<button type="button" class="btn btn-danger-outline btn-xs" data-ph-del-item="${esc(it.id)}">🗑 حذف</button>` : ''}
+                            ${(canDel || (Number(it.receivedQty || 0) === 0 && Number(it.returnedQty || 0) === 0)) ? `<button type="button" class="btn btn-danger-outline btn-xs" data-ph-del-item="${esc(it.id)}">🗑 حذف</button>` : ''}
                           </div>
                         </div>
                       </div>`;
@@ -4521,8 +4661,35 @@
         };
       });
 
+      mc.querySelectorAll('[data-ph-edit-item]').forEach((btn) => {
+        btn.onclick = () => openPhotoItemEditModal(btn.dataset.phEditItem, openedInv, () => renderItemPhotography(mc));
+      });
+
       mc.querySelectorAll('[data-ph-del-item]').forEach((btn) => {
-        btn.onclick = () => confirmDeleteItem(btn.dataset.phDelItem, () => renderItemPhotography(mc));
+        btn.onclick = async () => {
+          const itemId = btn.dataset.phDelItem;
+          if (canDel) {
+            confirmDeleteItem(itemId, () => renderItemPhotography(mc));
+            return;
+          }
+          const it = state.items.find((x) => x.id === itemId);
+          if (!it) return;
+          const hasLinkedRc = (state.receipts || []).some((r) => r.itemId === it.id);
+          const hasLinkedRt = (state.returns || []).some((rt) => rt.itemId === it.id);
+          if (Number(it.receivedQty || 0) > 0 || Number(it.returnedQty || 0) > 0 || hasLinkedRc || hasLinkedRt) {
+            toast('لا يمكن حذف هذا الصنف لأنه تم استلامه أو تسجيل مرتجع عليه — راجع مدير النظام.', 'warning');
+            return;
+          }
+          if (!confirm(`هل تريد حذف الصنف «${it.name}» من الفاتورة ${openedInv.invoiceNo || ''}؟`)) return;
+          if (!Array.isArray(state.deletedItemIds)) state.deletedItemIds = [];
+          if (!state.deletedItemIds.includes(it.id)) state.deletedItemIds.push(it.id);
+          state.items = state.items.filter((x) => x.id !== it.id);
+          openedInv.updatedAt = new Date().toISOString();
+          queueOp(`حذف صنف خاطئ من التصوير: ${it.name} (${openedInv.invoiceNo || ''})`);
+          await persistState();
+          toast(`تم حذف الصنف «${it.name}»`, 'warning');
+          renderItemPhotography(mc);
+        };
       });
 
       const markDone = async () => {
