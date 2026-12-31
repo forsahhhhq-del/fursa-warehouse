@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 57;
+  const APP_VERSION = 58;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -1826,6 +1826,8 @@
   const offerDraft = {
     templateId: 'classic-red',
     price: '1900',
+    oldPrice: '2500',
+    oldPriceLabel: 'السعر السابق',
     price2: '',
     headline: 'تخفيضات',
     sublabel: 'فقط بـ',
@@ -6835,7 +6837,8 @@
   let offerSvgSeq = 0;
   const BUILTIN_OFFER_TEMPLATES = [
     { id: 'classic-red', name: 'فرصة أحمر وذهبي', badge: 'أساسي' },
-    { id: 'mega-burst', name: 'عرض ناري برتقالي', badge: 'جديد' },
+    { id: 'before-after-x', name: 'قبل وبعد (علامة X)', badge: 'جديد' },
+    { id: 'mega-burst', name: 'عرض ناري برتقالي', badge: 'مميز' },
     { id: 'royal-dark', name: 'فاخر أسود وذهبي', badge: 'مميز' },
     { id: 'fresh-green', name: 'سعر خاص أخضر', badge: 'توفير حبر' },
   ];
@@ -6862,6 +6865,8 @@
     const {
       templateId = offerDraft.templateId || 'classic-red',
       price = '1900',
+      oldPrice = offerDraft.oldPrice || '',
+      oldPriceLabel = offerDraft.oldPriceLabel || 'السعر السابق',
       headline = 'تخفيضات',
       sublabel = 'فقط بـ',
       itemNote = '',
@@ -6874,6 +6879,8 @@
 
     const uidG = `ofs${++offerSvgSeq}`;
     const cleanPrice = String(normDigits(price || '')).trim() || '0';
+    const cleanOldPrice = String(normDigits(oldPrice || '')).trim();
+    const oldLbl = String(oldPriceLabel || 'السعر السابق').trim();
     const hl = String(headline || 'تخفيضات').trim();
     const sl = String(sublabel || 'فقط بـ').trim();
     const note = String(itemNote || '').trim();
@@ -7022,6 +7029,135 @@
       </svg>`;
     }
 
+    // Template 5: Before / After with bold red X on previous price (Folsah Red & Gold signature look)
+    if (templateId === 'before-after-x') {
+      const oldShow = cleanOldPrice || '2500';
+      const olen = oldShow.length;
+      const oldFontSz = olen <= 3 ? 31 : (olen === 4 ? 27 : (olen === 5 ? 23 : 19));
+      const xHalfW = Math.min(48, Math.max(20, olen * (oldFontSz * 0.34)));
+      const xHalfH = 11.5;
+      const oldNum = Number(cleanOldPrice.replace(/,/g, ''));
+      const curNum = Number(cleanPrice.replace(/,/g, ''));
+      const discPct = (oldNum > 0 && curNum > 0 && oldNum > curNum)
+        ? Math.round(((oldNum - curNum) / oldNum) * 100)
+        : 0;
+      const baPriceSz = plen <= 2 ? 70 : (plen === 3 ? 60 : (plen === 4 ? 50 : (plen === 5 ? 41 : (plen === 6 ? 34 : 28))));
+      const baHlSz = Math.min(hlSize, 24);
+      const baSlSz = Math.min(slSize, 21);
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" class="offer-poster-svg" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <radialGradient id="${uidG}-xbg" cx="50%" cy="46%" r="64%">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="72%" stop-color="#ffffff"/>
+            <stop offset="100%" stop-color="#f3f4f6"/>
+          </radialGradient>
+          <linearGradient id="${uidG}-xred" x1="15%" y1="0%" x2="85%" y2="100%">
+            <stop offset="0%" stop-color="#ff2929"/>
+            <stop offset="48%" stop-color="#e30613"/>
+            <stop offset="100%" stop-color="#b80008"/>
+          </linearGradient>
+          <linearGradient id="${uidG}-xred-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#d4000c"/>
+            <stop offset="100%" stop-color="#8f0006"/>
+          </linearGradient>
+          <linearGradient id="${uidG}-xgold" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fff3a1"/>
+            <stop offset="45%" stop-color="#f59e0b"/>
+            <stop offset="100%" stop-color="#fde047"/>
+          </linearGradient>
+          <filter id="${uidG}-xsh" x="-12%" y="-10%" width="124%" height="124%">
+            <feDropShadow dx="0" dy="3.2" stdDeviation="2.6" flood-color="#5c0000" flood-opacity="0.34"/>
+          </filter>
+          <filter id="${uidG}-xtxtsh" x="-15%" y="-15%" width="130%" height="140%">
+            <feDropShadow dx="1.5" dy="2.5" stdDeviation="0.8" flood-color="#520000" flood-opacity="0.9"/>
+          </filter>
+        </defs>
+
+        <rect width="210" height="297" fill="url(#${uidG}-xbg)"/>
+        <image href="assets/logo.png" x="50" y="5" width="110" height="54" preserveAspectRatio="xMidYMid meet"/>
+
+        <!-- Sharp red burst shards left & right -->
+        <g fill="#dc050f">
+          <polygon points="32,89 10,63 16,60"/>
+          <polygon points="37,81 24,61 30,60"/>
+          <polygon points="18,112 3,95 6,90"/>
+          <polygon points="15,137 2,131 4,125"/>
+          <polygon points="15,228 4,244 9,248"/>
+          <polygon points="178,84 196,60 201,64"/>
+          <polygon points="184,102 205,86 208,92"/>
+          <polygon points="188,127 207,121 208,127"/>
+          <polygon points="188,231 205,252 200,256"/>
+        </g>
+
+        <!-- Stacked background tilted tabs -->
+        <g filter="url(#${uidG}-xsh)">
+          <polygon points="41,76 156,57 161,88 46,108" fill="url(#${uidG}-xred-dark)" stroke="url(#${uidG}-xgold)" stroke-width="1.3"/>
+          <polygon points="43,273 166,262 169,291 45,297" fill="url(#${uidG}-xred-dark)" stroke="url(#${uidG}-xgold)" stroke-width="1.3"/>
+        </g>
+
+        <!-- Main jagged stacked red offer ribbon -->
+        <g filter="url(#${uidG}-xsh)">
+          <polygon points="18,93 196,70 183,193 194,192 182,276 16,287 22,216 9,218"
+                   fill="url(#${uidG}-xred)" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+          <polygon points="20.5,95.5 193,73.2 180.4,195.2 191.2,194.2 179.5,273.8 18.8,284.4 24.6,213.4 11.8,215.2"
+                   fill="none" stroke="url(#${uidG}-xgold)" stroke-width="2.1" stroke-linejoin="round"/>
+          <polygon points="24,98.5 189.5,77 177.2,198 187.5,197 176.4,270.8 22.2,281 27.6,210 15.6,211.8"
+                   fill="none" stroke="#fff3a1" stroke-opacity="0.7" stroke-width="0.8" stroke-linejoin="round"/>
+        </g>
+
+        <!-- Headline -->
+        <text x="106" y="114" text-anchor="middle" direction="rtl"
+              font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
+              font-size="${baHlSz}" font-weight="900" fill="#ffffff"
+              filter="url(#${uidG}-xtxtsh)">${esc(hl)}</text>
+
+        <!-- Previous Price White Card + Bold Red X Mark -->
+        <g filter="url(#${uidG}-xsh)">
+          <rect x="40" y="123" width="130" height="51" rx="10" fill="#ffffff" stroke="url(#${uidG}-xgold)" stroke-width="2.2"/>
+          <text x="105" y="138" text-anchor="middle" direction="rtl"
+                font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
+                font-size="11" font-weight="800" fill="#4b5563">${esc(oldLbl)}</text>
+          <text x="105" y="167" text-anchor="middle" direction="ltr"
+                font-family="'Cairo','Arial Black',Impact,Arial,sans-serif"
+                font-size="${oldFontSz}" font-weight="900" fill="#1f2937" opacity="0.82">${esc(oldShow)}</text>
+          <!-- Bold X Cross Over Old Price (white halo + vivid red X) -->
+          <g stroke-linecap="round">
+            <line x1="${105 - xHalfW}" y1="${157 - xHalfH}" x2="${105 + xHalfW}" y2="${157 + xHalfH}" stroke="#ffffff" stroke-width="6.4"/>
+            <line x1="${105 + xHalfW}" y1="${157 - xHalfH}" x2="${105 - xHalfW}" y2="${157 + xHalfH}" stroke="#ffffff" stroke-width="6.4"/>
+            <line x1="${105 - xHalfW}" y1="${157 - xHalfH}" x2="${105 + xHalfW}" y2="${157 + xHalfH}" stroke="#dc050f" stroke-width="3.8"/>
+            <line x1="${105 + xHalfW}" y1="${157 - xHalfH}" x2="${105 - xHalfW}" y2="${157 + xHalfH}" stroke="#dc050f" stroke-width="3.8"/>
+          </g>
+        </g>
+
+        <!-- Auto Discount Badge (when old price > current price) -->
+        ${discPct > 0 ? `
+        <g filter="url(#${uidG}-xsh)">
+          <rect x="66" y="179" width="78" height="17" rx="8.5" fill="url(#${uidG}-xgold)" stroke="#7c2d12" stroke-width="0.9"/>
+          <text x="105" y="191.5" text-anchor="middle" direction="rtl"
+                font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
+                font-size="11" font-weight="900" fill="#991b1b">خصم ${discPct}%</text>
+        </g>` : ''}
+
+        <!-- Sublabel -->
+        <text x="103" y="${note ? (discPct > 0 ? 212 : 204) : (discPct > 0 ? 218 : 209)}" text-anchor="middle" direction="rtl"
+              font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
+              font-size="${baSlSz}" font-weight="800" fill="#fff7b2"
+              filter="url(#${uidG}-xtxtsh)">${esc(sl)}</text>
+
+        ${note ? `
+        <text x="103" y="227" text-anchor="middle" direction="rtl"
+              font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
+              font-size="${Math.min(noteSize, 10)}" font-weight="800" fill="#ffffff"
+              filter="url(#${uidG}-xtxtsh)">${esc(note)}</text>` : ''}
+
+        <!-- MEGA Current Price -->
+        <text x="102" y="${note ? 267 : 264}" text-anchor="middle" direction="ltr"
+              font-family="'Cairo','Arial Black',Impact,Arial,sans-serif"
+              font-size="${baPriceSz}" font-weight="900" fill="#ffffff" letter-spacing="0.8"
+              filter="url(#${uidG}-xtxtsh)">${esc(cleanPrice)}</text>
+      </svg>`;
+    }
+
     // Template 1 (Default): Classic Red & Gold Folsah Ribbon — FIXED margins so Arabic text NEVER overflows!
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 297" class="offer-poster-svg" preserveAspectRatio="xMidYMid meet">
       <defs>
@@ -7131,6 +7267,8 @@
     const {
       templateId = offerDraft.templateId,
       price = '1900',
+      oldPrice = offerDraft.oldPrice || '',
+      oldPriceLabel = offerDraft.oldPriceLabel || 'السعر السابق',
       price2 = '',
       headline = 'تخفيضات',
       sublabel = 'فقط بـ',
@@ -7148,7 +7286,7 @@
     const p2 = String(normDigits(price2 || '')).trim() || p1;
     if (!p1) return toast('أدخل السعر أولاً قبل الطباعة', 'warning');
 
-    const shared = { templateId, headline, sublabel, itemNote, customY, customSize, customColor, customBg, customWidth };
+    const shared = { templateId, oldPrice, oldPriceLabel, headline, sublabel, itemNote, customY, customSize, customColor, customBg, customWidth };
     const pages = [];
     for (let i = 0; i < count; i++) {
       if (size === '2up') {
@@ -7211,6 +7349,8 @@
                       ${buildOfferSheetSVG({
                         templateId: tpl.id,
                         price: offerDraft.price || '1900',
+                        oldPrice: offerDraft.oldPrice || '2500',
+                        oldPriceLabel: offerDraft.oldPriceLabel || 'السعر السابق',
                         headline: offerDraft.headline,
                         sublabel: offerDraft.sublabel,
                         customY: tpl.type === 'custom' ? (tpl.priceY ?? 78) : 78,
@@ -7229,8 +7369,19 @@
 
           <div class="offer-studio">
             <div class="offer-controls-card">
+              ${selectedTpl.id === 'before-after-x' ? `
+                <div class="form-grid-2">
+                  <div class="input-group">
+                    <label for="of-oldprice">السعر السابق (عليه علامة ✕) *</label>
+                    <input id="of-oldprice" type="text" inputmode="decimal" class="form-control tabular" dir="ltr" style="font-size:20px;font-weight:800;text-align:center;color:#4b5563;height:52px" placeholder="2500" value="${esc(offerDraft.oldPrice || '')}" />
+                  </div>
+                  <div class="input-group">
+                    <label for="of-oldlabel">عبارة السعر السابق</label>
+                    <input id="of-oldlabel" class="form-control" style="height:52px" placeholder="السعر السابق" value="${esc(offerDraft.oldPriceLabel || 'السعر السابق')}" />
+                  </div>
+                </div>` : ''}
               <div class="input-group">
-                <label for="of-price">السعر على الورقة * (يتغيّر مباشرة في المعاينة)</label>
+                <label for="of-price">${selectedTpl.id === 'before-after-x' ? 'السعر الحالي بعد التخفيض *' : 'السعر على الورقة * (يتغيّر مباشرة في المعاينة)'}</label>
                 <input id="of-price" type="text" inputmode="decimal" class="form-control tabular" dir="ltr" style="font-size:24px;font-weight:900;text-align:center;color:var(--brand-red-dark);height:56px" placeholder="1900" value="${esc(offerDraft.price)}" />
               </div>
 
@@ -7365,6 +7516,8 @@
       const p2 = normDigits(offerDraft.price2 || '') || p1;
       const shared = {
         templateId: selectedTpl.id,
+        oldPrice: offerDraft.oldPrice,
+        oldPriceLabel: offerDraft.oldPriceLabel,
         headline: offerDraft.headline,
         sublabel: offerDraft.sublabel,
         itemNote: offerDraft.itemNote,
@@ -7427,6 +7580,10 @@
       };
     });
 
+    const oldPriceInput = mc.querySelector('#of-oldprice');
+    if (oldPriceInput) oldPriceInput.oninput = (e) => { offerDraft.oldPrice = e.target.value; drawPreview(); };
+    const oldLabelInput = mc.querySelector('#of-oldlabel');
+    if (oldLabelInput) oldLabelInput.oninput = (e) => { offerDraft.oldPriceLabel = e.target.value; drawPreview(); };
     const priceInput = mc.querySelector('#of-price');
     priceInput.oninput = (e) => { offerDraft.price = e.target.value; drawPreview(); };
     mc.querySelector('#of-price2').oninput = (e) => { offerDraft.price2 = e.target.value; drawPreview(); };
