@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 59;
+  const APP_VERSION = 60;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -7290,24 +7290,30 @@
     for (let i = 0; i < count; i++) {
       if (size === '2up') {
         pages.push(`
-          <div class="offer-print-page offer-print-2up">
-            <div class="offer-poster-cell">${buildOfferSheetSVG({ ...shared, price: p1 })}</div>
-            <div class="offer-poster-cell">${buildOfferSheetSVG({ ...shared, price: p2 })}</div>
+          <div class="offer-print-page offer-print-2up-v">
+            <div class="offer-half-slot has-cut"><div class="offer-half-rot">${buildOfferSheetSVG({ ...shared, price: p1 })}</div></div>
+            <div class="offer-half-slot"><div class="offer-half-rot">${buildOfferSheetSVG({ ...shared, price: p2 })}</div></div>
           </div>`);
       } else if (size === 'a5') {
+        pages.push(`
+          <div class="offer-print-page offer-print-2up-v">
+            <div class="offer-half-slot has-cut"><div class="offer-half-rot">${buildOfferSheetSVG({ ...shared, price: p1 })}</div></div>
+            <div class="offer-half-slot offer-half-blank"></div>
+          </div>`);
+      } else if (size === 'a5-paper') {
         pages.push(`<div class="offer-print-page offer-print-a5">${buildOfferSheetSVG({ ...shared, price: p1 })}</div>`);
       } else {
         pages.push(`<div class="offer-print-page offer-print-a4">${buildOfferSheetSVG({ ...shared, price: p1 })}</div>`);
       }
     }
 
-    const pageCss = size === '2up'
-      ? '@media print { @page { size: A4 landscape; margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }'
-      : (size === 'a5'
-        ? '@media print { @page { size: A5 portrait; margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }'
-        : '@media print { @page { size: A4 portrait; margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } }');
+    const pageCss = size === 'a5-paper'
+      ? '@media print { @page { size: A5 portrait; margin: 0 !important; } html, body { width: 148mm !important; height: 210mm !important; margin: 0 !important; padding: 0 !important; background: #fff !important; } }'
+      : '@media print { @page { size: A4 portrait; margin: 0 !important; } html, body { width: 210mm !important; margin: 0 !important; padding: 0 !important; background: #fff !important; } }';
 
-    const labelSize = size === '2up' ? 'نصف A4 (ورقتين)' : (size === 'a5' ? 'نصف A4 (A5)' : 'A4');
+    const labelSize = size === '2up'
+      ? 'نصف A4 (ورقتين)'
+      : (size === 'a5' ? 'نصف A4 (النصف العلوي)' : (size === 'a5-paper' ? 'ورق A5 مقصوص' : 'A4'));
     printHTML(pages.join(''), `ورقة عرض ${p1} - ${labelSize}`, { offer: true, pageCss });
   }
 
@@ -7460,11 +7466,15 @@
                   </button>
                   <button type="button" class="offer-size-btn ${offerDraft.size === '2up' ? 'active' : ''}" data-of-size="2up">
                     <span>نصف A4 (ورقتين بصفحة A4)</span>
-                    <small>الأوفر — جاهزة للقص</small>
+                    <small>تُطبع تلقائياً بأعلى وأسفل A4 عمودي — خط قص بالوسط</small>
                   </button>
                   <button type="button" class="offer-size-btn ${offerDraft.size === 'a5' ? 'active' : ''}" data-of-size="a5">
-                    <span>نصف A4 مفردة (A5)</span>
-                    <small>148 × 210 مم</small>
+                    <span>نصف A4 واحدة (بأعلى الورقة)</span>
+                    <small>النصف العلوي فقط — والباقي فارغ لإعادة الاستخدام</small>
+                  </button>
+                  <button type="button" class="offer-size-btn ${offerDraft.size === 'a5-paper' ? 'active' : ''}" data-of-size="a5-paper">
+                    <span>ورق A5 مقصوص مسبقاً</span>
+                    <small>فقط لو وضعت ورق 148 × 210 مم في الطابعة</small>
                   </button>
                 </div>
               </div>
@@ -7491,7 +7501,7 @@
               </button>
 
               <div class="notice-box" style="margin:0;font-size:12px">
-                عند الطباعة: <strong>الهوامش = بلا (None)</strong> وتفعيل <strong>رسومات الخلفية (Background graphics)</strong> لتظهر الألوان بوضوح كامل.
+                عند الطباعة: اترك الاتجاه <strong>عمودي (Portrait)</strong> · <strong>الهوامش = بلا (None)</strong> · تفعيل <strong>رسومات الخلفية (Background graphics)</strong> لتملأ نصف A4 الورقة بدون توسط.
               </div>
             </div>
 
@@ -7510,7 +7520,7 @@
       const p2Wrap = mc.querySelector('#of-price2-wrap');
       if (p2Wrap) p2Wrap.classList.toggle('hidden', offerDraft.size !== '2up');
       if (!host) return;
-      host.className = 'offer-sheet-frame' + (offerDraft.size === 'a5' ? ' is-a5' : (offerDraft.size === '2up' ? ' is-2up' : ''));
+      host.className = 'offer-sheet-frame' + ((offerDraft.size === 'a5' || offerDraft.size === 'a5-paper') ? ' is-a5' : (offerDraft.size === '2up' ? ' is-2up' : ''));
       const p1 = normDigits(offerDraft.price || '') || '0';
       const p2 = normDigits(offerDraft.price2 || '') || p1;
       const shared = {
@@ -7527,12 +7537,15 @@
         customWidth: offerDraft.customWidth,
       };
       if (offerDraft.size === '2up') {
-        if (cap) cap.textContent = `معاينة حيّة (${selectedTpl.name}) — نصف A4 ورقتين بصفحة واحدة`;
+        if (cap) cap.textContent = `معاينة حيّة (${selectedTpl.name}) — ورقتين نصف A4 (تُطبع بأعلى وأسفل A4 عمودي)`;
         host.innerHTML = `
           <div class="offer-poster-cell">${buildOfferSheetSVG({ ...shared, price: p1 })}</div>
           <div class="offer-poster-cell">${buildOfferSheetSVG({ ...shared, price: p2 })}</div>`;
       } else {
-        if (cap) cap.textContent = `معاينة حيّة (${selectedTpl.name}) — ${offerDraft.size === 'a5' ? 'نصف A4 مفردة (A5)' : 'ورقة A4 كاملة'}`;
+        const sizeLbl = offerDraft.size === 'a5'
+          ? 'نصف A4 (تُطبع في النصف العلوي من ورقة A4)'
+          : (offerDraft.size === 'a5-paper' ? 'ورق A5 مقصوص مسبقاً' : 'ورقة A4 كاملة');
+        if (cap) cap.textContent = `معاينة حيّة (${selectedTpl.name}) — ${sizeLbl}`;
         host.innerHTML = buildOfferSheetSVG({ ...shared, price: p1 });
       }
     };

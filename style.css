@@ -1799,6 +1799,10 @@ tbody tr:hover { background: #fbf8f8; }
     position: relative;
     overflow: hidden;
     background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
     page-break-after: always;
     break-after: page;
     -webkit-print-color-adjust: exact !important;
@@ -1810,6 +1814,38 @@ tbody tr:hover { background: #fbf8f8; }
   }
   .offer-print-a4 { width: 210mm; height: 297mm; }
   .offer-print-a5 { width: 148mm; height: 210mm; }
+  /* Half-A4 printed inside standard A4 Portrait (210 × 297 mm) — works on every printer without switching to Landscape! */
+  .offer-print-2up-v {
+    width: 210mm;
+    height: 296.5mm;
+    display: block;
+    box-sizing: border-box;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .offer-half-slot {
+    position: relative;
+    width: 210mm;
+    height: 148.2mm;
+    overflow: hidden;
+    box-sizing: border-box;
+    background: #fff !important;
+  }
+  .offer-half-slot.has-cut {
+    border-bottom: 0.4mm dashed #94a3b8;
+  }
+  .offer-half-rot {
+    position: absolute;
+    width: 148.2mm;
+    height: 210mm;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(90deg);
+    transform-origin: center center;
+  }
+  .offer-half-blank {
+    background: #fff !important;
+  }
   .offer-print-2up {
     width: 297mm;
     height: 210mm;
