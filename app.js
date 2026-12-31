@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 58;
+  const APP_VERSION = 59;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -7033,9 +7033,10 @@
     if (templateId === 'before-after-x') {
       const oldShow = cleanOldPrice || '2500';
       const olen = oldShow.length;
-      const oldFontSz = olen <= 3 ? 31 : (olen === 4 ? 27 : (olen === 5 ? 23 : 19));
-      const xHalfW = Math.min(48, Math.max(20, olen * (oldFontSz * 0.34)));
-      const xHalfH = 11.5;
+      const oldFontSz = olen <= 3 ? 35 : (olen === 4 ? 32 : (olen === 5 ? 27 : 22));
+      const xHalfW = Math.min(54, Math.max(22, olen * (oldFontSz * 0.36)));
+      const xHalfH = 11;
+      const xCy = 156.5;
       const oldNum = Number(cleanOldPrice.replace(/,/g, ''));
       const curNum = Number(cleanPrice.replace(/,/g, ''));
       const discPct = (oldNum > 0 && curNum > 0 && oldNum > curNum)
@@ -7111,21 +7112,19 @@
               font-size="${baHlSz}" font-weight="900" fill="#ffffff"
               filter="url(#${uidG}-xtxtsh)">${esc(hl)}</text>
 
-        <!-- Previous Price White Card + Bold Red X Mark -->
+        <!-- Previous Price White Card + Sleek Readable Red X Mark -->
         <g filter="url(#${uidG}-xsh)">
-          <rect x="40" y="123" width="130" height="51" rx="10" fill="#ffffff" stroke="url(#${uidG}-xgold)" stroke-width="2.2"/>
-          <text x="105" y="138" text-anchor="middle" direction="rtl"
+          <rect x="38" y="121" width="134" height="53" rx="10" fill="#ffffff" stroke="url(#${uidG}-xgold)" stroke-width="2.2"/>
+          <text x="105" y="136" text-anchor="middle" direction="rtl"
                 font-family="'Cairo','Segoe UI',Tahoma,Arial,sans-serif"
                 font-size="11" font-weight="800" fill="#4b5563">${esc(oldLbl)}</text>
           <text x="105" y="167" text-anchor="middle" direction="ltr"
                 font-family="'Cairo','Arial Black',Impact,Arial,sans-serif"
-                font-size="${oldFontSz}" font-weight="900" fill="#1f2937" opacity="0.82">${esc(oldShow)}</text>
-          <!-- Bold X Cross Over Old Price (white halo + vivid red X) -->
-          <g stroke-linecap="round">
-            <line x1="${105 - xHalfW}" y1="${157 - xHalfH}" x2="${105 + xHalfW}" y2="${157 + xHalfH}" stroke="#ffffff" stroke-width="6.4"/>
-            <line x1="${105 + xHalfW}" y1="${157 - xHalfH}" x2="${105 - xHalfW}" y2="${157 + xHalfH}" stroke="#ffffff" stroke-width="6.4"/>
-            <line x1="${105 - xHalfW}" y1="${157 - xHalfH}" x2="${105 + xHalfW}" y2="${157 + xHalfH}" stroke="#dc050f" stroke-width="3.8"/>
-            <line x1="${105 + xHalfW}" y1="${157 - xHalfH}" x2="${105 - xHalfW}" y2="${157 + xHalfH}" stroke="#dc050f" stroke-width="3.8"/>
+                font-size="${oldFontSz}" font-weight="900" fill="#111827">${esc(oldShow)}</text>
+          <!-- Sleek semi-transparent red X so digits remain crisp and unmistakable -->
+          <g stroke-linecap="round" stroke="#dc050f" stroke-opacity="0.86" stroke-width="2.3">
+            <line x1="${105 - xHalfW}" y1="${xCy - xHalfH}" x2="${105 + xHalfW}" y2="${xCy + xHalfH}"/>
+            <line x1="${105 + xHalfW}" y1="${xCy - xHalfH}" x2="${105 - xHalfW}" y2="${xCy + xHalfH}"/>
           </g>
         </g>
 
