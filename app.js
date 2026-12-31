@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 56;
+  const APP_VERSION = 57;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -5346,6 +5346,31 @@
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
 
+  function cleanOnyxBarcode(raw) {
+    return String(normDigits(raw ?? ''))
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u00A0]/g, '')
+      .replace(/\s+/g, '')
+      .trim();
+  }
+
+  function dedupOnyxItems(list) {
+    const map = new Map();
+    for (const it of (list || [])) {
+      const code = cleanOnyxBarcode(it && it.barcode ? it.barcode : '');
+      if (!code) continue;
+      const key = code.replace(/^0+/, '') || code;
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, { code, name: String(it.name || '').trim() });
+      } else {
+        // Prefer the longer zero-padded code (e.g. 0015212 over 15212)
+        if (code.length > prev.code.length) prev.code = code;
+        if (!prev.name && it.name) prev.name = String(it.name).trim();
+      }
+    }
+    return [...map.values()];
+  }
+
   function buildOnyxBarcodeXlsxBytes(list) {
     const enc = new TextEncoder();
     const colLetter = (idx) => String.fromCharCode(65 + idx);
@@ -5355,16 +5380,12 @@
     const headers = ['رقم الصنف', 'اسم الصنف', 'الاسم الأجنبي', 'الوحدة'];
     const rowsXml = [];
     rowsXml.push(`<row r="1">${headers.map((h, ci) => cellStr(1, ci, h, 1)).join('')}</row>`);
-    const seen = new Set();
+    const uniqueRows = dedupOnyxItems(list);
     let rowNo = 2;
-    for (const it of (list || [])) {
-      const code = String(normDigits(it && it.barcode ? it.barcode : '')).trim();
-      if (!code || seen.has(code)) continue;
-      seen.add(code);
-      const name = String(it.name || '').trim();
+    for (const row of uniqueRows) {
       rowsXml.push(`<row r="${rowNo}">${[
-        cellStr(rowNo, 0, code, 2),
-        cellStr(rowNo, 1, name, 2),
+        cellStr(rowNo, 0, row.code, 2),
+        cellStr(rowNo, 1, row.name, 2),
         cellStr(rowNo, 2, '', 2),
         cellStr(rowNo, 3, 'حبة', 2),
       ].join('')}</row>`);
@@ -5434,13 +5455,13 @@
   }
 
   function exportOnyxBarcodeExcel(list) {
-    const uniqueCodes = new Set((list || []).map((it) => String(normDigits(it && it.barcode ? it.barcode : '')).trim()).filter(Boolean));
-    if (!uniqueCodes.size) return toast('لا توجد باركودات في القائمة الحالية للتصدير', 'warning');
+    const uniqueRows = dedupOnyxItems(list);
+    if (!uniqueRows.length) return toast('لا توجد باركودات في القائمة الحالية للتصدير', 'warning');
     const bytes = buildOnyxBarcodeXlsxBytes(list);
     const fname = `onyx-import-${todayISO()}.xlsx`;
     triggerBlobDownload(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname);
-    toast(`تم تصدير ${fmtNum(uniqueCodes.size)} صنف إلى ${fname} — استورده من شاشة «إستيراد من ملف إكسل» بأونكس ثم اضغط أيقونة الباركود ✓`, 'success');
-    return uniqueCodes.size;
+    toast(`تم تصدير ${fmtNum(uniqueRows.length)} صنف فريد (بدون تكرار) إلى ${fname} ✓`, 'success');
+    return uniqueRows.length;
   }
 
   async function copyTextSafe(txt, okMsg = 'تم النسخ ✓') {
