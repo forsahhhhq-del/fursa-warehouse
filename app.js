@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 68;
+  const APP_VERSION = 69;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -32,6 +32,7 @@
     { key: 'requested_items', label: 'الأصناف المطلوبة / طلبات الأقسام' },
     { key: 'eval_supervise', label: '3- التقييم: تقييم الموظفين وإضافة موظفي القسم' },
     { key: 'damaged_items', label: '3- التوالف: تصوير ورفع التوالف اليومية' },
+    { key: 'violations_log', label: '3- سجل المخالفات والتنبيهات (المشرفين)' },
     { key: 'barcode_print', label: '4- طباعة الباركود: طلب باركود' },
     { key: 'print_approval', label: '4- طباعة الباركود: المراجعة والطباعة' },
     { key: 'offer_sheets', label: '4- طباعة الباركود: طباعة أوراق العرض' },
@@ -45,6 +46,7 @@
     { key: 'admin_messages', label: '8- رسائل الإدارة (إرسال ومتابعة)' },
     { key: 'eval_admin', label: '8- معايير ولوحة تحكم تقييم الأداء' },
     { key: 'admin_system', label: '8- إدارة النظام (الهيكل وبيانات الموظفين)' },
+    { key: 'staff_rewards', label: '8- الترقيات والحوافز والتدريب' },
     { key: 'report_stock', label: '8- تقارير العمليات والمخازن' },
     { key: 'export_pdf', label: '8- تصدير PDF / Excel' },
     { key: 'delete_records', label: 'حذف الفواتير والمردودات والسجلات', sensitive: true },
@@ -127,6 +129,8 @@
       maintenanceTools: [],
       maintenanceLogs: [],
       cashierNeeds: [],
+      violations: [],
+      staffRewards: [],
       deletedOrgPosIds: [],
       deletedDailyCodingIds: [],
       deletedDailyTaskLogIds: [],
@@ -135,6 +139,8 @@
       deletedMaintToolIds: [],
       deletedMaintLogIds: [],
       deletedCashierNeedIds: [],
+      deletedViolationIds: [],
+      deletedStaffRewardIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -576,6 +582,8 @@
     if (k === 'cashier_needs') return perms.includes('cashier_needs') || perms.includes('manage_users');
     if (k === 'manage_tasks') return perms.includes('manage_tasks') || perms.includes('manage_users');
     if (k === 'damaged_items') return perms.includes('damaged_items') || perms.includes('manage_users');
+    if (k === 'violations_log') return perms.includes('violations_log') || perms.includes('manage_users');
+    if (k === 'staff_rewards') return perms.includes('staff_rewards') || perms.includes('manage_users');
     if (k === 'maintenance_tools') return perms.includes('maintenance_tools') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
@@ -705,6 +713,8 @@
       deletedMaintToolIds: state.deletedMaintToolIds || [],
       deletedMaintLogIds: state.deletedMaintLogIds || [],
       deletedCashierNeedIds: state.deletedCashierNeedIds || [],
+      deletedViolationIds: state.deletedViolationIds || [],
+      deletedStaffRewardIds: state.deletedStaffRewardIds || [],
       cleanStartAt: state.cleanStartAt || '',
       forceUpdateAt: state.forceUpdateAt || '',
       forceUpdateNonce: state.forceUpdateNonce || '',
@@ -730,6 +740,8 @@
       maintenanceTools: state.maintenanceTools || [],
       maintenanceLogs: state.maintenanceLogs || [],
       cashierNeeds: state.cashierNeeds || [],
+      violations: state.violations || [],
+      staffRewards: state.staffRewards || [],
     };
   }
 
@@ -759,6 +771,8 @@
     const deletedMaintToolIds = [...new Set([...(serverSnap.deletedMaintToolIds || []), ...(localSnap.deletedMaintToolIds || [])])];
     const deletedMaintLogIds = [...new Set([...(serverSnap.deletedMaintLogIds || []), ...(localSnap.deletedMaintLogIds || [])])];
     const deletedCashierNeedIds = [...new Set([...(serverSnap.deletedCashierNeedIds || []), ...(localSnap.deletedCashierNeedIds || [])])];
+    const deletedViolationIds = [...new Set([...(serverSnap.deletedViolationIds || []), ...(localSnap.deletedViolationIds || [])])];
+    const deletedStaffRewardIds = [...new Set([...(serverSnap.deletedStaffRewardIds || []), ...(localSnap.deletedStaffRewardIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -803,6 +817,10 @@
     const mergedMaintLogs = mergeById(serverSnap.maintenanceLogs, localSnap.maintenanceLogs, deletedMaintLogIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedCashierNeeds = mergeById(serverSnap.cashierNeeds, localSnap.cashierNeeds, deletedCashierNeedIds)
+      .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedViolations = mergeById(serverSnap.violations, localSnap.violations, deletedViolationIds)
+      .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedStaffRewards = mergeById(serverSnap.staffRewards, localSnap.staffRewards, deletedStaffRewardIds)
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
@@ -854,6 +872,8 @@
       deletedMaintToolIds,
       deletedMaintLogIds,
       deletedCashierNeedIds,
+      deletedViolationIds,
+      deletedStaffRewardIds,
       cleanStartAt,
       forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
       forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -879,6 +899,8 @@
       maintenanceTools: mergedMaintTools,
       maintenanceLogs: mergedMaintLogs,
       cashierNeeds: mergedCashierNeeds,
+      violations: mergedViolations,
+      staffRewards: mergedStaffRewards,
     };
   }
 
@@ -908,6 +930,8 @@
     if (Array.isArray(snap.deletedMaintToolIds)) state.deletedMaintToolIds = snap.deletedMaintToolIds;
     if (Array.isArray(snap.deletedMaintLogIds)) state.deletedMaintLogIds = snap.deletedMaintLogIds;
     if (Array.isArray(snap.deletedCashierNeedIds)) state.deletedCashierNeedIds = snap.deletedCashierNeedIds;
+    if (Array.isArray(snap.deletedViolationIds)) state.deletedViolationIds = snap.deletedViolationIds;
+    if (Array.isArray(snap.deletedStaffRewardIds)) state.deletedStaffRewardIds = snap.deletedStaffRewardIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (snap.forceUpdateAt && String(snap.forceUpdateAt) >= String(state.forceUpdateAt || '')) {
       state.forceUpdateAt = snap.forceUpdateAt;
@@ -935,6 +959,8 @@
     if (Array.isArray(snap.maintenanceTools)) state.maintenanceTools = snap.maintenanceTools;
     if (Array.isArray(snap.maintenanceLogs)) state.maintenanceLogs = snap.maintenanceLogs;
     if (Array.isArray(snap.cashierNeeds)) state.cashierNeeds = snap.cashierNeeds;
+    if (Array.isArray(snap.violations)) state.violations = snap.violations;
+    if (Array.isArray(snap.staffRewards)) state.staffRewards = snap.staffRewards;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -1488,6 +1514,8 @@
     'hub-barcode': '4- طباعة الباركود',
     'hub-hall-monitor': '7- متابعة الصالة',
     'hub-admin': '8- إدارة النظام والتقارير',
+    'violations': '3- سجل المخالفات والتنبيهات',
+    'staff-rewards': '8- الترقيات والحوافز والتدريب',
   };
 
   function detectDeviceLabel() {
@@ -2711,6 +2739,8 @@
     if (['hub-warehouse', 'hub-entry-photo', 'hub-supervisors', 'hub-barcode', 'hub-hall-monitor', 'hub-admin'].includes(activeView)) return renderHubView(mc, activeView);
     if (activeView === 'hall-monitor') return renderHallMonitor(mc);
     if (activeView === 'maintenance-tools') return renderMaintenanceTools(mc);
+    if (activeView === 'violations') return renderViolationsScreen(mc);
+    if (activeView === 'staff-rewards') return renderStaffRewardsScreen(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -2759,6 +2789,12 @@
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('damaged_items')) {
       activePerms.push('damaged_items');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('violations_log')) {
+      activePerms.push('violations_log');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('staff_rewards')) {
+      activePerms.push('staff_rewards');
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('maintenance_tools')) {
       activePerms.push('maintenance_tools');
@@ -3612,6 +3648,7 @@
     if (it.evTab) evalState.tab = it.evTab;
     if (it.admTab) adminSysState.tab = it.admTab;
     if (it.hmTab) hallMonitorState.tab = it.hmTab;
+    if (it.repTab) reportTab = it.repTab;
     if (it.id === 'add-invoice') resetDraftInv();
     go(it.id);
   }
@@ -3633,6 +3670,7 @@
     const activeMsgsCnt = (state.adminMessages || []).filter((m) => isMessageActive(m)).length;
     const photoPendCnt = hasPerm('item_photography') ? countPendingPhotoInvoices() : 0;
     const todayIso = todayISO();
+    const curMonth = todayIso.slice(0, 7);
     const todayDmgPcs = (state.damagedItems || [])
       .filter((x) => String(x.date || '').slice(0, 10) === todayIso && (hasPerm('tasks_monitor') || canAccessGroup(x)))
       .reduce((s, x) => s + Number(x.qty || 0), 0);
@@ -3642,16 +3680,17 @@
     const outToolsCnt = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out').length;
     const activeStaffCnt = (state.evalEmployees || []).filter((e) => getStaffStatusMeta(e).key === 'active').length;
     const pendCashierCnt = (state.cashierNeeds || []).filter((x) => x.status !== 'done').length;
+    const monthViolCnt = (state.violations || []).filter((x) => String(x.date || '').slice(0, 7) === curMonth).length;
+    const monthRewCnt = (state.staffRewards || []).filter((x) => String(x.date || '').slice(0, 7) === curMonth).length;
     const canReviewSug = hasPerm('tasks_monitor') || hasPerm('admin_system') || hasPerm('manage_users');
     const newSugCnt = (state.suggestions || []).filter((x) => (x.status || 'new') === 'new' && (canReviewSug || x.recordedById === currentUser?.id)).length;
 
     const hasOps = hasPerm('add_invoice') || hasPerm('add_return') || hasPerm('view_invoices') || hasPerm('keeper_receive');
 
-    // 1- المخازن
+    // 1- المخازن (بدون بطاقة إضافة فاتورة — زر الإضافة داخل الفواتير غير المستلمة)
     const whItems = [];
-    if (hasPerm('add_invoice')) whItems.push({ key: 'wh-add-inv', id: 'add-invoice', title: 'إضافة فاتورة جديدة', sub: 'تسجيل المورد والرقم والكراتين وصورة الفاتورة', icon: OPS_ICONS.invoice, color: '', badge: 0 });
-    if (hasPerm('view_invoices')) whItems.push({ key: 'wh-inv-pend', id: 'today-invoices', invStatusTab: 'pending', title: 'الفواتير غير المستلمة', sub: 'مجلدات الفواتير الجديدة بانتظار الاستلام', icon: OPS_ICONS.invoice, color: 'orange', badge: pendingInvCount, danger: pendingInvCount > 0 });
-    if (hasPerm('view_invoices')) whItems.push({ key: 'wh-inv-rec', id: 'today-invoices', invStatusTab: 'received', title: 'الفواتير المستلمة', sub: 'مجلدات الفواتير المستلمة في المخازن', icon: OPS_ICONS.receive, color: 'emerald', badge: receivedInvCount });
+    if (hasPerm('view_invoices') || hasPerm('keeper_receive')) whItems.push({ key: 'wh-inv-pend', id: 'today-invoices', invStatusTab: 'pending', title: 'الفواتير غير المستلمة', sub: 'زر استلام مباشر لنقلها إلى المستلمة · + إضافة فاتورة', icon: OPS_ICONS.invoice, color: 'orange', badge: pendingInvCount, danger: pendingInvCount > 0 });
+    if (hasPerm('view_invoices') || hasPerm('keeper_receive')) whItems.push({ key: 'wh-inv-rec', id: 'today-invoices', invStatusTab: 'received', title: 'الفواتير المستلمة', sub: 'مجلدات الفواتير المستلمة في المخازن', icon: OPS_ICONS.receive, color: 'emerald', badge: receivedInvCount });
     if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-pend', id: 'returns', retTab: 'pending', title: 'المردودات غير المسلمة', sub: 'مرتجعات لم تُحمّل للمورد بعد', icon: OPS_ICONS.ret, color: 'orange', badge: pendRetCount, danger: overdueRetCount > 0 });
     if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-done', id: 'returns', retTab: 'loaded', title: 'المردودات المسلمة', sub: 'مرتجعات تم تسليمها وتحميلها للمورد', icon: OPS_ICONS.ret, color: 'emerald', badge: loadedRetCount });
     if (hasPerm('requested_items')) whItems.push({ key: 'wh-req', id: 'requested-items', title: 'الطلبات', sub: 'الأصناف المطلوبة من الأقسام والصالة', icon: OPS_ICONS.requested, color: 'purple', badge: reqPendingCnt });
@@ -3675,6 +3714,7 @@
     if (hasPerm('eval_supervise')) supItems.push({ key: 'sup-rate', id: 'eval-hub', evTab: 'rate', title: 'التقييم اليومي للموظفين', sub: 'تقييم الموظفين حسب المعايير الأسبوعية', icon: OPS_ICONS.trophy, color: 'amber', badge: 0 });
     if (hasPerm('eval_supervise')) supItems.push({ key: 'sup-stars', id: 'eval-hub', action: 'stars', title: 'شاشة التقييم الكبيرة', sub: 'عرض «متميزين فرصة 🏆» على شاشة الصالة', icon: OPS_ICONS.trophy, color: '', badge: 0 });
     if (hasPerm('damaged_items')) supItems.push({ key: 'sup-dmg', id: 'hall-monitor', hmTab: 'damages', title: 'رفع بالتوالف اليومية', sub: 'تصوير وتسجيل الأصناف التالفة مع السبب', icon: OPS_ICONS.camera, color: 'orange', badge: todayDmgPcs, danger: todayDmgPcs > 0 });
+    if (hasPerm('violations_log')) supItems.push({ key: 'sup-viol', id: 'violations', title: 'سجل المخالفات والتنبيهات', sub: 'تسجيل المخالفات والتنبيهات والملاحظات مع PDF', icon: OPS_ICONS.checklist, color: '', badge: monthViolCnt, danger: monthViolCnt > 0 });
 
     // 4- طباعة الباركود
     const bcItems = [];
@@ -3704,11 +3744,14 @@
     if (hasPerm('manage_users')) adminItems.push({ key: 'adm-groups', id: 'users-perms', action: 'new-group', title: 'إضافة قسم / مجموعة', sub: 'إضافة أقسام ومجموعات جديدة للتطبيق', icon: OPS_ICONS.building, color: 'emerald', badge: 0 });
     if (hasPerm('admin_system') || hasPerm('manage_tasks')) adminItems.push({ key: 'adm-org', id: 'admin-system', admTab: 'org', title: 'الهيكل الوظيفي ومهام المشرفين', sub: 'تنظيم الهيكل وإضافة وتعديل المهام اليومية', icon: OPS_ICONS.checklist, color: 'orange', badge: 0 });
     if (hasPerm('admin_system')) adminItems.push({ key: 'adm-staff', id: 'admin-system', admTab: 'staff', title: 'بيانات الموظفين', sub: 'سجل بيانات وحالات الموظفين', icon: OPS_ICONS.users, color: 'slate', badge: activeStaffCnt });
+    if (hasPerm('staff_rewards')) adminItems.push({ key: 'adm-rewards', id: 'staff-rewards', title: 'الترقيات والحوافز والتدريب', sub: 'المكافآت · الترقيات · شهادات التقدير · الدورات', icon: OPS_ICONS.trophy, color: 'emerald', badge: monthRewCnt });
+    if (hasPerm('violations_log')) adminItems.push({ key: 'adm-viol', id: 'violations', title: 'سجل المخالفات والتنبيهات', sub: 'مراجعة جميع المخالفات والتنبيهات المسجلة', icon: OPS_ICONS.checklist, color: '', badge: monthViolCnt, danger: monthViolCnt > 0 });
     if (hasPerm('eval_admin')) adminItems.push({ key: 'adm-eval-crit', id: 'eval-hub', evTab: 'panel', title: 'معايير تقييم الموظفين', sub: 'إضافة وتعديل معايير ومدة التقييم والمشرفين', icon: OPS_ICONS.trophy, color: 'amber', badge: 0 });
     if (hasPerm('eval_supervise') || hasPerm('eval_admin')) adminItems.push({ key: 'adm-eval-ctrl', id: 'eval-hub', evTab: 'log', title: 'سجل التقييم والتحكم بالأداء', sub: 'مراجعة التقييمات السابقة وشاشة الأداء', icon: OPS_ICONS.trophy, color: 'purple', badge: 0 });
     if (hasPerm('admin_messages')) adminItems.push({ key: 'adm-msgs', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال تنبيهات ومهام وتحفيز للواجهة', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt });
     if (hasPerm('admin_system')) adminItems.push({ key: 'adm-dash', id: 'admin-system', admTab: 'dashboard', title: 'لوحة الإدارة الشاملة', sub: 'نظرة عامة على أداء المركز بالكامل', icon: OPS_ICONS.building, color: 'slate', badge: 0 });
-    if (canViewReports()) adminItems.push({ key: 'adm-reports', id: 'reports', title: 'تقارير العمليات والمخازن', sub: 'المخزون · المردودات · الفواتير · الإدخال', icon: OPS_ICONS.reports, color: 'emerald', badge: 0 });
+    if (canViewReports() || hasPerm('admin_system')) adminItems.push({ key: 'adm-monthly', id: 'reports', repTab: 'monthly', title: 'التقرير الشهري الموحد', sub: 'التقييم · المهام · التوالف · التشفير · المخالفات · الحوافز', icon: OPS_ICONS.reports, color: 'purple', badge: 0 });
+    if (canViewReports()) adminItems.push({ key: 'adm-reports', id: 'reports', repTab: 'stock', title: 'تقارير العمليات والمخازن', sub: 'المخزون · المردودات · الفواتير · الإدخال', icon: OPS_ICONS.reports, color: 'emerald', badge: 0 });
 
     const defs = [
       { id: 'hub-warehouse', num: '1', title: '1- المخازن', icon: OPS_ICONS.receive, color: 'emerald', items: whItems },
@@ -4190,9 +4233,9 @@
                 ${inv.createdByName ? `<div class="muted" style="font-size:11px">أُضيفت بواسطة: ${esc(inv.createdByName)}</div>` : ''}
                 ${canRecv
                   ? `<div style="display:flex;flex-wrap:wrap;gap:6px;width:100%;margin-top:4px">
-                      <button type="button" class="btn btn-success btn-sm" style="flex:1.4" data-recv-inv="${inv.id}">استلام الفاتورة</button>
+                      <button type="button" class="btn btn-success btn-sm" style="flex:1.2" data-quick-recv="${inv.id}" title="استلام مباشر ونقلها فوراً إلى مجلد الفواتير المستلمة">✓ استلام ← للمستلمة</button>
+                      <button type="button" class="btn btn-outline btn-sm" style="flex:1.2" data-recv-inv="${inv.id}">فتح واستلام</button>
                       <button type="button" class="btn btn-outline btn-sm" data-edit-pend="${inv.id}" title="تعديل بيانات الفاتورة">✎ تعديل</button>
-                      <button type="button" class="btn btn-outline btn-sm" style="flex:1" data-quick-recv="${inv.id}" title="استلام مباشر بدون إضافة أصناف الآن">استلام سريع</button>
                       ${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-sm" data-del-pend="${inv.id}" title="حذف الفاتورة نهائياً">🗑 حذف</button>` : ''}
                     </div>`
                   : `<div style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:4px"><span class="muted" style="font-size:11.5px;font-weight:700">بانتظار استلام أمين المخزن</span>${canDeleteRecords() ? `<button type="button" class="btn btn-danger-outline btn-xs" data-del-pend="${inv.id}">🗑 حذف</button>` : ''}</div>`}
@@ -4338,7 +4381,7 @@
 
   /* ---------- فواتير المخازن: مجلدات غير مستلمة + مستلمة مرتبة من الأحدث للأقدم ---------- */
   function renderTodayInvoices(mc) {
-    if (!hasPerm('view_invoices')) {
+    if (!hasPerm('view_invoices') && !hasPerm('keeper_receive')) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">ليس لديك صلاحية عرض شاشة فواتير المخازن.</div></div>`;
       return;
     }
@@ -9429,13 +9472,14 @@
     };
   }
 
-  /* ---------- TOP OPTION 4: التقارير (5 Sub-Tabs) ---------- */
+  /* ---------- TOP OPTION 4: التقارير (6 Sub-Tabs including Unified Monthly Report) ---------- */
   function renderReports(mc) {
     const canStock = hasPerm('report_stock') || hasPerm('add_invoice');
     const canRecRep = hasPerm('report_receipts');
     const canInvRep = hasPerm('report_stock') || hasPerm('invoice_photo') || hasPerm('add_invoice');
     const canRetRep = hasPerm('add_return') || hasPerm('report_stock') || hasPerm('report_receipts');
     const canEntryRep = hasPerm('data_entry') || hasPerm('report_stock');
+    const canMonthlyRep = canViewReports() || hasPerm('admin_system') || hasPerm('manage_users');
 
     mc.innerHTML = `
       <div class="sub-tabs">
@@ -9444,6 +9488,7 @@
         ${canInvRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'invoices' ? 'active' : ''}" data-rep="invoices">3- الفواتير مع صور الأصناف PDF</button>` : ''}
         ${canRetRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'returns' ? 'active' : ''}" data-rep="returns">4- تقرير المردودات</button>` : ''}
         ${canEntryRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'entry_status' ? 'active' : ''}" data-rep="entry_status">5- الفواتير المشتغلة وغير المشتغلة</button>` : ''}
+        ${canMonthlyRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'monthly' ? 'active' : ''}" data-rep="monthly">6- التقرير الشهري الموحد</button>` : ''}
       </div>
       <div id="rep-body"></div>
     `;
@@ -9452,7 +9497,8 @@
     });
 
     const rb = mc.querySelector('#rep-body');
-    if (reportTab === 'stock') renderReportStock(rb);
+    if (reportTab === 'monthly' && canMonthlyRep) renderReportMonthlyUnified(rb);
+    else if (reportTab === 'stock') renderReportStock(rb);
     else if (reportTab === 'rec_status') renderReportRecStatus(rb);
     else if (reportTab === 'invoices') renderReportInvoices(rb);
     else if (reportTab === 'entry_status') renderReportEntryStatus(rb);
@@ -14698,6 +14744,537 @@
           <thead><tr><th>#</th><th>العدة</th><th>المستلم</th><th>النوع</th><th>تاريخ التسليم</th><th>حالة التسليم</th><th>تاريخ الإرجاع</th><th>حالة الإرجاع</th><th>معتمد الإرجاع</th><th>الحالة</th></tr></thead>
           <tbody>${rows.map((l, i) => `<tr><td>${i + 1}</td><td><strong>${esc(l.toolName)}</strong></td><td>${esc(l.borrowerName)}</td><td>${l.borrowerType === 'shop' ? 'محل' : 'موظف'}</td><td>${esc(l.outDate || '')}</td><td>${esc(getToolStatusMeta(l.condOut).label)}</td><td>${esc(l.returnDate || '—')}</td><td>${l.condIn ? esc(getToolStatusMeta(l.condIn).label) : '—'}</td><td>${esc(l.returnedByName || '—')}</td><td>${l.status === 'returned' ? 'تم الإرجاع' : 'عهدة مفتوحة'}</td></tr>`).join('')}</tbody>
         </table>`, `سجل عدة الصيانة - ${todayISO()}`);
+    };
+  }
+
+  /* ---------- v69: سجل المخالفات · الترقيات والحوافز والتدريب · التقرير الشهري الموحد ---------- */
+  const violState = { month: '', sev: 'all', q: '' };
+  const rewState = { month: '', type: 'all', q: '' };
+  const monthlyRepState = { month: '' };
+
+  const VIOL_TYPES = ['تنبيه شفهي', 'لفت نظر كتابي', 'مخالفة انضباط', 'تأخير / غياب', 'تقصير في العمل', 'ملاحظة عامة'];
+  const VIOL_SEV_META = {
+    low: { label: 'بسيط', cls: 'badge-info' },
+    medium: { label: 'متوسط', cls: 'badge-warning' },
+    high: { label: 'جسيم', cls: 'badge-red' },
+  };
+  const REW_TYPES = [
+    { key: 'bonus', label: 'مكافأة / حافز مالي', cls: 'badge-success' },
+    { key: 'promo', label: 'ترقية وظيفية', cls: 'badge-info' },
+    { key: 'apprec', label: 'شهادة تقدير', cls: 'badge-warning' },
+    { key: 'training', label: 'دورة تدريبية', cls: 'badge-neutral' },
+  ];
+
+  function buildStaffNameDatalistOptions() {
+    const seen = new Set();
+    const names = [];
+    for (const e of (state.evalEmployees || [])) {
+      const n = String(e.name || '').trim();
+      if (n && !seen.has(n)) { seen.add(n); names.push(n); }
+    }
+    for (const u of (state.users || [])) {
+      const n = String(u.name || '').trim();
+      if (n && !seen.has(n)) { seen.add(n); names.push(n); }
+    }
+    return names.sort((a, b) => a.localeCompare(b, 'ar')).map((n) => `<option value="${esc(n)}"></option>`).join('');
+  }
+
+  function renderViolationsScreen(mc) {
+    if (!hasPerm('violations_log')) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى «3- سجل المخالفات والتنبيهات».</div>`;
+      return;
+    }
+    if (!Array.isArray(state.violations)) state.violations = [];
+    const curMonth = todayISO().slice(0, 7);
+    if (!violState.month) violState.month = curMonth;
+    const allGroups = getGroups();
+    const nameOpts = buildStaffNameDatalistOptions();
+
+    let list = [...state.violations].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    if (violState.month && violState.month !== 'all') list = list.filter((x) => String(x.date || '').slice(0, 7) === violState.month);
+    if (violState.sev !== 'all') list = list.filter((x) => (x.severity || 'low') === violState.sev);
+    const q = (violState.q || '').trim().toLowerCase();
+    if (q) list = list.filter((x) => String(x.employeeName || '').toLowerCase().includes(q) || String(x.reason || '').toLowerCase().includes(q) || String(x.type || '').toLowerCase().includes(q));
+
+    const cntLow = list.filter((x) => (x.severity || 'low') === 'low').length;
+    const cntMed = list.filter((x) => x.severity === 'medium').length;
+    const cntHigh = list.filter((x) => x.severity === 'high').length;
+
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">⚠ سجل المخالفات والتنبيهات والملاحظات</h3>
+            <div class="muted" style="font-size:12px">تسجيل المخالفات والتنبيهات وربطها بالموظف والقسم مع طباعة PDF</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-outline btn-sm" id="vl-print-btn">🖨 طباعة / PDF</button>
+            <button type="button" class="btn btn-outline btn-sm" id="vl-home-btn">← الرئيسية</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="vl-form" class="form-grid-2">
+            <div class="input-group">
+              <label for="vl-emp">اسم الموظف *</label>
+              <input id="vl-emp" class="form-control" list="vl-emp-list" placeholder="اختر أو اكتب اسم الموظف" required />
+              <datalist id="vl-emp-list">${nameOpts}</datalist>
+            </div>
+            <div class="input-group">
+              <label for="vl-grp">القسم / المجموعة</label>
+              <select id="vl-grp" class="form-control">
+                <option value="">— غير محدد —</option>
+                ${allGroups.map((g) => `<option value="${esc(g.id)}">${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="vl-type">نوع السجل *</label>
+              <select id="vl-type" class="form-control">
+                ${VIOL_TYPES.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="vl-sev">الدرجة</label>
+              <select id="vl-sev" class="form-control">
+                <option value="low">بسيط (تنبيه)</option>
+                <option value="medium">متوسط (لفت نظر)</option>
+                <option value="high">جسيم (مخالفة شديدة)</option>
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="vl-date">التاريخ *</label>
+              <input id="vl-date" type="date" class="form-control tabular" value="${esc(todayISO())}" required />
+            </div>
+            <div class="input-group">
+              <label for="vl-action">الإجراء المتخذ (اختياري)</label>
+              <input id="vl-action" class="form-control" placeholder="مثال: تعهد شفهي / خصم / متابعة" />
+            </div>
+            <div class="input-group form-full">
+              <label for="vl-reason">السبب والتفاصيل *</label>
+              <textarea id="vl-reason" class="form-control" rows="2" placeholder="اكتب سبب المخالفة أو الملاحظة بوضوح..." required></textarea>
+            </div>
+            <div class="form-full">
+              <button type="submit" class="btn btn-primary" style="width:100%">+ حفظ المخالفة / التنبيه</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="adm-kpi-grid" style="margin-bottom:14px">
+        <div class="adm-kpi-card info" style="cursor:default"><small>إجمالي السجلات</small><strong class="tabular">${fmtNum(list.length)}</strong><span>الفترة المحددة</span></div>
+        <div class="adm-kpi-card good" style="cursor:default"><small>بسيطة / تنبيهات</small><strong class="tabular">${fmtNum(cntLow)}</strong><span>متابعة أولية</span></div>
+        <div class="adm-kpi-card warn" style="cursor:default"><small>متوسطة</small><strong class="tabular">${fmtNum(cntMed)}</strong><span>لفت نظر</span></div>
+        <div class="adm-kpi-card ${cntHigh > 0 ? 'warn' : ''}" style="cursor:default"><small>جسيمة</small><strong class="tabular" style="${cntHigh > 0 ? 'color:#b91c1c' : ''}">${fmtNum(cntHigh)}</strong><span>إجراء إداري</span></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header" style="flex-wrap:wrap;gap:8px">
+          <h3 class="panel-title">السجل (${fmtNum(list.length)})</h3>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <input type="month" id="vl-f-month" class="form-control tabular" style="width:auto;height:36px" value="${esc(violState.month === 'all' ? '' : violState.month)}" />
+            <button type="button" class="btn btn-outline btn-xs" id="vl-all-months">${violState.month === 'all' ? 'الشهر الحالي' : 'كل الأشهر'}</button>
+            <select id="vl-f-sev" class="form-control" style="width:auto;height:36px">
+              <option value="all" ${violState.sev === 'all' ? 'selected' : ''}>كل الدرجات</option>
+              <option value="low" ${violState.sev === 'low' ? 'selected' : ''}>بسيط</option>
+              <option value="medium" ${violState.sev === 'medium' ? 'selected' : ''}>متوسط</option>
+              <option value="high" ${violState.sev === 'high' ? 'selected' : ''}>جسيم</option>
+            </select>
+            <input type="search" id="vl-f-q" class="form-control" style="width:170px;height:36px" placeholder="بحث..." value="${esc(violState.q)}" />
+          </div>
+        </div>
+        ${!list.length ? `<div class="empty-state">لا توجد مخالفات أو تنبيهات مسجلة في هذه الفترة.</div>` : `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>التاريخ</th><th>الموظف / القسم</th><th>النوع</th><th>الدرجة</th><th>السبب / الإجراء</th><th>المسجّل</th><th>إجراء</th></tr></thead>
+              <tbody>
+                ${list.map((v) => {
+                  const sm = VIOL_SEV_META[v.severity] || VIOL_SEV_META.low;
+                  const canDel = canDeleteRecords() || v.recordedById === currentUser?.id;
+                  return `<tr>
+                    <td class="tabular">${esc(v.date || '')}</td>
+                    <td><strong>${esc(v.employeeName || '—')}</strong>${v.groupName ? `<div class="muted" style="font-size:11px">${esc(v.groupName)}</div>` : ''}</td>
+                    <td>${esc(v.type || '')}</td>
+                    <td><span class="badge ${sm.cls}">${esc(sm.label)}</span></td>
+                    <td>${esc(v.reason || '')}${v.actionTaken ? `<div class="muted" style="font-size:11.5px"><strong>الإجراء:</strong> ${esc(v.actionTaken)}</div>` : ''}</td>
+                    <td class="muted" style="font-size:11.5px">${esc(v.recordedByName || '')}</td>
+                    <td>${canDel ? `<button type="button" class="btn btn-danger-outline btn-xs" data-vl-del="${esc(v.id)}">حذف</button>` : '—'}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>`}
+      </div>
+    `;
+
+    mc.querySelector('#vl-home-btn').onclick = () => go('home');
+    mc.querySelector('#vl-f-month').onchange = (e) => { violState.month = e.target.value || 'all'; renderViolationsScreen(mc); };
+    mc.querySelector('#vl-all-months').onclick = () => { violState.month = violState.month === 'all' ? curMonth : 'all'; renderViolationsScreen(mc); };
+    mc.querySelector('#vl-f-sev').onchange = (e) => { violState.sev = e.target.value; renderViolationsScreen(mc); };
+    mc.querySelector('#vl-f-q').oninput = (e) => { violState.q = e.target.value; clearTimeout(mc._vlT); mc._vlT = setTimeout(() => renderViolationsScreen(mc), 220); };
+
+    mc.querySelector('#vl-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const employeeName = (mc.querySelector('#vl-emp').value || '').trim();
+      const reason = (mc.querySelector('#vl-reason').value || '').trim();
+      if (!employeeName || !reason) { toast('أدخل اسم الموظف والسبب', 'warning'); return; }
+      const groupId = mc.querySelector('#vl-grp').value || '';
+      const grp = groupId ? getGroupById(groupId) : null;
+      const date = mc.querySelector('#vl-date').value || todayISO();
+      const now = new Date().toISOString();
+      state.violations.unshift({
+        id: uid('vl'),
+        date,
+        employeeName,
+        groupId,
+        groupName: grp ? `${grp.no} - ${grp.name}` : '',
+        type: mc.querySelector('#vl-type').value || VIOL_TYPES[0],
+        severity: mc.querySelector('#vl-sev').value || 'low',
+        reason,
+        actionTaken: (mc.querySelector('#vl-action').value || '').trim(),
+        recordedById: currentUser?.id || '',
+        recordedByName: currentUser?.name || '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      queueOp(`مخالفة/تنبيه: ${employeeName}`);
+      await persistState();
+      violState.month = date.slice(0, 7);
+      toast('تم حفظ السجل بنجاح ✓', 'success');
+      renderViolationsScreen(mc);
+    };
+
+    mc.querySelectorAll('[data-vl-del]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.vlDel;
+        if (!confirm('هل تريد حذف هذا السجل نهائياً؟')) return;
+        state.violations = (state.violations || []).filter((x) => x.id !== id);
+        if (!Array.isArray(state.deletedViolationIds)) state.deletedViolationIds = [];
+        if (!state.deletedViolationIds.includes(id)) state.deletedViolationIds.push(id);
+        queueOp('حذف مخالفة/تنبيه');
+        await persistState();
+        toast('تم حذف السجل', 'info');
+        renderViolationsScreen(mc);
+      };
+    });
+
+    mc.querySelector('#vl-print-btn').onclick = () => {
+      const sheet = document.getElementById('print-sheet');
+      sheet.innerHTML = `
+        <div class="print-doc-header">
+          <div class="print-brand"><img src="assets/logo.png" class="print-logo" /><div><h2>مركز فرصة للتخفيضات</h2><div>سجل المخالفات والتنبيهات — ${esc(violState.month === 'all' ? 'الكل' : violState.month)}</div></div></div>
+          <div class="print-meta"><div>الإجمالي: <strong>${fmtNum(list.length)}</strong></div><div>جسيمة: <strong>${fmtNum(cntHigh)}</strong></div></div>
+        </div>
+        <table class="print-table"><thead><tr><th>التاريخ</th><th>الموظف</th><th>القسم</th><th>النوع</th><th>الدرجة</th><th>السبب والإجراء</th><th>المسجّل</th></tr></thead>
+        <tbody>${list.map((v) => `<tr><td>${esc(v.date || '')}</td><td>${esc(v.employeeName || '')}</td><td>${esc(v.groupName || '—')}</td><td>${esc(v.type || '')}</td><td>${esc((VIOL_SEV_META[v.severity] || VIOL_SEV_META.low).label)}</td><td>${esc(v.reason || '')}${v.actionTaken ? `<br><small>الإجراء: ${esc(v.actionTaken)}</small>` : ''}</td><td>${esc(v.recordedByName || '')}</td></tr>`).join('')}</tbody></table>`;
+      document.title = `سجل_المخالفات_${violState.month}`;
+      setTimeout(() => window.print(), 120);
+    };
+  }
+
+  function renderStaffRewardsScreen(mc) {
+    if (!hasPerm('staff_rewards')) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى «8- الترقيات والحوافز والتدريب».</div>`;
+      return;
+    }
+    if (!Array.isArray(state.staffRewards)) state.staffRewards = [];
+    const curMonth = todayISO().slice(0, 7);
+    if (!rewState.month) rewState.month = curMonth;
+    const allGroups = getGroups();
+    const nameOpts = buildStaffNameDatalistOptions();
+
+    let list = [...state.staffRewards].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    if (rewState.month && rewState.month !== 'all') list = list.filter((x) => String(x.date || '').slice(0, 7) === rewState.month);
+    if (rewState.type !== 'all') list = list.filter((x) => x.rewardType === rewState.type);
+    const q = (rewState.q || '').trim().toLowerCase();
+    if (q) list = list.filter((x) => String(x.employeeName || '').toLowerCase().includes(q) || String(x.title || '').toLowerCase().includes(q) || String(x.note || '').toLowerCase().includes(q));
+
+    const cntBonus = list.filter((x) => x.rewardType === 'bonus').length;
+    const cntPromo = list.filter((x) => x.rewardType === 'promo').length;
+    const cntApprec = list.filter((x) => x.rewardType === 'apprec').length;
+    const cntTrain = list.filter((x) => x.rewardType === 'training').length;
+
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">🏅 الترقيات والحوافز والتدريب</h3>
+            <div class="muted" style="font-size:12px">توثيق المكافآت والحوافز والترقيات وشهادات التقدير والدورات التدريبية</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-outline btn-sm" id="rw-print-btn">🖨 طباعة / PDF</button>
+            <button type="button" class="btn btn-outline btn-sm" id="rw-home-btn">← الرئيسية</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="rw-form" class="form-grid-2">
+            <div class="input-group">
+              <label for="rw-emp">اسم الموظف *</label>
+              <input id="rw-emp" class="form-control" list="rw-emp-list" placeholder="اختر أو اكتب اسم الموظف" required />
+              <datalist id="rw-emp-list">${nameOpts}</datalist>
+            </div>
+            <div class="input-group">
+              <label for="rw-grp">القسم / المجموعة</label>
+              <select id="rw-grp" class="form-control">
+                <option value="">— غير محدد —</option>
+                ${allGroups.map((g) => `<option value="${esc(g.id)}">${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="rw-type">النوع *</label>
+              <select id="rw-type" class="form-control">
+                ${REW_TYPES.map((t) => `<option value="${esc(t.key)}">${esc(t.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="input-group">
+              <label for="rw-date">التاريخ *</label>
+              <input id="rw-date" type="date" class="form-control tabular" value="${esc(todayISO())}" required />
+            </div>
+            <div class="input-group form-full">
+              <label for="rw-title">التفصيل / القيمة / المسمى الجديد / اسم الدورة *</label>
+              <input id="rw-title" class="form-control" placeholder="مثال: حافز تميّز 20,000 / ترقية لمشرف قسم / دورة خدمة عملاء" required />
+            </div>
+            <div class="input-group form-full">
+              <label for="rw-note">ملاحظات (اختياري)</label>
+              <input id="rw-note" class="form-control" placeholder="سبب التقدير أو ملاحظة إضافية..." />
+            </div>
+            <div class="form-full">
+              <button type="submit" class="btn btn-success" style="width:100%">+ حفظ السجل</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="adm-kpi-grid" style="margin-bottom:14px">
+        <div class="adm-kpi-card good" style="cursor:default"><small>مكافآت وحوافز</small><strong class="tabular">${fmtNum(cntBonus)}</strong><span>تحفيز مالي</span></div>
+        <div class="adm-kpi-card info" style="cursor:default"><small>ترقيات وظيفية</small><strong class="tabular">${fmtNum(cntPromo)}</strong><span>تدرّج إداري</span></div>
+        <div class="adm-kpi-card warn" style="cursor:default"><small>شهادات تقدير</small><strong class="tabular">${fmtNum(cntApprec)}</strong><span>تميّز أداء</span></div>
+        <div class="adm-kpi-card" style="cursor:default"><small>دورات تدريبية</small><strong class="tabular">${fmtNum(cntTrain)}</strong><span>تطوير وتأهيل</span></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header" style="flex-wrap:wrap;gap:8px">
+          <h3 class="panel-title">السجل (${fmtNum(list.length)})</h3>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <input type="month" id="rw-f-month" class="form-control tabular" style="width:auto;height:36px" value="${esc(rewState.month === 'all' ? '' : rewState.month)}" />
+            <button type="button" class="btn btn-outline btn-xs" id="rw-all-months">${rewState.month === 'all' ? 'الشهر الحالي' : 'كل الأشهر'}</button>
+            <select id="rw-f-type" class="form-control" style="width:auto;height:36px">
+              <option value="all" ${rewState.type === 'all' ? 'selected' : ''}>كل الأنواع</option>
+              ${REW_TYPES.map((t) => `<option value="${esc(t.key)}" ${rewState.type === t.key ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}
+            </select>
+            <input type="search" id="rw-f-q" class="form-control" style="width:170px;height:36px" placeholder="بحث..." value="${esc(rewState.q)}" />
+          </div>
+        </div>
+        ${!list.length ? `<div class="empty-state">لا توجد سجلات ترقيات أو حوافز أو تدريب في هذه الفترة.</div>` : `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>التاريخ</th><th>الموظف / القسم</th><th>النوع</th><th>التفصيل / القيمة</th><th>ملاحظات</th><th>المسجّل</th><th>إجراء</th></tr></thead>
+              <tbody>
+                ${list.map((r) => {
+                  const meta = REW_TYPES.find((t) => t.key === r.rewardType) || REW_TYPES[0];
+                  const canDel = canDeleteRecords() || r.recordedById === currentUser?.id;
+                  return `<tr>
+                    <td class="tabular">${esc(r.date || '')}</td>
+                    <td><strong>${esc(r.employeeName || '—')}</strong>${r.groupName ? `<div class="muted" style="font-size:11px">${esc(r.groupName)}</div>` : ''}</td>
+                    <td><span class="badge ${meta.cls}">${esc(meta.label)}</span></td>
+                    <td><strong>${esc(r.title || '')}</strong></td>
+                    <td class="muted" style="font-size:12px">${esc(r.note || '—')}</td>
+                    <td class="muted" style="font-size:11.5px">${esc(r.recordedByName || '')}</td>
+                    <td>${canDel ? `<button type="button" class="btn btn-danger-outline btn-xs" data-rw-del="${esc(r.id)}">حذف</button>` : '—'}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>`}
+      </div>
+    `;
+
+    mc.querySelector('#rw-home-btn').onclick = () => go('home');
+    mc.querySelector('#rw-f-month').onchange = (e) => { rewState.month = e.target.value || 'all'; renderStaffRewardsScreen(mc); };
+    mc.querySelector('#rw-all-months').onclick = () => { rewState.month = rewState.month === 'all' ? curMonth : 'all'; renderStaffRewardsScreen(mc); };
+    mc.querySelector('#rw-f-type').onchange = (e) => { rewState.type = e.target.value; renderStaffRewardsScreen(mc); };
+    mc.querySelector('#rw-f-q').oninput = (e) => { rewState.q = e.target.value; clearTimeout(mc._rwT); mc._rwT = setTimeout(() => renderStaffRewardsScreen(mc), 220); };
+
+    mc.querySelector('#rw-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const employeeName = (mc.querySelector('#rw-emp').value || '').trim();
+      const title = (mc.querySelector('#rw-title').value || '').trim();
+      if (!employeeName || !title) { toast('أدخل اسم الموظف والتفصيل', 'warning'); return; }
+      const groupId = mc.querySelector('#rw-grp').value || '';
+      const grp = groupId ? getGroupById(groupId) : null;
+      const date = mc.querySelector('#rw-date').value || todayISO();
+      const now = new Date().toISOString();
+      state.staffRewards.unshift({
+        id: uid('rw'),
+        date,
+        employeeName,
+        groupId,
+        groupName: grp ? `${grp.no} - ${grp.name}` : '',
+        rewardType: mc.querySelector('#rw-type').value || 'bonus',
+        title,
+        note: (mc.querySelector('#rw-note').value || '').trim(),
+        recordedById: currentUser?.id || '',
+        recordedByName: currentUser?.name || '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      queueOp(`حافز/ترقية/تدريب: ${employeeName}`);
+      await persistState();
+      rewState.month = date.slice(0, 7);
+      toast('تم حفظ السجل بنجاح ✓', 'success');
+      renderStaffRewardsScreen(mc);
+    };
+
+    mc.querySelectorAll('[data-rw-del]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.rwDel;
+        if (!confirm('هل تريد حذف هذا السجل نهائياً؟')) return;
+        state.staffRewards = (state.staffRewards || []).filter((x) => x.id !== id);
+        if (!Array.isArray(state.deletedStaffRewardIds)) state.deletedStaffRewardIds = [];
+        if (!state.deletedStaffRewardIds.includes(id)) state.deletedStaffRewardIds.push(id);
+        queueOp('حذف سجل ترقية/حافز/تدريب');
+        await persistState();
+        toast('تم حذف السجل', 'info');
+        renderStaffRewardsScreen(mc);
+      };
+    });
+
+    mc.querySelector('#rw-print-btn').onclick = () => {
+      const sheet = document.getElementById('print-sheet');
+      sheet.innerHTML = `
+        <div class="print-doc-header">
+          <div class="print-brand"><img src="assets/logo.png" class="print-logo" /><div><h2>مركز فرصة للتخفيضات</h2><div>سجل الترقيات والحوافز والتدريب — ${esc(rewState.month === 'all' ? 'الكل' : rewState.month)}</div></div></div>
+          <div class="print-meta"><div>الإجمالي: <strong>${fmtNum(list.length)}</strong></div></div>
+        </div>
+        <table class="print-table"><thead><tr><th>التاريخ</th><th>الموظف</th><th>القسم</th><th>النوع</th><th>التفصيل</th><th>ملاحظات</th></tr></thead>
+        <tbody>${list.map((r) => `<tr><td>${esc(r.date || '')}</td><td>${esc(r.employeeName || '')}</td><td>${esc(r.groupName || '—')}</td><td>${esc((REW_TYPES.find((t) => t.key === r.rewardType) || REW_TYPES[0]).label)}</td><td>${esc(r.title || '')}</td><td>${esc(r.note || '—')}</td></tr>`).join('')}</tbody></table>`;
+      document.title = `الترقيات_والحوافز_${rewState.month}`;
+      setTimeout(() => window.print(), 120);
+    };
+  }
+
+  function renderReportMonthlyUnified(el) {
+    const curMonth = todayISO().slice(0, 7);
+    if (!monthlyRepState.month) monthlyRepState.month = curMonth;
+    const m = monthlyRepState.month;
+    const inMonth = (d) => String(d || '').slice(0, 7) === m;
+
+    const evals = (state.evaluations || []).filter((x) => inMonth(x.date));
+    const evalAvg = evals.length ? Math.round(evals.reduce((s, x) => s + Number(x.totalScore || 0), 0) / evals.length) : 0;
+
+    const tLogs = (state.dailyTaskLogs || []).filter((x) => inMonth(x.date));
+    const taskAvg = tLogs.length ? Math.round(tLogs.reduce((s, x) => s + Number(x.pct || 0), 0) / tLogs.length) : 0;
+    const taskIssues = tLogs.reduce((s, x) => s + (Array.isArray(x.checks) ? x.checks.filter((c) => c.status === 'partial' || c.status === 'missed').length : 0), 0);
+
+    const dmgs = (state.damagedItems || []).filter((x) => inMonth(x.date));
+    const dmgPcs = dmgs.reduce((s, x) => s + Number(x.qty || 0), 0);
+
+    const codings = (state.dailyCodings || []).filter((x) => inMonth(x.date));
+    const codePcs = codings.reduce((s, x) => s + Number(x.qty || 0), 0);
+    const codeWorkers = new Set(codings.map((x) => String(x.workerName || '').trim()).filter(Boolean)).size;
+
+    const viols = (state.violations || []).filter((x) => inMonth(x.date));
+    const violHigh = viols.filter((x) => x.severity === 'high').length;
+
+    const rews = (state.staffRewards || []).filter((x) => inMonth(x.date));
+    const invs = (state.invoices || []).filter((x) => inMonth(x.date || x.createdAt));
+    const invDone = invs.filter((x) => invEntryStatus(x) === 'done').length;
+    const rets = (state.returns || []).filter((x) => inMonth(x.createdAt));
+    const cashNeeds = (state.cashierNeeds || []).filter((x) => inMonth(x.date || x.createdAt));
+    const cashDone = cashNeeds.filter((x) => x.status === 'done').length;
+
+    // Unified per-employee table
+    const empMap = new Map();
+    const getRow = (name, grp = '') => {
+      const key = String(name || '').trim();
+      if (!key) return null;
+      if (!empMap.has(key)) empMap.set(key, { name: key, group: grp || '', evalSum: 0, evalCnt: 0, taskSum: 0, taskCnt: 0, viols: 0, rews: 0 });
+      const row = empMap.get(key);
+      if (!row.group && grp) row.group = grp;
+      return row;
+    };
+    for (const e of evals) { const r = getRow(e.employeeName, e.groupName); if (r) { r.evalSum += Number(e.totalScore || 0); r.evalCnt += 1; } }
+    for (const t of tLogs) { const r = getRow(t.assigneeName, t.groupName || t.roleTitle); if (r) { r.taskSum += Number(t.pct || 0); r.taskCnt += 1; } }
+    for (const v of viols) { const r = getRow(v.employeeName, v.groupName); if (r) r.viols += 1; }
+    for (const rw of rews) { const r = getRow(rw.employeeName, rw.groupName); if (r) r.rews += 1; }
+    const empRows = [...empMap.values()].sort((a, b) => (b.evalCnt ? b.evalSum / b.evalCnt : -1) - (a.evalCnt ? a.evalSum / a.evalCnt : -1) || a.name.localeCompare(b.name, 'ar'));
+
+    el.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header" style="flex-wrap:wrap;gap:10px">
+          <div>
+            <h3 class="panel-title">📊 التقرير الشهري الموحد — مركز فرصة</h3>
+            <div class="muted" style="font-size:12px">يجمع التقييم والمهام والتوالف وتشفير اليومية والمخالفات والحوافز والفواتير لشهر واحد</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input type="month" id="mr-month" class="form-control tabular" style="width:auto;height:38px" value="${esc(m)}" />
+            <button type="button" class="btn btn-primary btn-sm" id="mr-print-btn">🖨 طباعة / PDF التقرير الشهري</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="adm-kpi-grid" style="margin-bottom:14px">
+        <div class="adm-kpi-card good" style="cursor:default"><small>متوسط تقييم الأداء</small><strong class="tabular">${evals.length ? `${evalAvg}%` : '—'}</strong><span>${fmtNum(evals.length)} تقييم مسجّل</span></div>
+        <div class="adm-kpi-card ${tLogs.length && taskAvg < 80 ? 'warn' : 'info'}" style="cursor:default"><small>متوسط إنجاز المهام</small><strong class="tabular">${tLogs.length ? `${taskAvg}%` : '—'}</strong><span>${fmtNum(tLogs.length)} يوم · تقصير: ${fmtNum(taskIssues)}</span></div>
+        <div class="adm-kpi-card ${dmgPcs > 0 ? 'warn' : ''}" style="cursor:default"><small>التوالف الشهرية</small><strong class="tabular">${fmtNum(dmgPcs)}</strong><span>${fmtNum(dmgs.length)} حالة مصوّرة</span></div>
+        <div class="adm-kpi-card good" style="cursor:default"><small>تشفير اليومية</small><strong class="tabular">${fmtNum(codePcs)}</strong><span>${fmtNum(codeWorkers)} عامل</span></div>
+        <div class="adm-kpi-card ${viols.length ? 'warn' : ''}" style="cursor:default"><small>المخالفات والتنبيهات</small><strong class="tabular">${fmtNum(viols.length)}</strong><span>جسيمة: ${fmtNum(violHigh)}</span></div>
+        <div class="adm-kpi-card good" style="cursor:default"><small>الترقيات والحوافز والتدريب</small><strong class="tabular">${fmtNum(rews.length)}</strong><span>سجلات تحفيز وتطوير</span></div>
+        <div class="adm-kpi-card info" style="cursor:default"><small>الفواتير والمردودات</small><strong class="tabular">${fmtNum(invs.length)} / ${fmtNum(rets.length)}</strong><span>فواتير مشتغلة: ${fmtNum(invDone)}</span></div>
+        <div class="adm-kpi-card" style="cursor:default"><small>احتياجات الكاشير</small><strong class="tabular">${fmtNum(cashDone)} / ${fmtNum(cashNeeds.length)}</strong><span>تم توفيرها</span></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h3 class="panel-title">ملخص أداء الموظفين والمشرفين لشهر ${esc(m)} (${fmtNum(empRows.length)})</h3></div>
+        ${!empRows.length ? `<div class="empty-state">لا توجد بيانات تقييم أو مهام أو مخالفات أو حوافز مسجلة في هذا الشهر.</div>` : `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>الاسم</th><th>القسم / الدور</th><th>متوسط التقييم</th><th>إنجاز المهام</th><th>المخالفات</th><th>الحوافز والترقيات</th></tr></thead>
+              <tbody>
+                ${empRows.map((r) => {
+                  const ea = r.evalCnt ? Math.round(r.evalSum / r.evalCnt) : null;
+                  const ta = r.taskCnt ? Math.round(r.taskSum / r.taskCnt) : null;
+                  return `<tr>
+                    <td><strong>${esc(r.name)}</strong></td>
+                    <td>${esc(r.group || '—')}</td>
+                    <td class="tabular">${ea === null ? '—' : `<span class="badge ${ea >= 85 ? 'badge-success' : (ea >= 65 ? 'badge-warning' : 'badge-red')}">${ea}% (${r.evalCnt})</span>`}</td>
+                    <td class="tabular">${ta === null ? '—' : `<span class="badge ${ta >= 85 ? 'badge-success' : (ta >= 65 ? 'badge-warning' : 'badge-red')}">${ta}% (${r.taskCnt})</span>`}</td>
+                    <td class="tabular">${r.viols ? `<span class="badge badge-red">${fmtNum(r.viols)}</span>` : '0'}</td>
+                    <td class="tabular">${r.rews ? `<span class="badge badge-success">${fmtNum(r.rews)}</span>` : '0'}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>`}
+      </div>
+    `;
+
+    el.querySelector('#mr-month').onchange = (e) => { monthlyRepState.month = e.target.value || curMonth; renderReportMonthlyUnified(el); };
+    el.querySelector('#mr-print-btn').onclick = () => {
+      const sheet = document.getElementById('print-sheet');
+      sheet.innerHTML = `
+        <div class="print-doc-header">
+          <div class="print-brand"><img src="assets/logo.png" class="print-logo" /><div><h2>مركز فرصة للتخفيضات</h2><div>التقرير الشهري الموحد للأداء والعمليات — شهر ${esc(m)}</div></div></div>
+          <div class="print-meta"><div>تاريخ الطباعة: <strong>${esc(todayISO())}</strong></div></div>
+        </div>
+        <table class="print-table" style="margin-bottom:14px">
+          <thead><tr><th>التقييم</th><th>إنجاز المهام</th><th>التوالف</th><th>تشفير اليومية</th><th>المخالفات</th><th>الحوافز والتدريب</th><th>الفواتير / المردودات</th><th>احتياجات الكاشير</th></tr></thead>
+          <tbody><tr>
+            <td>${evals.length ? `${evalAvg}% (${evals.length})` : '—'}</td>
+            <td>${tLogs.length ? `${taskAvg}% (${tLogs.length})` : '—'}</td>
+            <td>${fmtNum(dmgPcs)} قطعة (${dmgs.length})</td>
+            <td>${fmtNum(codePcs)} قطعة (${codeWorkers} عامل)</td>
+            <td>${fmtNum(viols.length)} (جسيم: ${violHigh})</td>
+            <td>${fmtNum(rews.length)}</td>
+            <td>${fmtNum(invs.length)} / ${fmtNum(rets.length)}</td>
+            <td>${fmtNum(cashDone)} / ${fmtNum(cashNeeds.length)}</td>
+          </tr></tbody>
+        </table>
+        <h3 style="margin:10px 0 6px;font-size:14px">ملخص الموظفين والمشرفين</h3>
+        <table class="print-table">
+          <thead><tr><th>الاسم</th><th>القسم</th><th>التقييم</th><th>المهام</th><th>المخالفات</th><th>الحوافز والترقيات</th></tr></thead>
+          <tbody>${empRows.map((r) => `<tr><td>${esc(r.name)}</td><td>${esc(r.group || '—')}</td><td>${r.evalCnt ? `${Math.round(r.evalSum / r.evalCnt)}% (${r.evalCnt})` : '—'}</td><td>${r.taskCnt ? `${Math.round(r.taskSum / r.taskCnt)}% (${r.taskCnt})` : '—'}</td><td>${fmtNum(r.viols)}</td><td>${fmtNum(r.rews)}</td></tr>`).join('')}</tbody>
+        </table>`;
+      document.title = `التقرير_الشهري_الموحد_${m}`;
+      setTimeout(() => window.print(), 120);
     };
   }
 

@@ -151,6 +151,8 @@ function mergeSnapshots(serverSnap, localSnap) {
   const deletedMaintToolIds = unionIds('deletedMaintToolIds');
   const deletedMaintLogIds = unionIds('deletedMaintLogIds');
   const deletedCashierNeedIds = unionIds('deletedCashierNeedIds');
+  const deletedViolationIds = unionIds('deletedViolationIds');
+  const deletedStaffRewardIds = unionIds('deletedStaffRewardIds');
 
   const sClean = String(serverSnap.cleanStartAt || '');
   const lClean = String(localSnap.cleanStartAt || '');
@@ -196,6 +198,10 @@ function mergeSnapshots(serverSnap, localSnap) {
   const mergedMaintLogs = mergeById(serverSnap.maintenanceLogs, localSnap.maintenanceLogs, deletedMaintLogIds)
     .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
   const mergedCashierNeeds = mergeById(serverSnap.cashierNeeds, localSnap.cashierNeeds, deletedCashierNeedIds)
+    .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  const mergedViolations = mergeById(serverSnap.violations, localSnap.violations, deletedViolationIds)
+    .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  const mergedStaffRewards = mergeById(serverSnap.staffRewards, localSnap.staffRewards, deletedStaffRewardIds)
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
   const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
@@ -247,6 +253,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     deletedMaintToolIds,
     deletedMaintLogIds,
     deletedCashierNeedIds,
+    deletedViolationIds,
+    deletedStaffRewardIds,
     cleanStartAt,
     forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
     forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -272,6 +280,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     maintenanceTools: mergedMaintTools,
     maintenanceLogs: mergedMaintLogs,
     cashierNeeds: mergedCashierNeeds,
+    violations: mergedViolations,
+    staffRewards: mergedStaffRewards,
   };
 }
 
