@@ -147,6 +147,7 @@ function mergeSnapshots(serverSnap, localSnap) {
   const deletedDailyCodingIds = unionIds('deletedDailyCodingIds');
   const deletedDailyTaskLogIds = unionIds('deletedDailyTaskLogIds');
   const deletedDamagedIds = unionIds('deletedDamagedIds');
+  const deletedSuggestionIds = unionIds('deletedSuggestionIds');
 
   const sClean = String(serverSnap.cleanStartAt || '');
   const lClean = String(localSnap.cleanStartAt || '');
@@ -184,6 +185,8 @@ function mergeSnapshots(serverSnap, localSnap) {
   const mergedDailyTaskLogs = mergeById(serverSnap.dailyTaskLogs, localSnap.dailyTaskLogs, deletedDailyTaskLogIds)
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
   const mergedDamagedItems = mergeById(serverSnap.damagedItems, localSnap.damagedItems, deletedDamagedIds)
+    .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  const mergedSuggestions = mergeById(serverSnap.suggestions, localSnap.suggestions, deletedSuggestionIds)
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
   const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
@@ -231,6 +234,7 @@ function mergeSnapshots(serverSnap, localSnap) {
     deletedDailyCodingIds,
     deletedDailyTaskLogIds,
     deletedDamagedIds,
+    deletedSuggestionIds,
     cleanStartAt,
     forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
     forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -252,6 +256,7 @@ function mergeSnapshots(serverSnap, localSnap) {
     dailyCodings: mergedDailyCodings,
     dailyTaskLogs: mergedDailyTaskLogs,
     damagedItems: mergedDamagedItems,
+    suggestions: mergedSuggestions,
   };
 }
 

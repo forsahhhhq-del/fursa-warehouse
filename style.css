@@ -890,6 +890,7 @@ tbody tr:hover { background: #fbf8f8; }
 .badge-warning { background: var(--warning-bg); color: var(--warning); }
 .badge-danger { background: var(--danger-bg); color: var(--danger); }
 .badge-neutral { background: #f1eded; color: var(--text-secondary); }
+.badge-info { background: #eff6ff; color: #1d4ed8; }
 
 .notice-box {
   padding: 11px 14px; border-radius: 10px;
@@ -3341,5 +3342,104 @@ tbody tr:hover { background: #fbf8f8; }
   .hm-live-strip { grid-template-columns: 1fr 1fr; }
   .dmg-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- v64: اقتراحات الموظفين والمشرفين ---------- */
+.sug-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sug-card {
+  background: #fffefe;
+  border: 1.5px solid var(--border);
+  border-right: 4px solid #2563eb;
+  border-radius: 13px;
+  padding: 12px 14px;
+  box-shadow: 0 6px 18px -14px rgba(15, 23, 42, 0.22);
+}
+.sug-card.st-new { border-right-color: var(--brand-orange); }
+.sug-card.st-review { border-right-color: #2563eb; }
+.sug-card.st-approved { border-right-color: #059669; background: #f8fffa; }
+.sug-card.st-declined { border-right-color: #94a3b8; opacity: 0.88; }
+.sug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.sug-text {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ink-900);
+  white-space: pre-wrap;
+}
+.sug-reply-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  font-size: 12.5px;
+  color: var(--ink-900);
+  line-height: 1.55;
+}
+.tm-scope-bar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.tm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.tm-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.tm-idx {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--brand-red);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.tm-row .form-control {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  font-size: 13px;
+  padding: 5px 9px;
+}
+.tm-move-btn {
+  padding: 4px 7px !important;
+  min-width: 28px;
+  font-size: 12px !important;
+}
+.tm-add-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.tm-add-bar .form-control {
+  flex: 1;
+  height: 38px;
+  font-size: 13px;
+}
+
+
 
 

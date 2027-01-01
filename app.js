@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 63;
+  const APP_VERSION = 64;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -120,10 +120,12 @@
       dailyCodings: [],
       dailyTaskLogs: [],
       damagedItems: [],
+      suggestions: [],
       deletedOrgPosIds: [],
       deletedDailyCodingIds: [],
       deletedDailyTaskLogIds: [],
       deletedDamagedIds: [],
+      deletedSuggestionIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -692,6 +694,7 @@
       deletedDailyCodingIds: state.deletedDailyCodingIds || [],
       deletedDailyTaskLogIds: state.deletedDailyTaskLogIds || [],
       deletedDamagedIds: state.deletedDamagedIds || [],
+      deletedSuggestionIds: state.deletedSuggestionIds || [],
       cleanStartAt: state.cleanStartAt || '',
       forceUpdateAt: state.forceUpdateAt || '',
       forceUpdateNonce: state.forceUpdateNonce || '',
@@ -713,6 +716,7 @@
       dailyCodings: state.dailyCodings || [],
       dailyTaskLogs: state.dailyTaskLogs || [],
       damagedItems: state.damagedItems || [],
+      suggestions: state.suggestions || [],
     };
   }
 
@@ -738,6 +742,7 @@
     const deletedDailyCodingIds = [...new Set([...(serverSnap.deletedDailyCodingIds || []), ...(localSnap.deletedDailyCodingIds || [])])];
     const deletedDailyTaskLogIds = [...new Set([...(serverSnap.deletedDailyTaskLogIds || []), ...(localSnap.deletedDailyTaskLogIds || [])])];
     const deletedDamagedIds = [...new Set([...(serverSnap.deletedDamagedIds || []), ...(localSnap.deletedDamagedIds || [])])];
+    const deletedSuggestionIds = [...new Set([...(serverSnap.deletedSuggestionIds || []), ...(localSnap.deletedSuggestionIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -774,6 +779,8 @@
     const mergedDailyTaskLogs = mergeById(serverSnap.dailyTaskLogs, localSnap.dailyTaskLogs, deletedDailyTaskLogIds)
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
     const mergedDamagedItems = mergeById(serverSnap.damagedItems, localSnap.damagedItems, deletedDamagedIds)
+      .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedSuggestions = mergeById(serverSnap.suggestions, localSnap.suggestions, deletedSuggestionIds)
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
@@ -821,6 +828,7 @@
       deletedDailyCodingIds,
       deletedDailyTaskLogIds,
       deletedDamagedIds,
+      deletedSuggestionIds,
       cleanStartAt,
       forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
       forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -842,6 +850,7 @@
       dailyCodings: mergedDailyCodings,
       dailyTaskLogs: mergedDailyTaskLogs,
       damagedItems: mergedDamagedItems,
+      suggestions: mergedSuggestions,
     };
   }
 
@@ -867,6 +876,7 @@
     if (Array.isArray(snap.deletedDailyCodingIds)) state.deletedDailyCodingIds = snap.deletedDailyCodingIds;
     if (Array.isArray(snap.deletedDailyTaskLogIds)) state.deletedDailyTaskLogIds = snap.deletedDailyTaskLogIds;
     if (Array.isArray(snap.deletedDamagedIds)) state.deletedDamagedIds = snap.deletedDamagedIds;
+    if (Array.isArray(snap.deletedSuggestionIds)) state.deletedSuggestionIds = snap.deletedSuggestionIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (snap.forceUpdateAt && String(snap.forceUpdateAt) >= String(state.forceUpdateAt || '')) {
       state.forceUpdateAt = snap.forceUpdateAt;
@@ -890,6 +900,7 @@
     if (Array.isArray(snap.dailyCodings)) state.dailyCodings = snap.dailyCodings;
     if (Array.isArray(snap.dailyTaskLogs)) state.dailyTaskLogs = snap.dailyTaskLogs;
     if (Array.isArray(snap.damagedItems)) state.damagedItems = snap.damagedItems;
+    if (Array.isArray(snap.suggestions)) state.suggestions = snap.suggestions;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -1146,7 +1157,7 @@
           const evSig = () => JSON.stringify({ c: state.evalConfig, s: (state.evalSupervisors || []).length, e: (state.evalEmployees || []).length, cr: (state.evalCriteria || []).map((x) => `${x.id}:${x.name}`).join('|'), ev: (state.evaluations || []).map((x) => `${x.id}:${x.totalScore}:${x.updatedAt || ''}`).join('|') });
           const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.empFingerprint || ''}:${x.rejectNote || ''}:${x.printCount || 0}:${x.totalCopiesPrinted || 0}:${x.photo ? 1 : 0}:${x.updatedAt || ''}`).join('|');
           const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
-          const admSig = () => JSON.stringify({ op: (state.orgPositions || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|'), dc: (state.dailyCodings || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), tl: (state.dailyTaskLogs || []).map((x) => `${x.id}:${x.pct}:${x.updatedAt || ''}`).join('|'), dm: (state.damagedItems || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), ee: (state.evalEmployees || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|') });
+          const admSig = () => JSON.stringify({ op: (state.orgPositions || []).map((x) => `${x.id}:${(x.dailyTasks || []).length}:${x.updatedAt || ''}`).join('|'), dc: (state.dailyCodings || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), tl: (state.dailyTaskLogs || []).map((x) => `${x.id}:${x.pct}:${x.updatedAt || ''}`).join('|'), dm: (state.damagedItems || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), sg: (state.suggestions || []).map((x) => `${x.id}:${x.status}:${x.updatedAt || ''}`).join('|'), ee: (state.evalEmployees || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|') });
           const prevUnreadIds = currentUser ? new Set((state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser)).map((m) => m.id)) : new Set();
           const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), ad: admSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
@@ -1882,7 +1893,7 @@
     'سبب آخر',
   ];
   const hallMonitorState = {
-    tab: 'tasks', // tasks | damages
+    tab: 'tasks', // tasks | damages | suggestions
     date: todayISO(),
     period: 'today', // today | week | month | all
     dmgPreset: 'today', // today | week | month | all | custom
@@ -1891,6 +1902,29 @@
     dmgGroup: 'all',
     dmgReasonType: 'all',
     dmgQ: '',
+    sugStatus: 'all',
+    sugType: 'all',
+    sugQ: '',
+  };
+  const SUGGESTION_TYPES = [
+    'تطوير العمل',
+    'تقليل التالف',
+    'الترتيب والعرض',
+    'المخازن والإنزال',
+    'تحفيز الموظفين',
+    'أخرى',
+  ];
+  const SUGGESTION_STATUSES = [
+    { key: 'new', label: 'جديد', cls: 'badge-warning' },
+    { key: 'review', label: 'قيد الدراسة', cls: 'badge-info' },
+    { key: 'approved', label: 'تم الاعتماد ✓', cls: 'badge-success' },
+    { key: 'declined', label: 'مؤجل / مرفوض', cls: 'badge-neutral' },
+  ];
+  const suggestionDraft = {
+    senderName: '',
+    groupId: '',
+    type: SUGGESTION_TYPES[0],
+    text: '',
   };
   const damagedDraft = {
     groupId: '',
@@ -3578,6 +3612,7 @@
           <div class="home-welcome-sub">${esc(role.name)}${esc(grpInfo)} · غير مستلمة: ${fmtNum(pendingInvCount)} · مستلمة: ${fmtNum(receivedInvCount)}</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button type="button" class="btn btn-outline btn-sm" id="home-suggest-btn">💡 اقتراح</button>
           <button type="button" class="btn btn-outline btn-sm" id="home-change-pin-btn">🔑 تغيير رمزي</button>
           ${hasPerm('manage_users') ? `<button type="button" class="btn btn-success btn-sm" id="home-devices-btn">🟢 الأجهزة المتصلة</button>` : ''}
           ${hasPerm('view_invoices') ? `<button type="button" class="btn btn-outline btn-sm" id="home-quick-folders">فتح مجلدات الفواتير</button>` : ''}
@@ -3600,6 +3635,8 @@
 
     bindFrontMessages(mc, () => renderHome(mc));
     bindAlertBanners(mc);
+    const sgBtn = mc.querySelector('#home-suggest-btn');
+    if (sgBtn) sgBtn.onclick = () => openQuickSuggestionModal(() => renderHome(mc));
     const cpBtn = mc.querySelector('#home-change-pin-btn');
     if (cpBtn) cpBtn.onclick = () => openChangeMyPinModal();
     const devHome = mc.querySelector('#home-devices-btn');
@@ -10619,10 +10656,12 @@
     if (!Array.isArray(state.dailyCodings)) state.dailyCodings = [];
     if (!Array.isArray(state.dailyTaskLogs)) state.dailyTaskLogs = [];
     if (!Array.isArray(state.damagedItems)) state.damagedItems = [];
+    if (!Array.isArray(state.suggestions)) state.suggestions = [];
     if (!Array.isArray(state.deletedOrgPosIds)) state.deletedOrgPosIds = [];
     if (!Array.isArray(state.deletedDailyCodingIds)) state.deletedDailyCodingIds = [];
     if (!Array.isArray(state.deletedDailyTaskLogIds)) state.deletedDailyTaskLogIds = [];
     if (!Array.isArray(state.deletedDamagedIds)) state.deletedDamagedIds = [];
+    if (!Array.isArray(state.deletedSuggestionIds)) state.deletedSuggestionIds = [];
   }
 
   function parseOrgTasksText(txt) {
@@ -10841,6 +10880,7 @@
               <button type="button" class="btn btn-orange btn-sm" data-adm-jump="org">الهيكل والمهام اليومية</button>
               ${hasPerm('tasks_monitor') ? `<button type="button" class="btn btn-success btn-sm" data-adm-view="hall-monitor" data-hm-tab="tasks">15- متابعة الصالة</button>` : ''}
               ${hasPerm('damaged_items') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="hall-monitor" data-hm-tab="damages">سجل التوالف</button>` : ''}
+              ${(() => { const n = (state.suggestions || []).filter((x) => (x.status || 'new') === 'new').length; return `<button type="button" class="btn btn-outline btn-sm" data-adm-view="hall-monitor" data-hm-tab="suggestions">💡 الاقتراحات${n ? ` (${fmtNum(n)} جديد)` : ''}</button>`; })()}
               ${hasPerm('manage_users') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="users-perms">4- الصلاحيات</button>` : ''}
             </div>
           </div>
@@ -11745,15 +11785,18 @@
     const activeSups = (state.evalSupervisors || []).filter((s) => s.active !== false);
     if (activeSups.length) {
       for (const s of activeSups) {
+        const customTasks = Array.isArray(s.dailyTasks) ? s.dailyTasks.filter(Boolean) : [];
         targets.push({
           key: `sup_${safeKey(s.id)}`,
+          supId: s.id,
           orgPosId: deptPos ? deptPos.id : '',
           roleTitle: deptPos ? deptPos.title : 'مشرف قسم',
           assigneeName: s.name || 'مشرف قسم',
           assigneeUserId: s.userId || s.id || '',
           groupId: s.groupId || '',
           groupName: s.groupName || 'صالة البيع',
-          tasks: deptTasks,
+          tasks: customTasks.length ? customTasks : deptTasks,
+          hasCustomTasks: customTasks.length > 0,
           isSupervisor: true,
         });
       }
@@ -11828,29 +11871,33 @@
       return;
     }
     ensureAdminSystemState();
-    if (!canTasks) hallMonitorState.tab = 'damages';
-    else if (!canDmg) hallMonitorState.tab = 'tasks';
-    else if (!['tasks', 'damages'].includes(hallMonitorState.tab)) hallMonitorState.tab = 'tasks';
+    const allowedTabs = [];
+    if (canTasks) allowedTabs.push('tasks');
+    if (canDmg) allowedTabs.push('damages');
+    allowedTabs.push('suggestions');
+    if (!allowedTabs.includes(hallMonitorState.tab)) hallMonitorState.tab = allowedTabs[0];
 
     const todayIso = todayISO();
     const todayDmgCnt = (state.damagedItems || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso && (canTasks || canAccessGroup(x))).length;
+    const canReviewSug = canTasks || hasPerm('admin_system') || hasPerm('manage_users');
+    const newSugCnt = (state.suggestions || []).filter((x) => (x.status || 'new') === 'new' && (canReviewSug || x.recordedById === currentUser?.id)).length;
 
     mc.innerHTML = `
       <div class="panel" style="margin-bottom:14px">
         <div class="panel-header">
           <div>
-            <h3 class="panel-title">${canTasks ? '15- متابعة الصالة والتوالف' : '15- سجل التوالف'}</h3>
-            <div class="muted" style="font-size:12px">${canTasks ? 'متابعة إنجاز مشرفي الأقسام وأمين المخازن والتشفير اليومي · تصوير وتوثيق التوالف' : 'تصوير الصنف التالف مع العدد وذكر السبب قبل التخلص منه'}</div>
+            <h3 class="panel-title">${canTasks ? '15- متابعة الصالة والتوالف' : '15- سجل التوالف والاقتراحات'}</h3>
+            <div class="muted" style="font-size:12px">${canTasks ? 'متابعة مهام المشرفين والمخزن والتشفير · التوالف · اقتراحات الموظفين' : 'تصوير التوالف وإرسال اقتراحات الموظفين والمشرفين'}</div>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="hm-home-btn">← الرئيسية</button>
         </div>
-        ${canTasks && canDmg ? `
-          <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
-            <div class="sub-tabs" style="margin:0">
-              <button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'tasks' ? 'active' : ''}" data-hm-tab="tasks">المهام والمتابعة اليومية</button>
-              <button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'damages' ? 'active' : ''}" data-hm-tab="damages">سجل التوالف (${fmtNum(todayDmgCnt)} اليوم)</button>
-            </div>
-          </div>` : ''}
+        <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
+          <div class="sub-tabs" style="margin:0">
+            ${canTasks ? `<button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'tasks' ? 'active' : ''}" data-hm-tab="tasks">المهام اليومية</button>` : ''}
+            ${canDmg ? `<button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'damages' ? 'active' : ''}" data-hm-tab="damages">سجل التوالف (${fmtNum(todayDmgCnt)})</button>` : ''}
+            <button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'suggestions' ? 'active' : ''}" data-hm-tab="suggestions">💡 الاقتراحات${newSugCnt ? ` (${fmtNum(newSugCnt)})` : ''}</button>
+          </div>
+        </div>
       </div>
       <div id="hm-body"></div>
     `;
@@ -11866,11 +11913,13 @@
     const body = mc.querySelector('#hm-body');
     const rerender = () => renderHallMonitor(mc);
     if (hallMonitorState.tab === 'damages') return renderDamagedItemsTab(body, rerender);
+    if (hallMonitorState.tab === 'suggestions') return renderSuggestionsTab(body, rerender);
     return renderHallTasksTab(body, rerender);
   }
 
   function renderHallTasksTab(body, rerender) {
     const selDate = hallMonitorState.date || todayISO();
+    const canEditTasks = hasPerm('admin_system') || hasPerm('manage_users');
     const targets = buildHallMonitorTargets();
     const allLogs = state.dailyTaskLogs || [];
     const logsOnDate = allLogs.filter((x) => String(x.date || '').slice(0, 10) === selDate);
@@ -11944,7 +11993,7 @@
             <input type="date" id="hm-date" class="form-control tabular" style="width:auto;height:38px" value="${esc(selDate)}" />
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${hasPerm('admin_system') ? `<button type="button" class="btn btn-outline btn-sm" id="hm-edit-org-btn">✎ تعديل المهام في الهيكل</button>` : ''}
+            ${canEditTasks ? `<button type="button" class="btn btn-orange btn-sm" id="hm-edit-org-btn">✎ تعديل المهام في الهيكل</button>` : ''}
             <button type="button" class="btn btn-outline btn-sm" id="hm-print-btn">🖨 طباعة / PDF تقرير الإنجاز</button>
           </div>
         </div>
@@ -11986,6 +12035,7 @@
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                     <strong style="font-size:15px">${esc(t.roleTitle)}</strong>
                     ${t.groupName ? `<span class="group-badge">${esc(t.groupName)}</span>` : ''}
+                    ${t.hasCustomTasks ? `<span class="badge badge-info">مهام خاصة</span>` : ''}
                     ${dr.savedAt ? `<span class="badge badge-success">محفوظ ✓</span>` : `<span class="badge badge-neutral">بانتظار التقييم</span>`}
                   </div>
                   <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -11993,9 +12043,12 @@
                     <input type="text" list="hm-user-list" class="form-control hm-assignee-input" data-hm-name="${ti}" style="max-width:230px;height:32px;font-size:13px;padding:3px 8px" placeholder="اكتب اسم الموظف..." value="${esc(dr.assigneeName)}" />
                   </div>
                 </div>
-                <div style="text-align:left">
-                  <div class="tabular" style="font-size:22px;font-weight:800;color:${pct === null ? 'var(--text-muted)' : (pct >= 85 ? '#047857' : (pct >= 60 ? '#b45309' : '#b91c1c'))}" data-hm-pct="${ti}">${pct === null ? '—' : `${pct}%`}</div>
-                  <div class="muted" style="font-size:11px">نسبة إنجاز اليوم</div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                  ${canEditTasks ? `<button type="button" class="btn btn-outline btn-xs" data-hm-edit-tasks="${ti}">✎ إضافة / تعديل المهام</button>` : ''}
+                  <div style="text-align:left">
+                    <div class="tabular" style="font-size:22px;font-weight:800;color:${pct === null ? 'var(--text-muted)' : (pct >= 85 ? '#047857' : (pct >= 60 ? '#b45309' : '#b91c1c'))}" data-hm-pct="${ti}">${pct === null ? '—' : `${pct}%`}</div>
+                    <div class="muted" style="font-size:11px">نسبة إنجاز اليوم</div>
+                  </div>
                 </div>
               </div>
 
@@ -12018,7 +12071,8 @@
                             <input type="text" class="hm-reason-input" data-hm-reason="${ti}-${ci}" placeholder="${ch.status === 'partial' ? 'اكتب سبب الإنجاز الجزئي (إجباري) *' : 'اكتب سبب عدم الإنجاز (إجباري) *'}" value="${esc(ch.reason || '')}" />` : ''}
                         </div>`;
                     }).join('')}
-                    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px">
+                      ${canEditTasks ? `<button type="button" class="btn btn-outline btn-sm" data-hm-edit-tasks="${ti}">✎ إضافة / تعديل المهام</button>` : '<span></span>'}
                       <button type="button" class="btn btn-primary btn-sm" data-hm-save="${ti}">💾 حفظ تقييم ${esc(t.roleTitle)}</button>
                     </div>
                   </div>`}
@@ -12064,6 +12118,9 @@
     };
     const editOrgBtn = body.querySelector('#hm-edit-org-btn');
     if (editOrgBtn) editOrgBtn.onclick = () => { adminSysState.tab = 'org'; go('admin-system'); };
+    body.querySelectorAll('[data-hm-edit-tasks]').forEach((b) => {
+      b.onclick = () => openDailyTasksEditorModal(targets[Number(b.dataset.hmEditTasks)], selDate, rerender);
+    });
     const goDc = body.querySelector('#hm-go-dc');
     if (goDc && hasPerm('daily_coding')) goDc.onclick = () => go('daily-coding');
     const goDmg = body.querySelector('#hm-go-dmg');
@@ -12522,6 +12579,531 @@
           <thead><tr><th>#</th><th>الصورة</th><th>التاريخ</th><th>القسم</th><th>الصنف</th><th>العدد</th><th>نوع السبب</th><th>التفصيل</th><th>المسجّل</th></tr></thead>
           <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.photo ? `<img src="${esc(r.photo)}" style="width:52px;height:52px;object-fit:cover;border-radius:4px" />` : '—'}</td><td>${esc(r.date || '')}</td><td>${esc(r.groupName || '')}</td><td><strong>${esc(r.itemName || '')}</strong></td><td><strong>${fmtNum(r.qty)}</strong></td><td>${esc(r.reasonType || '')}</td><td style="text-align:right">${esc(r.reason || '')}</td><td>${esc(r.recordedByName || '')}</td></tr>`).join('')}</tbody>
         </table>`, `كشف التوالف - ${todayISO()}`);
+    };
+  }
+
+  /* ==========================================================================
+     v64: محرر المهام اليومية المباشر + اقتراحات الموظفين والمشرفين
+     ========================================================================== */
+  function openDailyTasksEditorModal(target, selDate, onDone) {
+    if (!target) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const supObj = target.supId ? (state.evalSupervisors || []).find((s) => s.id === target.supId) : null;
+    const canScope = Boolean(supObj);
+    let scope = (supObj && Array.isArray(supObj.dailyTasks) && supObj.dailyTasks.length) ? 'sup' : 'role';
+    let list = (target.tasks || []).slice();
+    const close = () => { root.innerHTML = ''; };
+
+    const draw = () => {
+      const supLabel = supObj ? (supObj.name || 'المشرف') : '';
+      root.innerHTML = `
+        <div class="modal-backdrop" id="tm-bg">
+          <div class="modal dm-modal-box" style="max-width:560px;width:100%">
+            <div class="modal-header">
+              <div>
+                <h3 class="modal-title">✎ إضافة وتعديل المهام اليومية</h3>
+                <div class="muted" style="font-size:12px">${esc(target.roleTitle)}${target.assigneeName ? ` — ${esc(target.assigneeName)}` : ''}</div>
+              </div>
+              <button type="button" class="btn btn-outline btn-xs" id="tm-close">إغلاق</button>
+            </div>
+            <div class="modal-body">
+              ${canScope ? `
+                <div class="tm-scope-bar">
+                  <button type="button" class="btn btn-sm ${scope === 'role' ? 'btn-primary' : 'btn-outline'}" id="tm-scope-role">لكل مشرفي الأقسام</button>
+                  <button type="button" class="btn btn-sm ${scope === 'sup' ? 'btn-primary' : 'btn-outline'}" id="tm-scope-sup">لـ «${esc(supLabel)}» فقط</button>
+                </div>` : ''}
+              <div class="tm-list" id="tm-list">
+                ${list.length === 0
+                  ? `<div class="empty-state" style="padding:12px">لا توجد مهام بعد — أضف أول مهمة بالأسفل.</div>`
+                  : list.map((txt, i) => `
+                    <div class="tm-row">
+                      <span class="tm-idx tabular">${i + 1}</span>
+                      <input type="text" class="form-control" data-tm-inp="${i}" value="${esc(txt)}" placeholder="اكتب نص المهمة..." />
+                      <button type="button" class="btn btn-outline btn-xs tm-move-btn" data-tm-up="${i}" title="تحريك لأعلى" ${i === 0 ? 'disabled' : ''}>↑</button>
+                      <button type="button" class="btn btn-outline btn-xs tm-move-btn" data-tm-dn="${i}" title="تحريك لأسفل" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>
+                      <button type="button" class="btn btn-danger-outline btn-xs tm-move-btn" data-tm-del="${i}" title="حذف المهمة">🗑</button>
+                    </div>`).join('')}
+              </div>
+              <div class="tm-add-bar">
+                <input type="text" id="tm-new-inp" class="form-control" placeholder="اكتب مهمة جديدة ثم اضغط + إضافة..." />
+                <button type="button" class="btn btn-success btn-sm" id="tm-add-btn">+ إضافة</button>
+              </div>
+              ${canScope && scope === 'sup' && supObj && Array.isArray(supObj.dailyTasks) && supObj.dailyTasks.length
+                ? `<div style="margin-top:8px"><button type="button" class="btn btn-outline btn-xs" id="tm-reset-shared">↩ الرجوع إلى المهام المشتركة لكل مشرفي الأقسام</button></div>`
+                : ''}
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+              <button type="button" class="btn btn-outline" id="tm-cancel">إلغاء</button>
+              <button type="button" class="btn btn-primary" id="tm-save">💾 حفظ المهام</button>
+            </div>
+          </div>
+        </div>`;
+
+      root.querySelector('#tm-bg').onclick = (e) => { if (e.target.id === 'tm-bg') close(); };
+      root.querySelector('#tm-close').onclick = close;
+      root.querySelector('#tm-cancel').onclick = close;
+
+      const sRole = root.querySelector('#tm-scope-role');
+      const sSup = root.querySelector('#tm-scope-sup');
+      if (sRole) sRole.onclick = () => { scope = 'role'; draw(); };
+      if (sSup) sSup.onclick = () => { scope = 'sup'; draw(); };
+
+      root.querySelectorAll('[data-tm-inp]').forEach((inp) => {
+        inp.oninput = () => { list[Number(inp.dataset.tmInp)] = inp.value; };
+      });
+      root.querySelectorAll('[data-tm-up]').forEach((b) => {
+        b.onclick = () => {
+          const i = Number(b.dataset.tmUp);
+          if (i <= 0) return;
+          [list[i - 1], list[i]] = [list[i], list[i - 1]];
+          draw();
+        };
+      });
+      root.querySelectorAll('[data-tm-dn]').forEach((b) => {
+        b.onclick = () => {
+          const i = Number(b.dataset.tmDn);
+          if (i >= list.length - 1) return;
+          [list[i], list[i + 1]] = [list[i + 1], list[i]];
+          draw();
+        };
+      });
+      root.querySelectorAll('[data-tm-del]').forEach((b) => {
+        b.onclick = () => {
+          list.splice(Number(b.dataset.tmDel), 1);
+          draw();
+        };
+      });
+
+      const addNew = () => {
+        const inp = root.querySelector('#tm-new-inp');
+        const val = String(inp?.value || '').trim();
+        if (!val) return inp?.focus();
+        list.push(val);
+        draw();
+        const ni = root.querySelector('#tm-new-inp');
+        if (ni) ni.focus();
+      };
+      root.querySelector('#tm-add-btn').onclick = addNew;
+      root.querySelector('#tm-new-inp').onkeydown = (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); addNew(); }
+      };
+
+      const resetBtn = root.querySelector('#tm-reset-shared');
+      if (resetBtn && supObj) resetBtn.onclick = async () => {
+        supObj.dailyTasks = [];
+        supObj.updatedAt = new Date().toISOString();
+        delete hmCardDrafts[`${selDate}__${target.key}`];
+        queueOp(`إرجاع مهام المشرف إلى المشتركة: ${supObj.name}`);
+        await persistState();
+        close();
+        toast(`تم إرجاع مهام «${supObj.name}» إلى المهام المشتركة ✓`, 'success');
+        if (typeof onDone === 'function') onDone();
+      };
+
+      root.querySelector('#tm-save').onclick = async () => {
+        const pendingVal = String(root.querySelector('#tm-new-inp')?.value || '').trim();
+        if (pendingVal) list.push(pendingVal);
+        const cleaned = list.map((x) => String(x || '').trim()).filter(Boolean);
+        if (!cleaned.length) return toast('أضف مهمة واحدة على الأقل قبل الحفظ', 'warning');
+        const now = new Date().toISOString();
+
+        if (canScope && scope === 'sup' && supObj) {
+          supObj.dailyTasks = cleaned;
+          supObj.updatedAt = now;
+          delete hmCardDrafts[`${selDate}__${target.key}`];
+          queueOp(`تحديث مهام المشرف الخاصة: ${supObj.name} (${cleaned.length})`);
+        } else {
+          let pos = target.orgPosId ? state.orgPositions.find((p) => p.id === target.orgPosId) : null;
+          if (!pos) pos = state.orgPositions.find((p) => String(p.title || '').trim() === String(target.roleTitle || '').trim());
+          if (pos) {
+            pos.dailyTasks = cleaned;
+            pos.updatedAt = now;
+          } else {
+            state.orgPositions.push({
+              id: uid('org'),
+              title: target.roleTitle || 'مشرف قسم',
+              groupId: target.groupId || '',
+              groupName: target.groupName || 'صالة البيع',
+              parentId: '',
+              headcount: 1,
+              description: `المهام اليومية لمنصب ${target.roleTitle || 'مشرف قسم'}`,
+              dailyTasks: cleaned,
+              order: state.orgPositions.length + 1,
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+          // Refresh cached drafts for all cards sharing this role on selected date
+          Object.keys(hmCardDrafts).forEach((k) => {
+            if (k.startsWith(`${selDate}__`)) delete hmCardDrafts[k];
+          });
+          queueOp(`تحديث المهام اليومية لمنصب: ${target.roleTitle} (${cleaned.length})`);
+        }
+        await persistState();
+        close();
+        toast(`تم حفظ ${fmtNum(cleaned.length)} مهام يومية ✓`, 'success');
+        if (typeof onDone === 'function') onDone();
+      };
+    };
+    draw();
+  }
+
+  function getSugStatusMeta(key) {
+    return SUGGESTION_STATUSES.find((s) => s.key === key) || SUGGESTION_STATUSES[0];
+  }
+
+  function openQuickSuggestionModal(onDone) {
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    ensureAdminSystemState();
+    const groups = getGroups();
+    const userGroups = getUserAllowedGroups();
+    const defaultGrpId = suggestionDraft.groupId || (userGroups && userGroups[0]) || '';
+    const mySugs = (state.suggestions || []).filter((x) => x.recordedById === currentUser?.id).slice(0, 5);
+    const close = () => { root.innerHTML = ''; };
+
+    root.innerHTML = `
+      <div class="modal-backdrop" id="sgm-bg">
+        <div class="modal dm-modal-box" style="max-width:520px;width:100%">
+          <div class="modal-header">
+            <div>
+              <h3 class="modal-title">💡 اقتراح لتطوير العمل</h3>
+              <div class="muted" style="font-size:12px">شارك فكرتك أو اقتراح موظفك لتصل مباشرة إلى الإدارة ومشرف الصالة</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" id="sgm-close">إغلاق</button>
+          </div>
+          <form id="sgm-form">
+            <div class="modal-body">
+              <div class="form-grid-2">
+                <div class="input-group">
+                  <label for="sgm-name">صاحب الاقتراح *</label>
+                  <input id="sgm-name" class="form-control" value="${esc(suggestionDraft.senderName || currentUser?.name || '')}" placeholder="اسم الموظف أو المشرف" required />
+                </div>
+                <div class="input-group">
+                  <label for="sgm-grp">القسم / المجموعة</label>
+                  <select id="sgm-grp" class="form-control">
+                    <option value="">— عام / كل المركز —</option>
+                    ${groups.map((g) => `<option value="${esc(g.id)}" ${defaultGrpId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="input-group form-full">
+                  <label for="sgm-type">نوع الاقتراح *</label>
+                  <select id="sgm-type" class="form-control">
+                    ${SUGGESTION_TYPES.map((t) => `<option value="${esc(t)}" ${suggestionDraft.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="input-group form-full">
+                  <label for="sgm-text">نص الاقتراح *</label>
+                  <textarea id="sgm-text" class="form-control" rows="4" placeholder="اشرح اقتراحك بوضوح وكيف يساعد في تحسين العمل أو تقليل التالف..." required>${esc(suggestionDraft.text || '')}</textarea>
+                </div>
+              </div>
+              ${mySugs.length ? `
+                <div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border)">
+                  <div style="font-size:12px;font-weight:800;color:var(--text-secondary);margin-bottom:6px">آخر اقتراحاتك وحالتها:</div>
+                  <div style="display:flex;flex-direction:column;gap:6px">
+                    ${mySugs.map((s) => {
+                      const sm = getSugStatusMeta(s.status);
+                      return `<div style="padding:7px 9px;border-radius:9px;border:1px solid var(--border);background:#fcfcfd;font-size:12px">
+                        <div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:2px">
+                          <strong>${esc(s.type || '')}</strong>
+                          <span class="badge ${sm.cls}">${esc(sm.label)}</span>
+                        </div>
+                        <div style="color:var(--ink-900)">${esc(s.text)}</div>
+                        ${s.adminReply ? `<div class="sug-reply-box" style="margin-top:5px"><strong>رد الإدارة:</strong> ${esc(s.adminReply)}</div>` : ''}
+                      </div>`;
+                    }).join('')}
+                  </div>
+                </div>` : ''}
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn btn-outline" id="sgm-cancel">إلغاء</button>
+              <button type="submit" class="btn btn-primary">💡 إرسال الاقتراح</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+
+    root.querySelector('#sgm-bg').onclick = (e) => { if (e.target.id === 'sgm-bg') close(); };
+    root.querySelector('#sgm-close').onclick = close;
+    root.querySelector('#sgm-cancel').onclick = close;
+    root.querySelector('#sgm-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const senderName = root.querySelector('#sgm-name').value.trim();
+      const text = root.querySelector('#sgm-text').value.trim();
+      if (!senderName || !text) return toast('أدخل اسم صاحب الاقتراح ونص الاقتراح', 'warning');
+      const grp = getGroupById(root.querySelector('#sgm-grp').value);
+      const type = root.querySelector('#sgm-type').value || SUGGESTION_TYPES[0];
+      const now = new Date().toISOString();
+      state.suggestions.unshift({
+        id: uid('sug'),
+        date: todayISO(),
+        senderName,
+        groupId: grp ? grp.id : '',
+        groupName: grp ? grp.name : 'عام',
+        type,
+        text,
+        status: 'new',
+        adminReply: '',
+        repliedByName: '',
+        recordedById: currentUser?.id || '',
+        recordedByName: currentUser?.name || '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      suggestionDraft.text = '';
+      queueOp(`اقتراح جديد من: ${senderName} (${type})`);
+      await persistState();
+      close();
+      toast('شكراً لك — تم إرسال اقتراحك للإدارة ✓', 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function openSuggestionReviewModal(sugId, onDone) {
+    const rec = (state.suggestions || []).find((x) => x.id === sugId);
+    if (!rec) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const close = () => { root.innerHTML = ''; };
+    root.innerHTML = `
+      <div class="modal-backdrop" id="sgr-bg">
+        <div class="modal dm-modal-box" style="max-width:500px;width:100%">
+          <div class="modal-header">
+            <h3 class="modal-title">متابعة والرد على الاقتراح</h3>
+            <button type="button" class="btn btn-outline btn-xs" id="sgr-close">إغلاق</button>
+          </div>
+          <form id="sgr-form">
+            <div class="modal-body">
+              <div style="padding:10px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);margin-bottom:12px">
+                <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px"><strong>${esc(rec.senderName)}</strong> · ${esc(rec.groupName || 'عام')} · ${esc(rec.type || '')} · ${esc(rec.date || '')}</div>
+                <div class="sug-text">${esc(rec.text)}</div>
+              </div>
+              <div class="input-group" style="margin-bottom:10px">
+                <label for="sgr-status">حالة الاقتراح</label>
+                <select id="sgr-status" class="form-control">
+                  ${SUGGESTION_STATUSES.map((s) => `<option value="${esc(s.key)}" ${(rec.status || 'new') === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="sgr-reply">رد الإدارة / مشرف الصالة</label>
+                <textarea id="sgr-reply" class="form-control" rows="3" placeholder="اكتب الرد أو خطة التنفيذ ليراه صاحب الاقتراح...">${esc(rec.adminReply || '')}</textarea>
+              </div>
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn btn-outline" id="sgr-cancel">إلغاء</button>
+              <button type="submit" class="btn btn-primary">حفظ الرد والحالة</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    root.querySelector('#sgr-bg').onclick = (e) => { if (e.target.id === 'sgr-bg') close(); };
+    root.querySelector('#sgr-close').onclick = close;
+    root.querySelector('#sgr-cancel').onclick = close;
+    root.querySelector('#sgr-form').onsubmit = async (e) => {
+      e.preventDefault();
+      rec.status = root.querySelector('#sgr-status').value;
+      rec.adminReply = root.querySelector('#sgr-reply').value.trim();
+      rec.repliedByName = currentUser?.name || '';
+      rec.updatedAt = new Date().toISOString();
+      queueOp(`تحديث حالة اقتراح: ${rec.senderName}`);
+      await persistState();
+      close();
+      toast('تم حفظ الرد وتحديث حالة الاقتراح ✓', 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function renderSuggestionsTab(body, rerender) {
+    const canReview = hasPerm('tasks_monitor') || hasPerm('admin_system') || hasPerm('manage_users');
+    const groups = getGroups();
+    if (!suggestionDraft.senderName) suggestionDraft.senderName = currentUser?.name || '';
+    const allRecs = (state.suggestions || []).filter((x) => canReview || x.recordedById === currentUser?.id)
+      .slice()
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+    const newCnt = allRecs.filter((x) => (x.status || 'new') === 'new').length;
+    const revCnt = allRecs.filter((x) => x.status === 'review').length;
+    const appCnt = allRecs.filter((x) => x.status === 'approved').length;
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">+ إضافة اقتراح جديد (موظف أو مشرف)</h3>
+          <span class="badge badge-info">تصل مباشرة للإدارة ومشرف الصالة</span>
+        </div>
+        <div class="panel-body">
+          <form id="sug-form">
+            <div class="form-grid-3">
+              <div class="input-group">
+                <label for="sug-name">صاحب الاقتراح *</label>
+                <input id="sug-name" class="form-control" value="${esc(suggestionDraft.senderName)}" placeholder="اسم الموظف أو المشرف" required />
+              </div>
+              <div class="input-group">
+                <label for="sug-grp">القسم / المجموعة</label>
+                <select id="sug-grp" class="form-control">
+                  <option value="">— عام / كل المركز —</option>
+                  ${groups.map((g) => `<option value="${esc(g.id)}" ${suggestionDraft.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="sug-type">تصنيف الاقتراح *</label>
+                <select id="sug-type" class="form-control">
+                  ${SUGGESTION_TYPES.map((t) => `<option value="${esc(t)}" ${suggestionDraft.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="input-group form-full">
+                <label for="sug-text">نص الاقتراح *</label>
+                <textarea id="sug-text" class="form-control" rows="3" placeholder="اكتب الفكرة أو الاقتراح لتحسين العمل أو تقليل التالف أو خدمة الزبائن..." required>${esc(suggestionDraft.text)}</textarea>
+              </div>
+              <div class="input-group">
+                <button type="submit" class="btn btn-primary" style="height:44px">💡 حفظ وإرسال الاقتراح</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="adm-kpi-grid">
+        <div class="adm-kpi-card warn" style="cursor:default"><small>اقتراحات جديدة</small><strong class="tabular">${fmtNum(newCnt)}</strong><span>بانتظار المراجعة</span></div>
+        <div class="adm-kpi-card info" style="cursor:default"><small>قيد الدراسة</small><strong class="tabular">${fmtNum(revCnt)}</strong><span>جاري التقييم</span></div>
+        <div class="adm-kpi-card good" style="cursor:default"><small>تم الاعتماد</small><strong class="tabular">${fmtNum(appCnt)}</strong><span>أفكار مقبولة</span></div>
+        <div class="adm-kpi-card" style="cursor:default"><small>الإجمالي</small><strong class="tabular">${fmtNum(allRecs.length)}</strong><span>${canReview ? 'جميع الاقتراحات' : 'اقتراحاتك فقط'}</span></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">${canReview ? 'قائمة اقتراحات الموظفين والمشرفين' : 'اقتراحاتي وردود الإدارة'}</h3>
+          ${canReview ? `<button type="button" class="btn btn-outline btn-sm" id="sug-print-btn">🖨 طباعة / PDF الاقتراحات</button>` : ''}
+        </div>
+        <div class="panel-body">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px">
+            <select id="sug-fst" class="form-control" style="width:auto;height:36px;padding:4px 8px">
+              <option value="all">كل الحالات</option>
+              ${SUGGESTION_STATUSES.map((s) => `<option value="${esc(s.key)}" ${hallMonitorState.sugStatus === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
+            </select>
+            <select id="sug-ftype" class="form-control" style="width:auto;height:36px;padding:4px 8px">
+              <option value="all">كل التصنيفات</option>
+              ${SUGGESTION_TYPES.map((t) => `<option value="${esc(t)}" ${hallMonitorState.sugType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+            </select>
+            <input id="sug-search" class="form-control" style="flex:1;min-width:170px;height:36px" placeholder="بحث بالاسم أو نص الاقتراح..." value="${esc(hallMonitorState.sugQ)}" />
+          </div>
+          <div id="sug-results-host"></div>
+        </div>
+      </div>
+    `;
+
+    const getFiltered = () => {
+      const q = (hallMonitorState.sugQ || '').trim().toLowerCase();
+      return allRecs.filter((r) => {
+        if (hallMonitorState.sugStatus !== 'all' && (r.status || 'new') !== hallMonitorState.sugStatus) return false;
+        if (hallMonitorState.sugType !== 'all' && r.type !== hallMonitorState.sugType) return false;
+        if (q) {
+          const hay = `${r.senderName || ''} ${r.groupName || ''} ${r.type || ''} ${r.text || ''} ${r.adminReply || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    };
+
+    const drawResults = () => {
+      const host = body.querySelector('#sug-results-host');
+      const rows = getFiltered();
+      host.innerHTML = !rows.length
+        ? `<div class="empty-state">لا توجد اقتراحات مطابقة حالياً.</div>`
+        : `<div class="sug-list">
+            ${rows.map((r) => {
+              const st = getSugStatusMeta(r.status || 'new');
+              const canDel = canReview || r.recordedById === currentUser?.id;
+              return `
+                <div class="sug-card st-${esc(r.status || 'new')}">
+                  <div class="sug-head">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <strong style="font-size:14.5px">${esc(r.senderName || '—')}</strong>
+                      <span class="group-badge">${esc(r.groupName || 'عام')}</span>
+                      <span class="badge badge-neutral">${esc(r.type || '')}</span>
+                      <span class="badge ${st.cls}">${esc(st.label)}</span>
+                    </div>
+                    <span class="muted tabular" style="font-size:11.5px">${esc(r.date || '')}</span>
+                  </div>
+                  <div class="sug-text">${esc(r.text || '')}</div>
+                  ${r.adminReply ? `<div class="sug-reply-box"><strong>رد الإدارة${r.repliedByName ? ` (${esc(r.repliedByName)})` : ''}:</strong> ${esc(r.adminReply)}</div>` : ''}
+                  <div style="display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:8px">
+                    ${canReview ? `<button type="button" class="btn btn-primary btn-xs" data-sug-rev="${esc(r.id)}">✎ رد / تغيير الحالة</button>` : ''}
+                    ${canDel ? `<button type="button" class="btn btn-danger-outline btn-xs" data-sug-del="${esc(r.id)}">🗑 حذف</button>` : ''}
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>`;
+
+      host.querySelectorAll('[data-sug-rev]').forEach((b) => {
+        b.onclick = () => openSuggestionReviewModal(b.dataset.sugRev, rerender);
+      });
+      host.querySelectorAll('[data-sug-del]').forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.sugDel;
+          const rec = state.suggestions.find((x) => x.id === id);
+          if (!rec || !confirm(`هل تريد حذف اقتراح «${rec.senderName}»؟`)) return;
+          if (!state.deletedSuggestionIds.includes(id)) state.deletedSuggestionIds.push(id);
+          state.suggestions = state.suggestions.filter((x) => x.id !== id);
+          queueOp(`حذف اقتراح: ${rec.senderName}`);
+          await persistState();
+          toast('تم حذف الاقتراح', 'warning');
+          rerender();
+        };
+      });
+    };
+
+    drawResults();
+    body.querySelector('#sug-name').oninput = (e) => { suggestionDraft.senderName = e.target.value; };
+    body.querySelector('#sug-grp').onchange = (e) => { suggestionDraft.groupId = e.target.value; };
+    body.querySelector('#sug-type').onchange = (e) => { suggestionDraft.type = e.target.value; };
+    body.querySelector('#sug-text').oninput = (e) => { suggestionDraft.text = e.target.value; };
+    body.querySelector('#sug-fst').onchange = (e) => { hallMonitorState.sugStatus = e.target.value; drawResults(); };
+    body.querySelector('#sug-ftype').onchange = (e) => { hallMonitorState.sugType = e.target.value; drawResults(); };
+    body.querySelector('#sug-search').oninput = (e) => { hallMonitorState.sugQ = e.target.value; drawResults(); };
+
+    body.querySelector('#sug-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const senderName = (suggestionDraft.senderName || '').trim();
+      const text = (suggestionDraft.text || '').trim();
+      if (!senderName) { toast('أدخل اسم صاحب الاقتراح', 'warning'); return body.querySelector('#sug-name').focus(); }
+      if (!text) { toast('اكتب نص الاقتراح', 'warning'); return body.querySelector('#sug-text').focus(); }
+      const grp = getGroupById(suggestionDraft.groupId);
+      const now = new Date().toISOString();
+      state.suggestions.unshift({
+        id: uid('sug'),
+        date: todayISO(),
+        senderName,
+        groupId: grp ? grp.id : '',
+        groupName: grp ? grp.name : 'عام',
+        type: suggestionDraft.type || SUGGESTION_TYPES[0],
+        text,
+        status: 'new',
+        adminReply: '',
+        repliedByName: '',
+        recordedById: currentUser?.id || '',
+        recordedByName: currentUser?.name || '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      suggestionDraft.text = '';
+      queueOp(`اقتراح جديد من: ${senderName}`);
+      await persistState();
+      toast('تم حفظ وإرسال الاقتراح بنجاح ✓', 'success');
+      rerender();
+    };
+
+    const printBtn = body.querySelector('#sug-print-btn');
+    if (printBtn) printBtn.onclick = () => {
+      const rows = getFiltered();
+      if (!rows.length) return toast('لا توجد اقتراحات للطباعة', 'warning');
+      printHTML(`
+        ${pdfHead('كشف اقتراحات الموظفين والمشرفين')}
+        <table class="pdf-tbl">
+          <thead><tr><th>#</th><th>التاريخ</th><th>الاسم</th><th>القسم</th><th>التصنيف</th><th>الاقتراح</th><th>الحالة</th><th>رد الإدارة</th></tr></thead>
+          <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.date || '')}</td><td><strong>${esc(r.senderName || '')}</strong></td><td>${esc(r.groupName || '')}</td><td>${esc(r.type || '')}</td><td style="text-align:right">${esc(r.text || '')}</td><td>${esc(getSugStatusMeta(r.status).label)}</td><td style="text-align:right">${esc(r.adminReply || '—')}</td></tr>`).join('')}</tbody>
+        </table>`, `اقتراحات الموظفين - ${todayISO()}`);
     };
   }
 
