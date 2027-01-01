@@ -143,6 +143,8 @@ function mergeSnapshots(serverSnap, localSnap) {
   const deletedEvalEmpIds = unionIds('deletedEvalEmpIds');
   const deletedEvalCritIds = unionIds('deletedEvalCritIds');
   const deletedEvalIds = unionIds('deletedEvalIds');
+  const deletedOrgPosIds = unionIds('deletedOrgPosIds');
+  const deletedDailyCodingIds = unionIds('deletedDailyCodingIds');
 
   const sClean = String(serverSnap.cleanStartAt || '');
   const lClean = String(localSnap.cleanStartAt || '');
@@ -173,6 +175,10 @@ function mergeSnapshots(serverSnap, localSnap) {
     .sort((x, y) => (Number(x.order || 0) - Number(y.order || 0)) || String(x.createdAt || '').localeCompare(String(y.createdAt || '')));
   const mergedEvaluations = mergeById(serverSnap.evaluations, localSnap.evaluations, deletedEvalIds)
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
+  const mergedOrgPositions = mergeById(serverSnap.orgPositions, localSnap.orgPositions, deletedOrgPosIds)
+    .sort((x, y) => (Number(x.order || 0) - Number(y.order || 0)) || String(x.createdAt || '').localeCompare(String(y.createdAt || '')));
+  const mergedDailyCodings = mergeById(serverSnap.dailyCodings, localSnap.dailyCodings, deletedDailyCodingIds)
+    .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
   const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
   const recTotals = new Map();
@@ -215,6 +221,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     deletedEvalEmpIds,
     deletedEvalCritIds,
     deletedEvalIds,
+    deletedOrgPosIds,
+    deletedDailyCodingIds,
     cleanStartAt,
     forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
     forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -232,6 +240,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     evalEmployees: mergedEvalEmployees,
     evalCriteria: mergedEvalCriteria,
     evaluations: mergedEvaluations,
+    orgPositions: mergedOrgPositions,
+    dailyCodings: mergedDailyCodings,
   };
 }
 

@@ -3063,3 +3063,92 @@ tbody tr:hover { background: #fbf8f8; }
   .dm-modal-box { max-width: 100% !important; width: 100% !important; margin: 0; }
   .modal-header h3 { font-size: 14.5px; }
 }
+
+/* ---------- v61: 13- إدارة النظام ---------- */
+.adm-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.adm-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1.5px solid var(--border);
+  border-right: 4px solid var(--brand-red);
+  box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+.adm-kpi-card:hover { transform: translateY(-1px); box-shadow: 0 10px 22px -12px rgba(15, 23, 42, 0.32); }
+.adm-kpi-card.good { border-right-color: #059669; }
+.adm-kpi-card.warn { border-right-color: var(--brand-orange); }
+.adm-kpi-card.info { border-right-color: #2563eb; }
+.adm-kpi-card small { font-size: 12px; font-weight: 700; color: var(--text-muted); }
+.adm-kpi-card strong { font-size: 26px; font-weight: 800; color: var(--ink-900); line-height: 1.2; }
+.adm-kpi-card span { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); }
+.adm-two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 12px;
+}
+.adm-rank-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: #fffafa;
+  border: 1px solid var(--border);
+}
+.adm-rank-medal { font-size: 22px; line-height: 1; }
+.adm-sub-box {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #fffefe;
+}
+.adm-sub-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-900);
+  margin-bottom: 8px;
+}
+.org-tree-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.org-node-card {
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: #fffefe;
+  border: 1.5px solid var(--border);
+  border-right: 4px solid var(--brand-red);
+}
+.org-node-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.org-node-desc {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+@media (max-width: 640px) {
+  .adm-kpi-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .adm-kpi-card { padding: 11px 12px; }
+  .adm-kpi-card strong { font-size: 21px; }
+  .org-node-card { margin-right: 0 !important; }
+}
+

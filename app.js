@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 60;
+  const APP_VERSION = 61;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -40,6 +40,8 @@
     { key: 'admin_messages', label: 'رسائل الإدارة (إرسال ومتابعة)' },
     { key: 'eval_supervise', label: 'تقييم الأداء وإضافة موظفي القسم (مشرف)' },
     { key: 'eval_admin', label: 'لوحة تحكم تقييم الأداء' },
+    { key: 'daily_coding', label: 'تسجيل تشفير اليومية (مشرف الأجر اليومي)' },
+    { key: 'admin_system', label: 'إدارة النظام (الشاشة الإدارية)' },
     { key: 'delete_records', label: 'حذف الفواتير والمردودات والسجلات', sensitive: true },
     { key: 'manage_users', label: 'إدارة المستخدمين' },
   ];
@@ -112,6 +114,10 @@
       deletedReturnIds: [],
       deletedReceiptIds: [],
       deletedItemIds: [],
+      orgPositions: [],
+      dailyCodings: [],
+      deletedOrgPosIds: [],
+      deletedDailyCodingIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -552,6 +558,8 @@
     if (k === 'admin_messages') return perms.includes('admin_messages') || perms.includes('manage_users');
     if (k === 'eval_supervise') return userHasEvalSupervise(currentUser, perms);
     if (k === 'eval_admin') return perms.includes('eval_admin') || perms.includes('manage_users');
+    if (k === 'admin_system') return perms.includes('admin_system') || perms.includes('manage_users');
+    if (k === 'daily_coding') return perms.includes('daily_coding') || perms.includes('admin_system') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
   };
@@ -672,6 +680,8 @@
       deletedEvalEmpIds: state.deletedEvalEmpIds || [],
       deletedEvalCritIds: state.deletedEvalCritIds || [],
       deletedEvalIds: state.deletedEvalIds || [],
+      deletedOrgPosIds: state.deletedOrgPosIds || [],
+      deletedDailyCodingIds: state.deletedDailyCodingIds || [],
       cleanStartAt: state.cleanStartAt || '',
       forceUpdateAt: state.forceUpdateAt || '',
       forceUpdateNonce: state.forceUpdateNonce || '',
@@ -689,6 +699,8 @@
       evalEmployees: state.evalEmployees || [],
       evalCriteria: state.evalCriteria || [],
       evaluations: state.evaluations || [],
+      orgPositions: state.orgPositions || [],
+      dailyCodings: state.dailyCodings || [],
     };
   }
 
@@ -710,6 +722,8 @@
     const deletedEvalEmpIds = [...new Set([...(serverSnap.deletedEvalEmpIds || []), ...(localSnap.deletedEvalEmpIds || [])])];
     const deletedEvalCritIds = [...new Set([...(serverSnap.deletedEvalCritIds || []), ...(localSnap.deletedEvalCritIds || [])])];
     const deletedEvalIds = [...new Set([...(serverSnap.deletedEvalIds || []), ...(localSnap.deletedEvalIds || [])])];
+    const deletedOrgPosIds = [...new Set([...(serverSnap.deletedOrgPosIds || []), ...(localSnap.deletedOrgPosIds || [])])];
+    const deletedDailyCodingIds = [...new Set([...(serverSnap.deletedDailyCodingIds || []), ...(localSnap.deletedDailyCodingIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -739,6 +753,10 @@
       .sort((x, y) => (Number(x.order || 0) - Number(y.order || 0)) || String(x.createdAt || '').localeCompare(String(y.createdAt || '')));
     const mergedEvaluations = mergeById(serverSnap.evaluations, localSnap.evaluations, deletedEvalIds)
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
+    const mergedOrgPositions = mergeById(serverSnap.orgPositions, localSnap.orgPositions, deletedOrgPosIds)
+      .sort((x, y) => (Number(x.order || 0) - Number(y.order || 0)) || String(x.createdAt || '').localeCompare(String(y.createdAt || '')));
+    const mergedDailyCodings = mergeById(serverSnap.dailyCodings, localSnap.dailyCodings, deletedDailyCodingIds)
+      .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
     const recTotals = new Map();
@@ -781,6 +799,8 @@
       deletedEvalEmpIds,
       deletedEvalCritIds,
       deletedEvalIds,
+      deletedOrgPosIds,
+      deletedDailyCodingIds,
       cleanStartAt,
       forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
       forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -798,6 +818,8 @@
       evalEmployees: mergedEvalEmployees,
       evalCriteria: mergedEvalCriteria,
       evaluations: mergedEvaluations,
+      orgPositions: mergedOrgPositions,
+      dailyCodings: mergedDailyCodings,
     };
   }
 
@@ -819,6 +841,8 @@
     if (Array.isArray(snap.deletedEvalEmpIds)) state.deletedEvalEmpIds = snap.deletedEvalEmpIds;
     if (Array.isArray(snap.deletedEvalCritIds)) state.deletedEvalCritIds = snap.deletedEvalCritIds;
     if (Array.isArray(snap.deletedEvalIds)) state.deletedEvalIds = snap.deletedEvalIds;
+    if (Array.isArray(snap.deletedOrgPosIds)) state.deletedOrgPosIds = snap.deletedOrgPosIds;
+    if (Array.isArray(snap.deletedDailyCodingIds)) state.deletedDailyCodingIds = snap.deletedDailyCodingIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (snap.forceUpdateAt && String(snap.forceUpdateAt) >= String(state.forceUpdateAt || '')) {
       state.forceUpdateAt = snap.forceUpdateAt;
@@ -838,6 +862,8 @@
     if (Array.isArray(snap.evalEmployees)) state.evalEmployees = snap.evalEmployees;
     if (Array.isArray(snap.evalCriteria)) state.evalCriteria = snap.evalCriteria;
     if (Array.isArray(snap.evaluations)) state.evaluations = snap.evaluations;
+    if (Array.isArray(snap.orgPositions)) state.orgPositions = snap.orgPositions;
+    if (Array.isArray(snap.dailyCodings)) state.dailyCodings = snap.dailyCodings;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -1026,7 +1052,7 @@
   function isEditingForm() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
-    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'item-photography' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
+    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'item-photography' || activeView === 'admin-system' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
   }
 
   let syncInFlight = false;
@@ -1093,13 +1119,14 @@
           const evSig = () => JSON.stringify({ c: state.evalConfig, s: (state.evalSupervisors || []).length, e: (state.evalEmployees || []).length, cr: (state.evalCriteria || []).map((x) => `${x.id}:${x.name}`).join('|'), ev: (state.evaluations || []).map((x) => `${x.id}:${x.totalScore}:${x.updatedAt || ''}`).join('|') });
           const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.empFingerprint || ''}:${x.rejectNote || ''}:${x.printCount || 0}:${x.totalCopiesPrinted || 0}:${x.photo ? 1 : 0}:${x.updatedAt || ''}`).join('|');
           const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
+          const admSig = () => JSON.stringify({ op: (state.orgPositions || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|'), dc: (state.dailyCodings || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), ee: (state.evalEmployees || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|') });
           const prevUnreadIds = currentUser ? new Set((state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser)).map((m) => m.id)) : new Set();
-          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), c: state.cleanStartAt || '' });
+          const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), ad: admSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
           preferCloudPhotos(merged, serverSnap);
           applyMergedSnapshot(merged);
           await persistState();
-          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), c: state.cleanStartAt || '' });
+          const afterStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), ad: admSig(), c: state.cleanStartAt || '' });
           if (typeof starsDisplayActive !== 'undefined' && starsDisplayActive && beforeStr !== afterStr) {
             renderStarsDisplayContent();
           }
@@ -1378,6 +1405,7 @@
     'admin-messages': '10- رسائل الإدارة',
     'eval-hub': '11- تقييم الأداء',
     'item-photography': '12- تصوير الأصناف',
+    'admin-system': '13- إدارة النظام',
   };
 
   function detectDeviceLabel() {
@@ -1794,10 +1822,29 @@
     msg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
     camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+    building: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9" y2="6.01"/><line x1="15" y1="6" x2="15" y2="6.01"/><line x1="9" y1="10" x2="9" y2="10.01"/><line x1="15" y1="10" x2="15" y2="10.01"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><path d="M9 22v-4h6v4"/></svg>',
   };
 
   const photoHubState = { tab: 'pending', q: '', openedId: null };
   const photoItemDraft = { itemNo: '1', name: '', qty: '', cost: '', groupId: '', photo: '' };
+  const adminSysState = {
+    tab: 'dashboard', // dashboard | staff | org | daily-coding
+    staffQ: '',
+    staffGroup: 'all',
+    staffStatus: 'all',
+    dcFrom: todayISO(),
+    dcTo: todayISO(),
+    dcSup: 'all',
+    dcQ: '',
+    dcPreset: 'today', // today | week | month | all | custom
+  };
+  const dailyCodingDraft = {
+    supervisorName: '',
+    date: todayISO(),
+    workerName: '',
+    itemName: '',
+    qty: '',
+  };
 
   let usersPermsTab = 'users'; // users | permissions
   let opsMenuOpen = false;
@@ -1887,6 +1934,9 @@
     if (hasPerm('item_photography')) {
       const photoPendCnt = countPendingPhotoInvoices();
       tabs.push({ id: 'item-photography', label: photoPendCnt > 0 ? `12- تصوير الأصناف (${photoPendCnt})` : '12- تصوير الأصناف', icon: OPS_ICONS.camera, active: activeView === 'item-photography' });
+    }
+    if (hasPerm('admin_system') || hasPerm('daily_coding')) {
+      tabs.push({ id: 'admin-system', label: hasPerm('admin_system') ? '13- إدارة النظام' : '13- تشفير اليومية', icon: OPS_ICONS.building, active: activeView === 'admin-system' });
     }
 
     nav.classList.remove('hidden');
@@ -2486,6 +2536,7 @@
     if (activeView === 'admin-messages') return renderAdminMessages(mc);
     if (activeView === 'eval-hub') return renderEvalHub(mc);
     if (activeView === 'item-photography') return renderItemPhotography(mc);
+    if (activeView === 'admin-system') return renderAdminSystem(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -2516,6 +2567,12 @@
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('item_photography')) {
       activePerms.push('item_photography');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('admin_system')) {
+      activePerms.push('admin_system');
+    }
+    if (editingUser && (rawPerms.includes('manage_users') || rawPerms.includes('admin_system')) && !activePerms.includes('daily_coding')) {
+      activePerms.push('daily_coding');
     }
 
     mc.innerHTML = `
@@ -3381,6 +3438,19 @@
     if (hasPerm('item_photography')) {
       const photoPendCnt = countPendingPhotoInvoices();
       items.push({ num: '12', id: 'item-photography', title: 'تصوير الأصناف', sub: 'استلام الفواتير وتصوير أصنافها', icon: OPS_ICONS.camera, color: 'purple', badge: photoPendCnt > 0 ? photoPendCnt : 0, danger: photoPendCnt > 0 });
+    }
+    if (hasPerm('admin_system') || hasPerm('daily_coding')) {
+      const todayIso = todayISO();
+      const todayPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso).reduce((s, x) => s + Number(x.qty || 0), 0);
+      items.push({
+        num: '13',
+        id: 'admin-system',
+        title: hasPerm('admin_system') ? 'إدارة النظام' : 'تشفير اليومية',
+        sub: hasPerm('admin_system') ? 'لوحة المركز · الموظفون · الهيكل · تشفير اليومية' : 'تسجيل إنجاز موظفي الأجر اليومي',
+        icon: OPS_ICONS.building,
+        color: 'slate',
+        badge: todayPcs > 0 ? todayPcs : 0,
+      });
     }
 
     if (!items.length) {
@@ -10431,6 +10501,959 @@
     renderMain();
     updateNetUI();
     setTimeout(() => maybeSendDailyBrowserReminder(), 700);
+  }
+
+  /* ==========================================================================
+     v61: 13- إدارة النظام (لوحة المركز · بيانات الموظفين · الهيكل والوصف · تشفير اليومية)
+     ========================================================================== */
+  function ensureAdminSystemState() {
+    ensureEvalState();
+    if (!Array.isArray(state.orgPositions)) state.orgPositions = [];
+    if (!Array.isArray(state.dailyCodings)) state.dailyCodings = [];
+    if (!Array.isArray(state.deletedOrgPosIds)) state.deletedOrgPosIds = [];
+    if (!Array.isArray(state.deletedDailyCodingIds)) state.deletedDailyCodingIds = [];
+  }
+
+  function getStaffStatusMeta(e) {
+    const st = e?.empStatus || (e?.active === false ? 'stopped' : 'active');
+    if (st === 'stopped' || e?.active === false) return { key: 'stopped', label: 'موقوف', cls: 'badge-red' };
+    if (st === 'leave') return { key: 'leave', label: 'إجازة', cls: 'badge-warning' };
+    return { key: 'active', label: 'نشط', cls: 'badge-success' };
+  }
+
+  function applyDcPreset(preset) {
+    const today = todayISO();
+    adminSysState.dcPreset = preset;
+    if (preset === 'today') {
+      adminSysState.dcFrom = today;
+      adminSysState.dcTo = today;
+    } else if (preset === 'week') {
+      const win = getEvalPeriodWindow();
+      const d = new Date();
+      const satOff = (d.getDay() + 1) % 7;
+      const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - satOff);
+      const p = (v) => String(v).padStart(2, '0');
+      adminSysState.dcFrom = win.period === 'weekly'
+        ? win.startISO
+        : `${start.getFullYear()}-${p(start.getMonth() + 1)}-${p(start.getDate())}`;
+      adminSysState.dcTo = today;
+    } else if (preset === 'month') {
+      adminSysState.dcFrom = `${today.slice(0, 7)}-01`;
+      adminSysState.dcTo = today;
+    } else if (preset === 'all') {
+      adminSysState.dcFrom = '';
+      adminSysState.dcTo = '';
+    }
+  }
+
+  function renderAdminSystem(mc) {
+    const canAdmin = hasPerm('admin_system');
+    const canDc = hasPerm('daily_coding');
+    if (!canAdmin && !canDc) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى شاشة «13- إدارة النظام».</div>`;
+      return;
+    }
+    ensureAdminSystemState();
+    if (!canAdmin) adminSysState.tab = 'daily-coding';
+    else if (!['dashboard', 'staff', 'org', 'daily-coding'].includes(adminSysState.tab)) adminSysState.tab = 'dashboard';
+
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">${canAdmin ? '13- إدارة النظام' : '13- تشفير اليومية'}</h3>
+            <div class="muted" style="font-size:12px">${canAdmin ? 'المركز الإداري الموحّد: لوحة القيادة · بيانات الموظفين · الهيكل والوصف · تشفير اليومية' : 'تسجيل ومتابعة إنجاز موظفي الأجر اليومي في تشفير البضائع'}</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="adm-home-btn">← الرئيسية</button>
+        </div>
+        ${canAdmin ? `
+          <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
+            <div class="sub-tabs" style="margin:0">
+              <button type="button" class="sub-tab-btn ${adminSysState.tab === 'dashboard' ? 'active' : ''}" data-adm-tab="dashboard">لوحة قيادة المركز</button>
+              <button type="button" class="sub-tab-btn ${adminSysState.tab === 'staff' ? 'active' : ''}" data-adm-tab="staff">بيانات الموظفين (${fmtNum(state.evalEmployees.length)})</button>
+              <button type="button" class="sub-tab-btn ${adminSysState.tab === 'org' ? 'active' : ''}" data-adm-tab="org">الهيكل والوصف الوظيفي (${fmtNum(state.orgPositions.length)})</button>
+              <button type="button" class="sub-tab-btn ${adminSysState.tab === 'daily-coding' ? 'active' : ''}" data-adm-tab="daily-coding">تشفير اليومية (${fmtNum(state.dailyCodings.length)})</button>
+            </div>
+          </div>` : ''}
+      </div>
+      <div id="adm-body"></div>
+    `;
+
+    mc.querySelector('#adm-home-btn').onclick = () => go('home');
+    mc.querySelectorAll('[data-adm-tab]').forEach((b) => {
+      b.onclick = () => {
+        adminSysState.tab = b.dataset.admTab;
+        renderAdminSystem(mc);
+      };
+    });
+
+    const body = mc.querySelector('#adm-body');
+    if (adminSysState.tab === 'dashboard' && canAdmin) return renderAdminDashboardTab(body, mc);
+    if (adminSysState.tab === 'staff' && canAdmin) return renderAdminStaffTab(body, mc);
+    if (adminSysState.tab === 'org' && canAdmin) return renderAdminOrgTab(body, mc);
+    return renderAdminDailyCodingTab(body, mc);
+  }
+
+  function renderAdminDashboardTab(body, hubMc) {
+    const today = todayISO();
+    const monthPrefix = today.slice(0, 7);
+    const staffAll = state.evalEmployees || [];
+    const activeStaffCnt = staffAll.filter((e) => getStaffStatusMeta(e).key === 'active').length;
+    const leaveStaffCnt = staffAll.filter((e) => getStaffStatusMeta(e).key === 'leave').length;
+    const pendInvCnt = (state.invoices || []).filter((i) => invStatus(i) === 'pending').length;
+    const pendPhotoCnt = countPendingPhotoInvoices();
+    const pendEntryCnt = (state.invoices || []).filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending').length;
+    const openReqCnt = (state.requestedItems || []).filter((q) => q.status !== 'done' && q.status !== 'unavailable').length;
+    const pendBcCnt = (state.barcodeQueue || []).filter((b) => b.status !== 'printed' && b.status !== 'rejected').length;
+    const pendRetCnt = getPendingReturns().length;
+    const dcTodayPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === today).reduce((s, x) => s + Number(x.qty || 0), 0);
+    const dcMonthPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 7) === monthPrefix).reduce((s, x) => s + Number(x.qty || 0), 0);
+
+    const lb = computeStarsLeaderboard('all');
+    const isCum = lb.scoreMode === 'cumulative';
+    const top3 = (lb.ranked || []).filter((r) => r.count > 0).slice(0, 3);
+    const groups = getGroups();
+
+    body.innerHTML = `
+      <div class="adm-kpi-grid">
+        <div class="adm-kpi-card" data-adm-jump="staff">
+          <small>الموظفون النشطون</small>
+          <strong class="tabular">${fmtNum(activeStaffCnt)}</strong>
+          <span>إجازة: ${fmtNum(leaveStaffCnt)} · حسابات التطبيق: ${fmtNum((state.users || []).filter((u) => u.active !== false).length)}</span>
+        </div>
+        <div class="adm-kpi-card warn" data-adm-view="today-invoices">
+          <small>فواتير غير مستلمة</small>
+          <strong class="tabular">${fmtNum(pendInvCnt)}</strong>
+          <span>بانتظار التصوير: ${fmtNum(pendPhotoCnt)} · الإدخال: ${fmtNum(pendEntryCnt)}</span>
+        </div>
+        <div class="adm-kpi-card info" data-adm-view="print-queue">
+          <small>باركود بانتظار الطباعة</small>
+          <strong class="tabular">${fmtNum(pendBcCnt)}</strong>
+          <span>طلبات أصناف مفتوحة: ${fmtNum(openReqCnt)}</span>
+        </div>
+        <div class="adm-kpi-card good" data-adm-jump="daily-coding">
+          <small>تشفير اليومية (اليوم)</small>
+          <strong class="tabular">${fmtNum(dcTodayPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong>
+          <span>إجمالي الشهر: ${fmtNum(dcMonthPcs)} قطعة</span>
+        </div>
+      </div>
+
+      <div class="adm-two-col">
+        <div class="panel" style="margin:0">
+          <div class="panel-header">
+            <h3 class="panel-title">🏆 متصدرو تقييم الأداء (${esc(lb.win.label)})</h3>
+            <button type="button" class="btn btn-outline btn-xs" id="adm-open-eval">فتح 11- تقييم الأداء</button>
+          </div>
+          <div class="panel-body">
+            ${top3.length === 0
+              ? `<div class="empty-state" style="padding:18px">لا توجد تقييمات مسجلة في الفترة الحالية بعد.</div>`
+              : `<div style="display:flex;flex-direction:column;gap:8px">
+                  ${top3.map((r, i) => `
+                    <div class="adm-rank-item">
+                      <span class="adm-rank-medal">${i === 0 ? '🥇' : (i === 1 ? '🥈' : '🥉')}</span>
+                      <div style="flex:1;min-width:0">
+                        <strong style="display:block;font-size:14px">${esc(r.name)}</strong>
+                        <small class="muted">${esc(r.groupName || '—')} · ${isCum ? `${fmtNum(r.count)}/${fmtNum(lb.workDays)} أيام · متوسط ${r.avg}` : `${fmtNum(r.count)} تقييم`}</small>
+                      </div>
+                      <span class="badge badge-red tabular">${isCum ? `${r.pct}%` : `${r.avg}/100`}</span>
+                    </div>`).join('')}
+                </div>`}
+          </div>
+        </div>
+
+        <div class="panel" style="margin:0">
+          <div class="panel-header">
+            <h3 class="panel-title">توزيع الموظفين والمهام السريعة</h3>
+            <span class="badge badge-neutral tabular">المردودات المعلقة: ${fmtNum(pendRetCnt)}</span>
+          </div>
+          <div class="panel-body">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">
+              ${groups.map((g) => {
+                const cnt = staffAll.filter((e) => e.groupId === g.id && getStaffStatusMeta(e).key !== 'stopped').length;
+                return `<span class="daily-stat-chip">${esc(g.no)} - ${esc(g.name)}: <strong class="tabular">${fmtNum(cnt)}</strong></span>`;
+              }).join('')}
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <button type="button" class="btn btn-primary btn-sm" data-adm-jump="staff">إدارة بيانات الموظفين</button>
+              <button type="button" class="btn btn-orange btn-sm" data-adm-jump="org">الهيكل والوصف الوظيفي</button>
+              <button type="button" class="btn btn-success btn-sm" data-adm-jump="daily-coding">تشفير اليومية</button>
+              ${hasPerm('admin_messages') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="admin-messages">رسائل ومهام الإدارة</button>` : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    body.querySelectorAll('[data-adm-jump]').forEach((el) => {
+      el.onclick = () => { adminSysState.tab = el.dataset.admJump; renderAdminSystem(hubMc); };
+    });
+    body.querySelectorAll('[data-adm-view]').forEach((el) => {
+      el.onclick = () => go(el.dataset.admView);
+    });
+    const evBtn = body.querySelector('#adm-open-eval');
+    if (evBtn) evBtn.onclick = () => go('eval-hub');
+  }
+
+  function openAdminStaffEditModal(empId, onDone) {
+    const it = state.evalEmployees.find((x) => x.id === empId);
+    if (!it) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const groups = getGroups();
+    const curSt = getStaffStatusMeta(it).key;
+    const close = () => { root.innerHTML = ''; };
+    root.innerHTML = `
+      <div class="modal-backdrop" id="ast-bg">
+        <div class="modal dm-modal-box" style="max-width:500px;width:100%">
+          <div class="modal-header">
+            <h3 class="modal-title">✎ تعديل بيانات الموظف</h3>
+            <button type="button" class="btn btn-outline btn-xs" id="ast-close">إغلاق</button>
+          </div>
+          <form id="ast-form">
+            <div class="modal-body">
+              <div class="form-grid-2">
+                <div class="input-group form-full"><label for="ast-name">الاسم الكامل *</label><input id="ast-name" class="form-control" value="${esc(it.name || '')}" required /></div>
+                <div class="input-group"><label for="ast-grp">القسم / المجموعة *</label><select id="ast-grp" class="form-control">${groups.map((g) => `<option value="${esc(g.id)}" ${it.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
+                <div class="input-group"><label for="ast-job">المسمى الوظيفي</label><input id="ast-job" class="form-control" placeholder="مثال: مشرف قسم" value="${esc(it.jobTitle || '')}" /></div>
+                <div class="input-group"><label for="ast-phone">رقم الجوال</label><input id="ast-phone" type="tel" dir="ltr" class="form-control tabular" placeholder="77xxxxxxx" value="${esc(it.phone || '')}" /></div>
+                <div class="input-group"><label for="ast-hire">تاريخ المباشرة</label><input id="ast-hire" type="date" class="form-control tabular" value="${esc(it.hireDate || '')}" /></div>
+                <div class="input-group"><label for="ast-status">الحالة</label><select id="ast-status" class="form-control"><option value="active" ${curSt === 'active' ? 'selected' : ''}>نشط</option><option value="leave" ${curSt === 'leave' ? 'selected' : ''}>إجازة</option><option value="stopped" ${curSt === 'stopped' ? 'selected' : ''}>موقوف</option></select></div>
+                <div class="input-group"><label for="ast-sup">مشرف القسم</label><select id="ast-sup" class="form-control"><option value="">— تلقائي حسب القسم —</option>${(state.evalSupervisors || []).map((s) => `<option value="${esc(s.id)}" ${it.supervisorId === s.id ? 'selected' : ''}>${esc(s.name)} (${esc(s.groupName || '')})</option>`).join('')}</select></div>
+              </div>
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn btn-outline" id="ast-cancel">إلغاء</button>
+              <button type="submit" class="btn btn-primary">حفظ التعديل</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    root.querySelector('#ast-bg').onclick = (e) => { if (e.target.id === 'ast-bg') close(); };
+    root.querySelector('#ast-close').onclick = close;
+    root.querySelector('#ast-cancel').onclick = close;
+    root.querySelector('#ast-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = root.querySelector('#ast-name').value.trim();
+      if (!name) return toast('أدخل اسم الموظف', 'warning');
+      const grp = getGroupById(root.querySelector('#ast-grp').value);
+      const stVal = root.querySelector('#ast-status').value;
+      it.name = name;
+      if (grp) { it.groupId = grp.id; it.groupName = grp.name; }
+      it.jobTitle = root.querySelector('#ast-job').value.trim();
+      it.phone = normDigits(root.querySelector('#ast-phone').value).trim();
+      it.hireDate = root.querySelector('#ast-hire').value || '';
+      it.empStatus = stVal;
+      it.active = stVal !== 'stopped';
+      it.supervisorId = root.querySelector('#ast-sup').value || '';
+      it.updatedAt = new Date().toISOString();
+      queueOp(`تحديث بيانات الموظف: ${name}`);
+      await persistState();
+      close();
+      toast(`تم تحديث بيانات «${name}» ✓`, 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function renderAdminStaffTab(body, hubMc) {
+    const groups = getGroups();
+    const list = (state.evalEmployees || []).slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ar'));
+    const jobSuggestions = [...new Set((state.orgPositions || []).map((p) => p.title).filter(Boolean))];
+    const activeCnt = list.filter((e) => getStaffStatusMeta(e).key === 'active').length;
+    const leaveCnt = list.filter((e) => getStaffStatusMeta(e).key === 'leave').length;
+    const stoppedCnt = list.filter((e) => getStaffStatusMeta(e).key === 'stopped').length;
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">+ إضافة موظف جديد (بيانات أساسية مربوطة بالتقييم)</h3>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <span class="badge badge-success tabular">نشط: ${fmtNum(activeCnt)}</span>
+            <span class="badge badge-warning tabular">إجازة: ${fmtNum(leaveCnt)}</span>
+            <span class="badge badge-red tabular">موقوف: ${fmtNum(stoppedCnt)}</span>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="adm-staff-form">
+            <div class="form-grid-3">
+              <div class="input-group"><label for="asf-name">الاسم الكامل *</label><input id="asf-name" class="form-control" placeholder="اسم الموظف" required /></div>
+              <div class="input-group"><label for="asf-grp">القسم / المجموعة *</label><select id="asf-grp" class="form-control">${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
+              <div class="input-group"><label for="asf-job">المسمى الوظيفي</label><input id="asf-job" list="asf-job-list" class="form-control" placeholder="مثال: بائع / مشرف قسم" /><datalist id="asf-job-list">${jobSuggestions.map((j) => `<option value="${esc(j)}"></option>`).join('')}</datalist></div>
+              <div class="input-group"><label for="asf-phone">رقم الجوال</label><input id="asf-phone" type="tel" dir="ltr" class="form-control tabular" placeholder="77xxxxxxx" /></div>
+              <div class="input-group"><label for="asf-hire">تاريخ المباشرة</label><input id="asf-hire" type="date" class="form-control tabular" value="${todayISO()}" /></div>
+              <div class="input-group"><label for="asf-status">الحالة</label><select id="asf-status" class="form-control"><option value="active">نشط</option><option value="leave">إجازة</option><option value="stopped">موقوف</option></select></div>
+              <div class="input-group"><label for="asf-sup">مشرف القسم</label><select id="asf-sup" class="form-control"><option value="">— تلقائي حسب القسم —</option>${(state.evalSupervisors || []).map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc(s.groupName || '')})</option>`).join('')}</select></div>
+              <div class="input-group" style="justify-content:flex-end"><button type="submit" class="btn btn-success" style="height:44px">+ حفظ الموظف</button></div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">سجل بيانات الموظفين (${fmtNum(list.length)})</h3>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <select id="asf-fgrp" class="form-control" style="height:34px;padding:4px 8px;width:auto">
+              <option value="all">كل الأقسام</option>
+              ${groups.map((g) => `<option value="${esc(g.id)}" ${adminSysState.staffGroup === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+            </select>
+            <select id="asf-fst" class="form-control" style="height:34px;padding:4px 8px;width:auto">
+              <option value="all" ${adminSysState.staffStatus === 'all' ? 'selected' : ''}>كل الحالات</option>
+              <option value="active" ${adminSysState.staffStatus === 'active' ? 'selected' : ''}>نشط</option>
+              <option value="leave" ${adminSysState.staffStatus === 'leave' ? 'selected' : ''}>إجازة</option>
+              <option value="stopped" ${adminSysState.staffStatus === 'stopped' ? 'selected' : ''}>موقوف</option>
+            </select>
+            <input id="asf-search" class="form-control" style="height:34px;min-width:170px" placeholder="بحث بالاسم أو الوظيفة أو الجوال..." value="${esc(adminSysState.staffQ)}" />
+          </div>
+        </div>
+        <div class="panel-body" id="asf-table-host"></div>
+      </div>
+    `;
+
+    const drawTable = () => {
+      const host = body.querySelector('#asf-table-host');
+      const q = (adminSysState.staffQ || '').trim().toLowerCase();
+      const filtered = list.filter((e) => {
+        if (adminSysState.staffGroup !== 'all' && e.groupId !== adminSysState.staffGroup) return false;
+        if (adminSysState.staffStatus !== 'all' && getStaffStatusMeta(e).key !== adminSysState.staffStatus) return false;
+        if (q) {
+          const hay = `${e.name || ''} ${e.jobTitle || ''} ${e.phone || ''} ${getGroupLabel(e) || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      if (!filtered.length) {
+        host.innerHTML = `<div class="empty-state">لا توجد بيانات مطابقة للبحث.</div>`;
+        return;
+      }
+      host.innerHTML = `
+        <div class="table-wrap"><table>
+          <thead><tr><th>الموظف</th><th>القسم</th><th>المسمى الوظيفي</th><th>الجوال</th><th>المباشرة</th><th>الحالة</th><th>المشرف</th><th style="width:128px">إجراءات</th></tr></thead>
+          <tbody>
+            ${filtered.map((e) => {
+              const sm = getStaffStatusMeta(e);
+              const sp = e.supervisorId ? (state.evalSupervisors || []).find((x) => x.id === e.supervisorId) : null;
+              return `<tr>
+                <td><strong>${esc(e.name)}</strong></td>
+                <td><span class="group-badge">${esc(getGroupLabel(e) || '—')}</span></td>
+                <td>${esc(e.jobTitle || '—')}</td>
+                <td class="tabular" dir="ltr" style="text-align:right">${esc(e.phone || '—')}</td>
+                <td class="tabular">${esc(e.hireDate || '—')}</td>
+                <td><span class="badge ${sm.cls}">${sm.label}</span></td>
+                <td>${sp ? esc(sp.name) : '—'}</td>
+                <td>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-outline btn-xs" data-asf-edit="${esc(e.id)}">✎ تعديل</button>
+                    <button type="button" class="btn btn-danger-outline btn-xs" data-asf-del="${esc(e.id)}">🗑 حذف</button>
+                  </div>
+                </td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table></div>`;
+      host.querySelectorAll('[data-asf-edit]').forEach((b) => {
+        b.onclick = () => openAdminStaffEditModal(b.dataset.asfEdit, () => renderAdminSystem(hubMc));
+      });
+      host.querySelectorAll('[data-asf-del]').forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.asfDel;
+          const emp = state.evalEmployees.find((x) => x.id === id);
+          if (!emp || !confirm(`هل تريد حذف الموظف «${emp.name}» من سجل الموظفين والتقييم؟`)) return;
+          if (!state.deletedEvalEmpIds.includes(id)) state.deletedEvalEmpIds.push(id);
+          state.evalEmployees = state.evalEmployees.filter((x) => x.id !== id);
+          queueOp(`حذف موظف: ${emp.name}`);
+          await persistState();
+          toast(`تم حذف «${emp.name}»`, 'warning');
+          renderAdminSystem(hubMc);
+        };
+      });
+    };
+
+    drawTable();
+    body.querySelector('#asf-fgrp').onchange = (e) => { adminSysState.staffGroup = e.target.value; drawTable(); };
+    body.querySelector('#asf-fst').onchange = (e) => { adminSysState.staffStatus = e.target.value; drawTable(); };
+    body.querySelector('#asf-search').oninput = (e) => { adminSysState.staffQ = e.target.value; drawTable(); };
+    body.querySelector('#adm-staff-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = body.querySelector('#asf-name').value.trim();
+      if (!name) return toast('أدخل اسم الموظف', 'warning');
+      const grp = getGroupById(body.querySelector('#asf-grp').value);
+      const stVal = body.querySelector('#asf-status').value;
+      const now = new Date().toISOString();
+      state.evalEmployees.push({
+        id: uid('ee'),
+        name,
+        groupId: grp ? grp.id : '',
+        groupName: grp ? grp.name : '',
+        jobTitle: body.querySelector('#asf-job').value.trim(),
+        phone: normDigits(body.querySelector('#asf-phone').value).trim(),
+        hireDate: body.querySelector('#asf-hire').value || '',
+        empStatus: stVal,
+        supervisorId: body.querySelector('#asf-sup').value || '',
+        active: stVal !== 'stopped',
+        createdAt: now,
+        updatedAt: now,
+      });
+      queueOp(`إضافة موظف جديد: ${name}`);
+      await persistState();
+      toast(`تمت إضافة «${name}» وربطه تلقائياً بشاشة التقييم ✓`, 'success');
+      renderAdminSystem(hubMc);
+    };
+  }
+
+  function openOrgPosEditModal(posId, onDone) {
+    const it = state.orgPositions.find((x) => x.id === posId);
+    if (!it) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const groups = getGroups();
+    const otherParents = (state.orgPositions || []).filter((p) => p.id !== posId);
+    const close = () => { root.innerHTML = ''; };
+    root.innerHTML = `
+      <div class="modal-backdrop" id="orgm-bg">
+        <div class="modal dm-modal-box" style="max-width:540px;width:100%">
+          <div class="modal-header">
+            <h3 class="modal-title">✎ تعديل المنصب والوصف الوظيفي</h3>
+            <button type="button" class="btn btn-outline btn-xs" id="orgm-close">إغلاق</button>
+          </div>
+          <form id="orgm-form">
+            <div class="modal-body">
+              <div class="form-grid-2">
+                <div class="input-group form-full"><label for="orgm-title">المسمى الوظيفي / المنصب *</label><input id="orgm-title" class="form-control" value="${esc(it.title || '')}" required /></div>
+                <div class="input-group"><label for="orgm-grp">القسم / المجموعة</label><select id="orgm-grp" class="form-control"><option value="">— الإدارة / كل الأقسام —</option>${groups.map((g) => `<option value="${esc(g.id)}" ${it.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
+                <div class="input-group"><label for="orgm-parent">يتبع لـ (المنصب الأعلى)</label><select id="orgm-parent" class="form-control"><option value="">— قمة الهيكل (لا يوجد) —</option>${otherParents.map((p) => `<option value="${esc(p.id)}" ${it.parentId === p.id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
+                <div class="input-group"><label for="orgm-count">عدد الشاغلين / الوظائف</label><input id="orgm-count" type="number" min="1" step="1" class="form-control tabular" value="${esc(it.headcount || 1)}" /></div>
+                <div class="input-group form-full"><label for="orgm-desc">الوصف الوظيفي والمهام الأساسية *</label><textarea id="orgm-desc" class="form-control" rows="4" required>${esc(it.description || '')}</textarea></div>
+              </div>
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn btn-outline" id="orgm-cancel">إلغاء</button>
+              <button type="submit" class="btn btn-primary">حفظ التعديل</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    root.querySelector('#orgm-bg').onclick = (e) => { if (e.target.id === 'orgm-bg') close(); };
+    root.querySelector('#orgm-close').onclick = close;
+    root.querySelector('#orgm-cancel').onclick = close;
+    root.querySelector('#orgm-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const title = root.querySelector('#orgm-title').value.trim();
+      const desc = root.querySelector('#orgm-desc').value.trim();
+      if (!title || !desc) return toast('أدخل اسم المنصب والوصف الوظيفي', 'warning');
+      const grp = getGroupById(root.querySelector('#orgm-grp').value);
+      it.title = title;
+      it.groupId = grp ? grp.id : '';
+      it.groupName = grp ? grp.name : 'الإدارة العامة';
+      it.parentId = root.querySelector('#orgm-parent').value || '';
+      it.headcount = Math.max(1, Math.floor(Number(normDigits(root.querySelector('#orgm-count').value)) || 1));
+      it.description = desc;
+      it.updatedAt = new Date().toISOString();
+      queueOp(`تحديث الوصف الوظيفي: ${title}`);
+      await persistState();
+      close();
+      toast(`تم تحديث «${title}» ✓`, 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function renderAdminOrgTab(body, hubMc) {
+    const groups = getGroups();
+    const list = (state.orgPositions || []).slice().sort((a, b) => (Number(a.order || 0) - Number(b.order || 0)) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    const byId = new Map(list.map((p) => [p.id, p]));
+    const depthOf = (p, seen = new Set()) => {
+      if (!p || !p.parentId || !byId.has(p.parentId) || seen.has(p.id)) return 0;
+      seen.add(p.id);
+      return Math.min(4, 1 + depthOf(byId.get(p.parentId), seen));
+    };
+    const orderedTree = [];
+    const visited = new Set();
+    const walk = (parentId) => {
+      for (const p of list) {
+        if (visited.has(p.id)) continue;
+        const pid = (p.parentId && byId.has(p.parentId)) ? p.parentId : '';
+        if (pid === parentId) {
+          visited.add(p.id);
+          orderedTree.push({ pos: p, depth: depthOf(p) });
+          walk(p.id);
+        }
+      }
+    };
+    walk('');
+    for (const p of list) if (!visited.has(p.id)) orderedTree.push({ pos: p, depth: 0 });
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">+ إضافة منصب ووصف وظيفي</h3>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${list.length === 0 ? `<button type="button" class="btn btn-orange btn-sm" id="org-seed-btn">✨ إضافة هيكل افتراضي للمركز</button>` : ''}
+            ${list.length > 0 ? `<button type="button" class="btn btn-outline btn-sm" id="org-print-btn">🖨 طباعة الهيكل PDF</button>` : ''}
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="org-add-form">
+            <div class="form-grid-3">
+              <div class="input-group"><label for="org-title">المسمى الوظيفي / المنصب *</label><input id="org-title" class="form-control" placeholder="مثال: أمين المخازن" required /></div>
+              <div class="input-group"><label for="org-grp">القسم / المجموعة</label><select id="org-grp" class="form-control"><option value="">— الإدارة / كل الأقسام —</option>${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
+              <div class="input-group"><label for="org-parent">يتبع لـ (المنصب الأعلى)</label><select id="org-parent" class="form-control"><option value="">— قمة الهيكل (لا يوجد) —</option>${list.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select></div>
+              <div class="input-group"><label for="org-count">العدد (شاغلي المنصب)</label><input id="org-count" type="number" min="1" step="1" class="form-control tabular" value="1" /></div>
+              <div class="input-group form-full"><label for="org-desc">الوصف الوظيفي والمهام الأساسية *</label><textarea id="org-desc" class="form-control" rows="3" placeholder="اكتب مسؤوليات ومهام هذا المنصب بشكل مختصر وواضح..." required></textarea></div>
+              <div class="input-group"><button type="submit" class="btn btn-primary" style="height:44px">+ حفظ المنصب</button></div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">الهيكل الإداري والأوصاف الوظيفية (${fmtNum(list.length)})</h3>
+        </div>
+        <div class="panel-body">
+          ${orderedTree.length === 0
+            ? `<div class="empty-state">لم يُضف هيكل إداري بعد — اضغط <strong>«✨ إضافة هيكل افتراضي للمركز»</strong> للبدء خلال ثانية ثم عدّله حسب رغبتك.</div>`
+            : `<div class="org-tree-list">
+                ${orderedTree.map(({ pos, depth }) => {
+                  const parentObj = pos.parentId ? byId.get(pos.parentId) : null;
+                  return `
+                    <div class="org-node-card" style="margin-right:${depth * 20}px">
+                      <div class="org-node-head">
+                        <div>
+                          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                            ${depth > 0 ? `<span class="muted" style="font-weight:800">↳</span>` : `<span class="badge badge-red">قيادة</span>`}
+                            <strong style="font-size:15px">${esc(pos.title)}</strong>
+                            <span class="group-badge">${esc(pos.groupName || 'الإدارة العامة')}</span>
+                            <span class="badge badge-neutral tabular">العدد: ${fmtNum(pos.headcount || 1)}</span>
+                          </div>
+                          ${parentObj ? `<div class="muted" style="font-size:11.5px;margin-top:2px">يتبع لـ: <strong>${esc(parentObj.title)}</strong></div>` : ''}
+                        </div>
+                        <div style="display:flex;gap:5px;flex-wrap:wrap">
+                          <button type="button" class="btn btn-outline btn-xs" data-org-edit="${esc(pos.id)}">✎ تعديل</button>
+                          <button type="button" class="btn btn-danger-outline btn-xs" data-org-del="${esc(pos.id)}">🗑 حذف</button>
+                        </div>
+                      </div>
+                      <div class="org-node-desc">${esc(pos.description || '').replace(/\n/g, '<br>')}</div>
+                    </div>`;
+                }).join('')}
+              </div>`}
+        </div>
+      </div>
+    `;
+
+    const seedBtn = body.querySelector('#org-seed-btn');
+    if (seedBtn) seedBtn.onclick = async () => {
+      const now = new Date().toISOString();
+      const idMgr = uid('org');
+      const idGen = uid('org');
+      const seeds = [
+        { id: idMgr, title: 'مدير المركز', parentId: '', headcount: 1, order: 1, groupName: 'الإدارة العامة', description: 'الإشراف العام على المركز، متابعة الأداء اليومي والشهري، اعتماد السياسات والصلاحيات، ومراجعة تقارير المبيعات والمخازن والتقييم.' },
+        { id: idGen, title: 'المشرف العام', parentId: idMgr, headcount: 1, order: 2, groupName: 'الإدارة العامة', description: 'متابعة انضباط الأقسام والمشرفين، رفع تقارير الأداء والتقييمات، ومتابعة تنفيذ مهام الإدارة وحل المشاكل التشغيلية.' },
+        { id: uid('org'), title: 'أمين المخازن', parentId: idGen, headcount: 1, order: 3, groupName: 'المخازن', description: 'استلام الفواتير من الموردين، تصوير الفاتورة إجبارياً، فرز المجموعات، تسليم البضاعة لموظف التصوير ومتابعة المرتجعات.' },
+        { id: uid('org'), title: 'موظف تصوير الأصناف', parentId: idGen, headcount: 1, order: 4, groupName: 'المخازن', description: 'استلام الفواتير المستلمة من المخازن، إدخال وتصوير الأصناف بدقة، مطابقة الكميات مع الفاتورة، وإنهاء تصوير الفاتورة في النظام.' },
+        { id: uid('org'), title: 'مدخل البيانات والمحاسب', parentId: idMgr, headcount: 1, order: 5, groupName: 'الإدارة والمحاسبة', description: 'إدخال الفواتير في نظام أونكس، مراجعة طلبات طباعة الباركود واستيراد ملف الإكسل، ومراجعة كشوف الأجر اليومي.' },
+        { id: uid('org'), title: 'مشرف قسم', parentId: idGen, headcount: 4, order: 6, groupName: 'صالة البيع', description: 'استلام بضاعة قسمه، متابعة ترتيب ونظافة القسم، رفع الأصناف المطلوبة وطباعة الباركود، وتقييم موظفي قسمه يومياً.' },
+        { id: uid('org'), title: 'مشرف موظفي الأجر اليومي', parentId: idGen, headcount: 1, order: 7, groupName: 'التشفير واليومية', description: 'الإشراف المباشر على عمال الأجر اليومي وتسجيل تاريخ العمل واسم العامل والصنف المشفر وعدد القطع المنجزة يومياً.' },
+      ];
+      for (const s of seeds) state.orgPositions.push({ ...s, groupId: '', createdAt: now, updatedAt: now });
+      queueOp('إضافة الهيكل الإداري الافتراضي للمركز');
+      await persistState();
+      toast('تمت إضافة الهيكل الافتراضي — يمكنك تعديل أي منصب بسهولة ✓', 'success');
+      renderAdminSystem(hubMc);
+    };
+
+    const printBtn = body.querySelector('#org-print-btn');
+    if (printBtn) printBtn.onclick = () => {
+      printHTML(`
+        ${pdfHead('الهيكل الإداري والوصف الوظيفي')}
+        <table class="pdf-tbl">
+          <thead><tr><th>#</th><th>المسمى الوظيفي</th><th>القسم</th><th>يتبع لـ</th><th>العدد</th><th>الوصف الوظيفي والمهام</th></tr></thead>
+          <tbody>
+            ${orderedTree.map(({ pos }, i) => `
+              <tr>
+                <td>${i + 1}</td>
+                <td><strong>${esc(pos.title)}</strong></td>
+                <td>${esc(pos.groupName || 'الإدارة العامة')}</td>
+                <td>${esc(pos.parentId && byId.get(pos.parentId) ? byId.get(pos.parentId).title : '—')}</td>
+                <td>${fmtNum(pos.headcount || 1)}</td>
+                <td style="text-align:right">${esc(pos.description || '').replace(/\n/g, '<br>')}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`, `الهيكل الإداري - مركز فرصة`);
+    };
+
+    body.querySelector('#org-add-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const title = body.querySelector('#org-title').value.trim();
+      const desc = body.querySelector('#org-desc').value.trim();
+      if (!title || !desc) return toast('أدخل اسم المنصب والوصف الوظيفي', 'warning');
+      const grp = getGroupById(body.querySelector('#org-grp').value);
+      const now = new Date().toISOString();
+      state.orgPositions.push({
+        id: uid('org'),
+        title,
+        groupId: grp ? grp.id : '',
+        groupName: grp ? grp.name : 'الإدارة العامة',
+        parentId: body.querySelector('#org-parent').value || '',
+        headcount: Math.max(1, Math.floor(Number(normDigits(body.querySelector('#org-count').value)) || 1)),
+        description: desc,
+        order: state.orgPositions.length + 1,
+        createdAt: now,
+        updatedAt: now,
+      });
+      queueOp(`إضافة منصب إداري: ${title}`);
+      await persistState();
+      toast(`تمت إضافة المنصب «${title}» ✓`, 'success');
+      renderAdminSystem(hubMc);
+    };
+
+    body.querySelectorAll('[data-org-edit]').forEach((b) => {
+      b.onclick = () => openOrgPosEditModal(b.dataset.orgEdit, () => renderAdminSystem(hubMc));
+    });
+    body.querySelectorAll('[data-org-del]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.orgDel;
+        const pos = state.orgPositions.find((x) => x.id === id);
+        if (!pos || !confirm(`هل تريد حذف المنصب «${pos.title}»؟`)) return;
+        if (!state.deletedOrgPosIds.includes(id)) state.deletedOrgPosIds.push(id);
+        state.orgPositions = state.orgPositions.filter((x) => x.id !== id);
+        queueOp(`حذف منصب إداري: ${pos.title}`);
+        await persistState();
+        toast(`تم حذف «${pos.title}»`, 'warning');
+        renderAdminSystem(hubMc);
+      };
+    });
+  }
+
+  function openDailyCodingEditModal(recId, onDone) {
+    const rec = state.dailyCodings.find((x) => x.id === recId);
+    if (!rec) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const close = () => { root.innerHTML = ''; };
+    root.innerHTML = `
+      <div class="modal-backdrop" id="dcm-bg">
+        <div class="modal dm-modal-box" style="max-width:480px;width:100%">
+          <div class="modal-header">
+            <h3 class="modal-title">✎ تعديل سجل تشفير اليومية</h3>
+            <button type="button" class="btn btn-outline btn-xs" id="dcm-close">إغلاق</button>
+          </div>
+          <form id="dcm-form">
+            <div class="modal-body">
+              <div class="form-grid-2">
+                <div class="input-group form-full"><label for="dcm-sup">مشرف موظفي الأجر اليومي *</label><input id="dcm-sup" class="form-control" value="${esc(rec.supervisorName || '')}" required /></div>
+                <div class="input-group"><label for="dcm-date">تاريخ العمل *</label><input id="dcm-date" type="date" class="form-control tabular" value="${esc(rec.date || todayISO())}" required /></div>
+                <div class="input-group"><label for="dcm-qty">العدد *</label><input id="dcm-qty" type="number" min="1" step="1" class="form-control tabular" value="${esc(rec.qty || 1)}" required /></div>
+                <div class="input-group form-full"><label for="dcm-worker">اسم الموظف بالأجر اليومي *</label><input id="dcm-worker" class="form-control" value="${esc(rec.workerName || '')}" required /></div>
+                <div class="input-group form-full"><label for="dcm-item">الصنف المشفّر *</label><input id="dcm-item" class="form-control" value="${esc(rec.itemName || '')}" required /></div>
+              </div>
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn btn-outline" id="dcm-cancel">إلغاء</button>
+              <button type="submit" class="btn btn-primary">حفظ التعديل</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    root.querySelector('#dcm-bg').onclick = (e) => { if (e.target.id === 'dcm-bg') close(); };
+    root.querySelector('#dcm-close').onclick = close;
+    root.querySelector('#dcm-cancel').onclick = close;
+    root.querySelector('#dcm-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const sup = root.querySelector('#dcm-sup').value.trim();
+      const date = root.querySelector('#dcm-date').value || todayISO();
+      const worker = root.querySelector('#dcm-worker').value.trim();
+      const item = root.querySelector('#dcm-item').value.trim();
+      const qty = Math.floor(Number(normDigits(root.querySelector('#dcm-qty').value)));
+      if (!sup || !worker || !item || !qty || qty <= 0) return toast('تحقق من تعبئة جميع الحقول بشكل صحيح', 'warning');
+      rec.supervisorName = sup;
+      rec.date = date;
+      rec.workerName = worker;
+      rec.itemName = item;
+      rec.qty = qty;
+      rec.updatedAt = new Date().toISOString();
+      queueOp(`تعديل تشفير اليومية: ${worker} (${qty} قطعة)`);
+      await persistState();
+      close();
+      toast('تم تعديل السجل بنجاح ✓', 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function renderAdminDailyCodingTab(body, hubMc) {
+    if (!dailyCodingDraft.supervisorName) dailyCodingDraft.supervisorName = currentUser?.name || '';
+    if (!dailyCodingDraft.date) dailyCodingDraft.date = todayISO();
+
+    const allRecords = (state.dailyCodings || []).slice()
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const supSuggestions = [...new Set([
+      ...(state.evalSupervisors || []).map((s) => s.name),
+      ...(state.users || []).filter((u) => u.active !== false).map((u) => u.name),
+      ...allRecords.map((r) => r.supervisorName),
+    ].map((x) => String(x || '').trim()).filter(Boolean))];
+    const workerSuggestions = [...new Set(allRecords.map((r) => String(r.workerName || '').trim()).filter(Boolean))];
+    const itemSuggestions = [...new Set([
+      ...allRecords.map((r) => r.itemName),
+      ...(state.barcodeQueue || []).slice(0, 80).map((b) => b.name),
+      ...(state.items || []).slice(0, 80).map((i) => i.name),
+    ].map((x) => String(x || '').trim()).filter(Boolean))];
+    const supFilterList = [...new Set(allRecords.map((r) => String(r.supervisorName || '').trim()).filter(Boolean))];
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">+ تسجيل إنجاز تشفير اليومية</h3>
+          <span class="badge badge-success tabular">اليوم: ${esc(todayISO())}</span>
+        </div>
+        <div class="panel-body">
+          <form id="dc-form">
+            <div class="form-grid-3">
+              <div class="input-group">
+                <label for="dc-sup">مشرف موظفي الأجر اليومي *</label>
+                <input id="dc-sup" list="dc-sup-list" class="form-control" placeholder="اسم المشرف" value="${esc(dailyCodingDraft.supervisorName)}" required />
+                <datalist id="dc-sup-list">${supSuggestions.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>
+              </div>
+              <div class="input-group">
+                <label for="dc-date">تاريخ العمل *</label>
+                <input id="dc-date" type="date" class="form-control tabular" value="${esc(dailyCodingDraft.date)}" required />
+              </div>
+              <div class="input-group">
+                <label for="dc-worker">اسم الموظف بالأجر اليومي *</label>
+                <input id="dc-worker" list="dc-worker-list" class="form-control" placeholder="اسم عامل اليومية" value="${esc(dailyCodingDraft.workerName)}" required />
+                <datalist id="dc-worker-list">${workerSuggestions.map((w) => `<option value="${esc(w)}"></option>`).join('')}</datalist>
+              </div>
+              <div class="input-group">
+                <label for="dc-item">الصنف المشفّر *</label>
+                <input id="dc-item" list="dc-item-list" class="form-control" placeholder="اسم أو رقم الصنف" value="${esc(dailyCodingDraft.itemName)}" required />
+                <datalist id="dc-item-list">${itemSuggestions.map((i) => `<option value="${esc(i)}"></option>`).join('')}</datalist>
+              </div>
+              <div class="input-group">
+                <label for="dc-qty">العدد *</label>
+                <input id="dc-qty" type="number" min="1" step="1" inputmode="numeric" class="form-control tabular" placeholder="عدد القطع" value="${esc(dailyCodingDraft.qty)}" required />
+              </div>
+              <div class="input-group" style="justify-content:flex-end">
+                <button type="submit" class="btn btn-primary" style="height:44px">+ حفظ الإنجاز</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">التصفية والملخص التلقائي</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="dc-print-btn">🖨 طباعة / PDF كشف اليومية</button>
+        </div>
+        <div class="panel-body">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px">
+            <div class="inv-view-toggle">
+              <button type="button" class="${adminSysState.dcPreset === 'today' ? 'active' : ''}" data-dc-pre="today">اليوم</button>
+              <button type="button" class="${adminSysState.dcPreset === 'week' ? 'active' : ''}" data-dc-pre="week">هذا الأسبوع</button>
+              <button type="button" class="${adminSysState.dcPreset === 'month' ? 'active' : ''}" data-dc-pre="month">هذا الشهر</button>
+              <button type="button" class="${adminSysState.dcPreset === 'all' ? 'active' : ''}" data-dc-pre="all">الكل</button>
+            </div>
+            <input type="date" id="dc-from" class="form-control tabular" style="width:auto;height:36px;padding:4px 8px" value="${esc(adminSysState.dcFrom)}" title="من تاريخ" />
+            <input type="date" id="dc-to" class="form-control tabular" style="width:auto;height:36px;padding:4px 8px" value="${esc(adminSysState.dcTo)}" title="إلى تاريخ" />
+            <select id="dc-fsup" class="form-control" style="width:auto;height:36px;padding:4px 8px">
+              <option value="all">كل المشرفين</option>
+              ${supFilterList.map((s) => `<option value="${esc(s)}" ${adminSysState.dcSup === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}
+            </select>
+            <input id="dc-search" class="form-control" style="flex:1;min-width:170px;height:36px" placeholder="بحث باسم العامل أو الصنف أو المشرف..." value="${esc(adminSysState.dcQ)}" />
+          </div>
+          <div id="dc-results-host"></div>
+        </div>
+      </div>
+    `;
+
+    const getFiltered = () => {
+      const q = (adminSysState.dcQ || '').trim().toLowerCase();
+      return allRecords.filter((r) => {
+        const d = String(r.date || '').slice(0, 10);
+        if (adminSysState.dcFrom && d < adminSysState.dcFrom) return false;
+        if (adminSysState.dcTo && d > adminSysState.dcTo) return false;
+        if (adminSysState.dcSup !== 'all' && String(r.supervisorName || '').trim() !== adminSysState.dcSup) return false;
+        if (q) {
+          const hay = `${r.supervisorName || ''} ${r.workerName || ''} ${r.itemName || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    };
+
+    const drawResults = () => {
+      const host = body.querySelector('#dc-results-host');
+      const rows = getFiltered();
+      const today = todayISO();
+      const todayTotal = allRecords.filter((r) => String(r.date || '').slice(0, 10) === today).reduce((s, r) => s + Number(r.qty || 0), 0);
+      const periodTotal = rows.reduce((s, r) => s + Number(r.qty || 0), 0);
+      const wMap = new Map();
+      const sMap = new Map();
+      for (const r of rows) {
+        const wk = String(r.workerName || 'غير محدد').trim();
+        if (!wMap.has(wk)) wMap.set(wk, { name: wk, qty: 0, records: 0, days: new Set() });
+        const w = wMap.get(wk);
+        w.qty += Number(r.qty || 0);
+        w.records += 1;
+        if (r.date) w.days.add(String(r.date).slice(0, 10));
+
+        const sk = String(r.supervisorName || 'غير محدد').trim();
+        if (!sMap.has(sk)) sMap.set(sk, { name: sk, qty: 0, records: 0, workers: new Set() });
+        const sp = sMap.get(sk);
+        sp.qty += Number(r.qty || 0);
+        sp.records += 1;
+        sp.workers.add(wk);
+      }
+      const workerSummary = [...wMap.values()].sort((a, b) => b.qty - a.qty);
+      const supSummary = [...sMap.values()].sort((a, b) => b.qty - a.qty);
+
+      host.innerHTML = `
+        <div class="adm-kpi-grid" style="margin-bottom:14px">
+          <div class="adm-kpi-card good"><small>إجمالي قطع اليوم</small><strong class="tabular">${fmtNum(todayTotal)}</strong><span>${esc(today)}</span></div>
+          <div class="adm-kpi-card"><small>إجمالي قطع الفترة</small><strong class="tabular">${fmtNum(periodTotal)}</strong><span>حسب الفلتر الحالي</span></div>
+          <div class="adm-kpi-card info"><small>عدد عمّال اليومية</small><strong class="tabular">${fmtNum(workerSummary.length)}</strong><span>مشاركون في الفترة</span></div>
+          <div class="adm-kpi-card warn"><small>عدد السجلات</small><strong class="tabular">${fmtNum(rows.length)}</strong><span>مشرفون: ${fmtNum(supSummary.length)}</span></div>
+        </div>
+
+        ${rows.length === 0 ? `<div class="empty-state">لا توجد سجلات تشفير في هذه الفترة بعد.</div>` : `
+          <div class="adm-two-col" style="margin-bottom:14px">
+            <div class="adm-sub-box">
+              <div class="adm-sub-title">ملخص حسب الموظف بالأجر اليومي</div>
+              <div class="table-wrap"><table>
+                <thead><tr><th>العامل</th><th>الأيام</th><th>السجلات</th><th>إجمالي القطع</th><th>معدل اليوم</th></tr></thead>
+                <tbody>${workerSummary.map((w) => {
+                  const dc = w.days.size || 1;
+                  return `<tr><td><strong>${esc(w.name)}</strong></td><td class="tabular">${fmtNum(dc)}</td><td class="tabular">${fmtNum(w.records)}</td><td class="tabular"><strong style="color:var(--brand-red-dark)">${fmtNum(w.qty)}</strong></td><td class="tabular">${fmtNum(Math.round(w.qty / dc))}</td></tr>`;
+                }).join('')}</tbody>
+              </table></div>
+            </div>
+            <div class="adm-sub-box">
+              <div class="adm-sub-title">ملخص حسب المشرف</div>
+              <div class="table-wrap"><table>
+                <thead><tr><th>المشرف</th><th>العمال</th><th>السجلات</th><th>إجمالي القطع</th></tr></thead>
+                <tbody>${supSummary.map((sp) => `<tr><td><strong>${esc(sp.name)}</strong></td><td class="tabular">${fmtNum(sp.workers.size)}</td><td class="tabular">${fmtNum(sp.records)}</td><td class="tabular"><strong style="color:#047857">${fmtNum(sp.qty)}</strong></td></tr>`).join('')}</tbody>
+              </table></div>
+            </div>
+          </div>
+
+          <div class="adm-sub-box">
+            <div class="adm-sub-title">سجل التشفير التفصيلي (${fmtNum(rows.length)})</div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>تاريخ العمل</th><th>المشرف</th><th>الموظف بالأجر اليومي</th><th>الصنف المشفّر</th><th>العدد</th><th style="width:128px">إجراءات</th></tr></thead>
+              <tbody>
+                ${rows.map((r) => `<tr>
+                  <td class="tabular">${esc(r.date || '—')}</td>
+                  <td>${esc(r.supervisorName || '—')}</td>
+                  <td><strong>${esc(r.workerName || '—')}</strong></td>
+                  <td>${esc(r.itemName || '—')}</td>
+                  <td class="tabular"><strong style="color:var(--brand-red-dark);font-size:14.5px">${fmtNum(r.qty)}</strong></td>
+                  <td>
+                    <div style="display:flex;gap:5px;flex-wrap:wrap">
+                      <button type="button" class="btn btn-outline btn-xs" data-dc-edit="${esc(r.id)}">✎ تعديل</button>
+                      <button type="button" class="btn btn-danger-outline btn-xs" data-dc-del="${esc(r.id)}">🗑 حذف</button>
+                    </div>
+                  </td>
+                </tr>`).join('')}
+              </tbody>
+            </table></div>
+          </div>`}
+      `;
+
+      host.querySelectorAll('[data-dc-edit]').forEach((b) => {
+        b.onclick = () => openDailyCodingEditModal(b.dataset.dcEdit, () => renderAdminSystem(hubMc));
+      });
+      host.querySelectorAll('[data-dc-del]').forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.dcDel;
+          const rec = state.dailyCodings.find((x) => x.id === id);
+          if (!rec || !confirm(`هل تريد حذف سجل «${rec.workerName} — ${rec.itemName} (${rec.qty})»؟`)) return;
+          if (!state.deletedDailyCodingIds.includes(id)) state.deletedDailyCodingIds.push(id);
+          state.dailyCodings = state.dailyCodings.filter((x) => x.id !== id);
+          queueOp(`حذف سجل تشفير يومية: ${rec.workerName} (${rec.qty})`);
+          await persistState();
+          toast('تم حذف السجل', 'warning');
+          renderAdminSystem(hubMc);
+        };
+      });
+    };
+
+    drawResults();
+    body.querySelector('#dc-sup').oninput = (e) => { dailyCodingDraft.supervisorName = e.target.value; };
+    body.querySelector('#dc-date').onchange = (e) => { dailyCodingDraft.date = e.target.value; };
+    body.querySelector('#dc-worker').oninput = (e) => { dailyCodingDraft.workerName = e.target.value; };
+    body.querySelector('#dc-item').oninput = (e) => { dailyCodingDraft.itemName = e.target.value; };
+    body.querySelector('#dc-qty').oninput = (e) => { dailyCodingDraft.qty = e.target.value; };
+
+    body.querySelector('#dc-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const sup = (dailyCodingDraft.supervisorName || '').trim();
+      const date = dailyCodingDraft.date || todayISO();
+      const worker = (dailyCodingDraft.workerName || '').trim();
+      const item = (dailyCodingDraft.itemName || '').trim();
+      const qty = Math.floor(Number(normDigits(dailyCodingDraft.qty)));
+      if (!sup) { toast('أدخل اسم مشرف الأجر اليومي', 'warning'); return body.querySelector('#dc-sup').focus(); }
+      if (!worker) { toast('أدخل اسم الموظف بالأجر اليومي', 'warning'); return body.querySelector('#dc-worker').focus(); }
+      if (!item) { toast('أدخل الصنف المشفّر', 'warning'); return body.querySelector('#dc-item').focus(); }
+      if (!qty || qty <= 0) { toast('أدخل العدد بشكل صحيح', 'warning'); return body.querySelector('#dc-qty').focus(); }
+      const now = new Date().toISOString();
+      state.dailyCodings.unshift({
+        id: uid('dc'),
+        supervisorName: sup,
+        date,
+        workerName: worker,
+        itemName: item,
+        qty,
+        createdById: currentUser?.id || '',
+        createdByName: currentUser?.name || '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      dailyCodingDraft.itemName = '';
+      dailyCodingDraft.qty = '';
+      queueOp(`تشفير يومية: ${worker} — ${item} (${qty} قطعة) / مشرف: ${sup}`);
+      await persistState();
+      toast(`تم حفظ إنجاز «${worker}» (${fmtNum(qty)} قطعة) ✓`, 'success');
+      renderAdminSystem(hubMc);
+      const nextItem = document.getElementById('dc-item');
+      if (nextItem) nextItem.focus();
+    };
+
+    body.querySelectorAll('[data-dc-pre]').forEach((b) => {
+      b.onclick = () => {
+        applyDcPreset(b.dataset.dcPre);
+        renderAdminSystem(hubMc);
+      };
+    });
+    body.querySelector('#dc-from').onchange = (e) => { adminSysState.dcFrom = e.target.value; adminSysState.dcPreset = 'custom'; drawResults(); };
+    body.querySelector('#dc-to').onchange = (e) => { adminSysState.dcTo = e.target.value; adminSysState.dcPreset = 'custom'; drawResults(); };
+    body.querySelector('#dc-fsup').onchange = (e) => { adminSysState.dcSup = e.target.value; drawResults(); };
+    body.querySelector('#dc-search').oninput = (e) => { adminSysState.dcQ = e.target.value; drawResults(); };
+    body.querySelector('#dc-print-btn').onclick = () => {
+      const rows = getFiltered();
+      if (!rows.length) return toast('لا توجد سجلات للطباعة في الفترة المختارة', 'warning');
+      const total = rows.reduce((s, r) => s + Number(r.qty || 0), 0);
+      const periodLbl = (adminSysState.dcFrom || adminSysState.dcTo)
+        ? `من ${adminSysState.dcFrom || 'البداية'} إلى ${adminSysState.dcTo || 'اليوم'}`
+        : 'جميع السجلات';
+      const wMap = new Map();
+      for (const r of rows) {
+        const wk = String(r.workerName || 'غير محدد').trim();
+        if (!wMap.has(wk)) wMap.set(wk, { name: wk, qty: 0, days: new Set() });
+        wMap.get(wk).qty += Number(r.qty || 0);
+        if (r.date) wMap.get(wk).days.add(String(r.date).slice(0, 10));
+      }
+      const wRows = [...wMap.values()].sort((a, b) => b.qty - a.qty);
+      printHTML(`
+        ${pdfHead(`كشف تشفير البضائع للأجر اليومي (${periodLbl})`)}
+        <div style="margin-bottom:10px;font-weight:700">الإجمالي العام: <strong>${fmtNum(total)}</strong> قطعة · عدد السجلات: <strong>${fmtNum(rows.length)}</strong></div>
+        <h3 style="margin:10px 0 6px;font-size:14px">ملخص حسب الموظف بالأجر اليومي</h3>
+        <table class="pdf-tbl">
+          <thead><tr><th>#</th><th>الموظف بالأجر اليومي</th><th>أيام العمل</th><th>إجمالي القطع</th></tr></thead>
+          <tbody>${wRows.map((w, i) => `<tr><td>${i + 1}</td><td><strong>${esc(w.name)}</strong></td><td>${fmtNum(w.days.size)}</td><td><strong>${fmtNum(w.qty)}</strong></td></tr>`).join('')}</tbody>
+        </table>
+        <h3 style="margin:12px 0 6px;font-size:14px">التفاصيل</h3>
+        <table class="pdf-tbl">
+          <thead><tr><th>#</th><th>التاريخ</th><th>المشرف</th><th>الموظف</th><th>الصنف المشفّر</th><th>العدد</th></tr></thead>
+          <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.date || '')}</td><td>${esc(r.supervisorName || '')}</td><td>${esc(r.workerName || '')}</td><td>${esc(r.itemName || '')}</td><td><strong>${fmtNum(r.qty)}</strong></td></tr>`).join('')}</tbody>
+        </table>`, `كشف تشفير اليومية - ${todayISO()}`);
+    };
   }
 
   async function init() {
