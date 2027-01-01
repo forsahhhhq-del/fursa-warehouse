@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 65;
+  const APP_VERSION = 66;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -42,6 +42,7 @@
     { key: 'eval_admin', label: 'لوحة تحكم تقييم الأداء' },
     { key: 'daily_coding', label: '14- تشفير اليومية (موظفو الأجر اليومي)' },
     { key: 'tasks_monitor', label: '15- مهام ومتابعة الصالة (تقييم المهام اليومية)' },
+    { key: 'manage_tasks', label: 'إدارة المهام اليومية (إضافة وتعديل وحذف)' },
     { key: 'damaged_items', label: '15- التوالف (تصوير وتسجيل الأصناف التالفة)' },
     { key: 'maintenance_tools', label: '16- عدة الصيانة وعهدتها' },
     { key: 'admin_system', label: 'إدارة النظام (الشاشة الإدارية)' },
@@ -574,6 +575,7 @@
     if (k === 'admin_system') return perms.includes('admin_system') || perms.includes('manage_users');
     if (k === 'daily_coding') return perms.includes('daily_coding') || perms.includes('manage_users');
     if (k === 'tasks_monitor') return perms.includes('tasks_monitor') || perms.includes('manage_users');
+    if (k === 'manage_tasks') return perms.includes('manage_tasks') || perms.includes('manage_users');
     if (k === 'damaged_items') return perms.includes('damaged_items') || perms.includes('tasks_monitor') || perms.includes('manage_users');
     if (k === 'maintenance_tools') return perms.includes('maintenance_tools') || perms.includes('tasks_monitor') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
@@ -2735,6 +2737,9 @@
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('tasks_monitor')) {
       activePerms.push('tasks_monitor');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('manage_tasks')) {
+      activePerms.push('manage_tasks');
     }
     if (editingUser && (rawPerms.includes('manage_users') || rawPerms.includes('tasks_monitor')) && !activePerms.includes('damaged_items')) {
       activePerms.push('damaged_items');
@@ -11206,7 +11211,7 @@
                 <div class="input-group"><label for="orgm-parent">يتبع لـ (المنصب الأعلى)</label><select id="orgm-parent" class="form-control"><option value="">— قمة الهيكل (لا يوجد) —</option>${otherParents.map((p) => `<option value="${esc(p.id)}" ${it.parentId === p.id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
                 <div class="input-group"><label for="orgm-count">عدد الشاغلين / الوظائف</label><input id="orgm-count" type="number" min="1" step="1" class="form-control tabular" value="${esc(it.headcount || 1)}" /></div>
                 <div class="input-group form-full"><label for="orgm-desc">الوصف الوظيفي العام *</label><textarea id="orgm-desc" class="form-control" rows="3" required>${esc(it.description || '')}</textarea></div>
-                <div class="input-group form-full"><label for="orgm-tasks">المهام اليومية للتقييم (مهمة في كل سطر)</label><textarea id="orgm-tasks" class="form-control" rows="5" placeholder="اكتب كل مهمة يومية في سطر منفصل ليتم تقييمها في 15- متابعة الصالة...">${esc((Array.isArray(it.dailyTasks) ? it.dailyTasks : []).join('\n'))}</textarea></div>
+                ${hasPerm('manage_tasks') ? `<div class="input-group form-full"><label for="orgm-tasks">المهام اليومية للتقييم (مهمة في كل سطر)</label><textarea id="orgm-tasks" class="form-control" rows="5" placeholder="اكتب كل مهمة يومية في سطر منفصل ليتم تقييمها في 15- متابعة الصالة...">${esc((Array.isArray(it.dailyTasks) ? it.dailyTasks : []).join('\n'))}</textarea></div>` : ''}
               </div>
             </div>
             <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
@@ -11231,7 +11236,10 @@
       it.parentId = root.querySelector('#orgm-parent').value || '';
       it.headcount = Math.max(1, Math.floor(Number(normDigits(root.querySelector('#orgm-count').value)) || 1));
       it.description = desc;
-      it.dailyTasks = parseOrgTasksText(root.querySelector('#orgm-tasks').value);
+      if (hasPerm('manage_tasks')) {
+        const tEl = root.querySelector('#orgm-tasks');
+        if (tEl) it.dailyTasks = parseOrgTasksText(tEl.value);
+      }
       it.updatedAt = new Date().toISOString();
       queueOp(`تحديث الوصف الوظيفي والمهام: ${title}`);
       await persistState();
@@ -11266,6 +11274,8 @@
     walk('');
     for (const p of list) if (!visited.has(p.id)) orderedTree.push({ pos: p, depth: 0 });
 
+    const canEditTasks = hasPerm('manage_tasks');
+    const canManageUsers = hasPerm('manage_users');
     const activeUsers = (state.users || []).filter((u) => u.active !== false);
     const rolesList = (state.roles || []).slice();
     const roleUsersHTML = rolesList.map((r) => {
@@ -11279,7 +11289,7 @@
               <span class="badge badge-info tabular">${fmtNum(rUsers.length)} مستخدم</span>
               <span class="badge ${rTasks.length ? 'badge-success' : 'badge-neutral'} tabular">${rTasks.length ? `${fmtNum(rTasks.length)} مهام يومية` : 'مهام افتراضية / غير محددة'}</span>
             </div>
-            <button type="button" class="btn btn-outline btn-xs" data-auto-role-tasks="${esc(r.id)}">✎ مهام الوظيفة</button>
+            ${canEditTasks ? `<button type="button" class="btn btn-outline btn-xs" data-auto-role-tasks="${esc(r.id)}">✎ مهام الوظيفة</button>` : ''}
           </div>
           ${rUsers.length
             ? `<div class="auto-user-chip-row">
@@ -11287,12 +11297,20 @@
                   const grps = getUserAllowedGroups(u);
                   const grpText = grps && grps.length ? grps.map((g) => getGroupLabel(g)).join('، ') : (u.section || 'كل الأقسام');
                   const uTasks = Array.isArray(u.dailyTasks) ? u.dailyTasks.filter(Boolean) : [];
+                  const uPerms = getUserPerms(u);
+                  const isAdmUser = uPerms.includes('manage_users');
+                  const uCanEditTasks = isAdmUser || uPerms.includes('manage_tasks');
                   return `
                     <div class="auto-user-chip">
                       <strong>${esc(u.name)}</strong>
                       <span class="muted tabular">(${esc(u.userNo || '')})</span>
                       <span class="group-badge">${esc(grpText)}</span>
-                      <button type="button" class="btn btn-outline btn-xs" data-auto-user-tasks="${esc(u.id)}">✎ مهامه${uTasks.length ? ` (${fmtNum(uTasks.length)})` : ''}</button>
+                      ${canEditTasks ? `<button type="button" class="btn btn-outline btn-xs" data-auto-user-tasks="${esc(u.id)}">✎ مهامه${uTasks.length ? ` (${fmtNum(uTasks.length)})` : ''}</button>` : ''}
+                      ${canManageUsers ? `
+                        <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;cursor:${isAdmUser ? 'default' : 'pointer'};padding:2px 7px;border-radius:999px;background:${uCanEditTasks ? '#ecfdf5' : '#fef2f2'};color:${uCanEditTasks ? '#047857' : '#b91c1c'};border:1px solid ${uCanEditTasks ? '#a7f3d0' : '#fecaca'}" title="منح أو منع صلاحية إضافة وتعديل المهام اليومية">
+                          <input type="checkbox" data-toggle-mtask="${esc(u.id)}" ${uCanEditTasks ? 'checked' : ''} ${isAdmUser ? 'disabled' : ''} style="margin:0;width:13px;height:13px" />
+                          <span>${isAdmUser ? 'تعديل المهام (إدارة)' : (uCanEditTasks ? 'مسموح تعديل المهام' : 'ممنوع تعديل المهام')}</span>
+                        </label>` : ''}
                     </div>`;
                 }).join('')}
               </div>`
@@ -11305,7 +11323,7 @@
         <div class="panel-header">
           <div>
             <h3 class="panel-title">الهيكل التلقائي حسب وظائف وصلاحيات المستخدمين</h3>
-            <div class="muted" style="font-size:12px">المشرفون ومشرف الصالة والمخازن يظهرون تلقائياً من حسابات التطبيق مع مهام كل مستخدم</div>
+            <div class="muted" style="font-size:12px">المشرفون ومشرف الصالة والمخازن يظهرون تلقائياً من حسابات التطبيق · يمكنك منح أو منع صلاحية إضافة وتعديل المهام لكل مستخدم</div>
           </div>
           <button type="button" class="btn btn-success btn-sm" id="auto-open-hm">فتح 15- متابعة الصالة ←</button>
         </div>
@@ -11343,7 +11361,7 @@
           <h3 class="panel-title">+ إضافة منصب ووصف وظيفي</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             ${list.length === 0 ? `<button type="button" class="btn btn-orange btn-sm" id="org-seed-btn">✨ إضافة الهيكل الافتراضي للمركز</button>` : ''}
-            ${list.some((p) => !Array.isArray(p.dailyTasks) || !p.dailyTasks.length) ? `<button type="button" class="btn btn-success btn-sm" id="org-fill-tasks-btn">✨ تعبئة المهام اليومية الافتراضية</button>` : ''}
+            ${canEditTasks && list.some((p) => !Array.isArray(p.dailyTasks) || !p.dailyTasks.length) ? `<button type="button" class="btn btn-success btn-sm" id="org-fill-tasks-btn">✨ تعبئة المهام اليومية الافتراضية</button>` : ''}
             ${list.length > 0 ? `<button type="button" class="btn btn-outline btn-sm" id="org-print-btn">🖨 طباعة الهيكل PDF</button>` : ''}
           </div>
         </div>
@@ -11355,7 +11373,7 @@
               <div class="input-group"><label for="org-parent">يتبع لـ (المنصب الأعلى)</label><select id="org-parent" class="form-control"><option value="">— قمة الهيكل (لا يوجد) —</option>${list.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select></div>
               <div class="input-group"><label for="org-count">العدد (شاغلي المنصب)</label><input id="org-count" type="number" min="1" step="1" class="form-control tabular" value="1" /></div>
               <div class="input-group form-full"><label for="org-desc">الوصف الوظيفي العام *</label><textarea id="org-desc" class="form-control" rows="2" placeholder="اكتب مسؤوليات هذا المنصب بشكل مختصر..." required></textarea></div>
-              <div class="input-group form-full"><label for="org-tasks">المهام اليومية للتقييم في 15- متابعة الصالة (مهمة في كل سطر)</label><textarea id="org-tasks" class="form-control" rows="4" placeholder="مثال:&#10;استلام دفعة الإنزال وعدّها قبل العرض&#10;الترتيب الآمن ومنع التالف&#10;التأكد من وجود التسعيرة والباركود"></textarea></div>
+              ${canEditTasks ? `<div class="input-group form-full"><label for="org-tasks">المهام اليومية للتقييم في 15- متابعة الصالة (مهمة في كل سطر)</label><textarea id="org-tasks" class="form-control" rows="4" placeholder="مثال:&#10;استلام دفعة الإنزال وعدّها قبل العرض&#10;الترتيب الآمن ومنع التالف&#10;التأكد من وجود التسعيرة والباركود"></textarea></div>` : ''}
               <div class="input-group"><button type="submit" class="btn btn-primary" style="height:44px">+ حفظ المنصب</button></div>
             </div>
           </form>
@@ -11478,6 +11496,27 @@
       };
     });
 
+    body.querySelectorAll('[data-toggle-mtask]').forEach((cb) => {
+      cb.onchange = async () => {
+        if (!hasPerm('manage_users')) return;
+        const u = state.users.find((x) => x.id === cb.dataset.toggleMtask);
+        if (!u) return;
+        const cur = Array.isArray(u.permissions) ? [...u.permissions] : [...(getRole(u.roleId)?.permissions || [])];
+        if (cb.checked) {
+          if (!cur.includes('manage_tasks')) cur.push('manage_tasks');
+        } else {
+          const idx = cur.indexOf('manage_tasks');
+          if (idx >= 0) cur.splice(idx, 1);
+        }
+        u.permissions = [...new Set(cur)];
+        u.updatedAt = new Date().toISOString();
+        queueOp(`${cb.checked ? 'منح' : 'منع'} صلاحية تعديل المهام لـ: ${u.name}`);
+        await persistState();
+        toast(`${cb.checked ? 'تم السماح' : 'تم المنع'} لـ «${u.name}» ${cb.checked ? 'بإضافة وتعديل المهام ✓' : 'من تعديل المهام'}`, cb.checked ? 'success' : 'warning');
+        renderAdminSystem(hubMc);
+      };
+    });
+
     const seedBtn = body.querySelector('#org-seed-btn');
     if (seedBtn) seedBtn.onclick = async () => {
       const now = new Date().toISOString();
@@ -11575,7 +11614,7 @@
         parentId: body.querySelector('#org-parent').value || '',
         headcount: Math.max(1, Math.floor(Number(normDigits(body.querySelector('#org-count').value)) || 1)),
         description: desc,
-        dailyTasks: parseOrgTasksText(body.querySelector('#org-tasks').value),
+        dailyTasks: (canEditTasks && body.querySelector('#org-tasks')) ? parseOrgTasksText(body.querySelector('#org-tasks').value) : [],
         order: state.orgPositions.length + 1,
         createdAt: now,
         updatedAt: now,
@@ -12199,7 +12238,7 @@
 
   function renderHallTasksTab(body, rerender) {
     const selDate = hallMonitorState.date || todayISO();
-    const canEditTasks = hasPerm('admin_system') || hasPerm('manage_users');
+    const canEditTasks = hasPerm('manage_tasks');
     const targets = buildHallMonitorTargets();
     const allLogs = state.dailyTaskLogs || [];
     const logsOnDate = allLogs.filter((x) => String(x.date || '').slice(0, 10) === selDate);
@@ -12274,7 +12313,7 @@
             <input type="date" id="hm-date" class="form-control tabular" style="width:auto;height:38px" value="${esc(selDate)}" />
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${canEditTasks ? `<button type="button" class="btn btn-orange btn-sm" id="hm-edit-org-btn">✎ تعديل المهام في الهيكل</button>` : ''}
+            ${canEditTasks && hasPerm('admin_system') ? `<button type="button" class="btn btn-orange btn-sm" id="hm-edit-org-btn">✎ تعديل المهام في الهيكل</button>` : ''}
             <button type="button" class="btn btn-outline btn-sm" id="hm-print-btn">🖨 طباعة / PDF تقرير الإنجاز</button>
           </div>
         </div>
@@ -12868,6 +12907,10 @@
      v64: محرر المهام اليومية المباشر + اقتراحات الموظفين والمشرفين
      ========================================================================== */
   function openDailyTasksEditorModal(target, selDate, onDone) {
+    if (!hasPerm('manage_tasks')) {
+      toast('ليس لديك صلاحية إضافة أو تعديل المهام اليومية', 'warning');
+      return;
+    }
     if (!target) return;
     const root = document.getElementById('modal-root');
     if (!root) return;
