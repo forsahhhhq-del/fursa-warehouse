@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 67;
+  const APP_VERSION = 68;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -22,32 +22,33 @@
 
   // Permissions matching the reference Users & Permissions screen + photo/returns controls
   const PERMISSIONS = [
-    { key: 'view_invoices', label: 'شاشة فواتير المخازن' },
-    { key: 'add_invoice', label: 'إضافة فاتورة جديدة' },
-    { key: 'keeper_receive', label: 'استلام أمين مخزن' },
-    { key: 'item_photography', label: 'تصوير أصناف الفواتير' },
-    { key: 'section_receive', label: 'استلام مشرف قسم' },
-    { key: 'requested_items', label: 'الأصناف المطلوبة' },
-    { key: 'barcode_print', label: 'طباعة الباركود' },
-    { key: 'print_approval', label: 'الطباعة (مراجعة المحاسب)' },
-    { key: 'offer_sheets', label: 'طباعة أوراق العرض' },
-    { key: 'data_entry', label: 'قسم الإدخال' },
-    { key: 'add_return', label: 'إضافة أصناف مردودة' },
-    { key: 'invoice_photo', label: 'صورة فاتورة', sensitive: true },
+    { key: 'view_invoices', label: '1- المخازن: الفواتير (غير مستلمة ومستلمة)' },
+    { key: 'add_invoice', label: '1- المخازن: إضافة فاتورة جديدة' },
+    { key: 'keeper_receive', label: '1- المخازن: استلام أمين مخزن' },
+    { key: 'add_return', label: '1- المخازن: المردودات (غير مسلمة ومسلمة)' },
+    { key: 'data_entry', label: '2- الإدخال: الفواتير والمردودات (غير مشتغلة ومشتغلة)' },
+    { key: 'item_photography', label: '2- التصوير: تصوير أصناف الفواتير' },
+    { key: 'section_receive', label: '3- المشرفين: الأصناف المستلمة من المخازن' },
+    { key: 'requested_items', label: 'الأصناف المطلوبة / طلبات الأقسام' },
+    { key: 'eval_supervise', label: '3- التقييم: تقييم الموظفين وإضافة موظفي القسم' },
+    { key: 'damaged_items', label: '3- التوالف: تصوير ورفع التوالف اليومية' },
+    { key: 'barcode_print', label: '4- طباعة الباركود: طلب باركود' },
+    { key: 'print_approval', label: '4- طباعة الباركود: المراجعة والطباعة' },
+    { key: 'offer_sheets', label: '4- طباعة الباركود: طباعة أوراق العرض' },
+    { key: 'daily_coding', label: '5- الأعمال بالأجر اليومي (تشفير اليومية)' },
+    { key: 'maintenance_tools', label: '6- العدد والصيانة وعهدتها' },
+    { key: 'tasks_monitor', label: '7- متابعة الصالة: متابعة مهام المشرفين والموظفين' },
+    { key: 'cashier_needs', label: '7- متابعة الصالة: توفير احتياجات الكاشير' },
+    { key: 'manage_tasks', label: 'إضافة وتعديل وحذف المهام اليومية' },
+    { key: 'invoice_photo', label: 'عرض/رفع صورة فاتورة', sensitive: true },
     { key: 'view_cost', label: 'عرض التكلفة' },
-    { key: 'report_stock', label: 'عرض التقارير' },
-    { key: 'export_pdf', label: 'تصدير PDF / Excel' },
-    { key: 'admin_messages', label: 'رسائل الإدارة (إرسال ومتابعة)' },
-    { key: 'eval_supervise', label: 'تقييم الأداء وإضافة موظفي القسم (مشرف)' },
-    { key: 'eval_admin', label: 'لوحة تحكم تقييم الأداء' },
-    { key: 'daily_coding', label: '14- تشفير اليومية (موظفو الأجر اليومي)' },
-    { key: 'tasks_monitor', label: '15- مهام ومتابعة الصالة (تقييم المهام اليومية)' },
-    { key: 'manage_tasks', label: 'إدارة المهام اليومية (إضافة وتعديل وحذف)' },
-    { key: 'damaged_items', label: '15- التوالف (تصوير وتسجيل الأصناف التالفة)' },
-    { key: 'maintenance_tools', label: '16- عدة الصيانة وعهدتها' },
-    { key: 'admin_system', label: 'إدارة النظام (الشاشة الإدارية)' },
+    { key: 'admin_messages', label: '8- رسائل الإدارة (إرسال ومتابعة)' },
+    { key: 'eval_admin', label: '8- معايير ولوحة تحكم تقييم الأداء' },
+    { key: 'admin_system', label: '8- إدارة النظام (الهيكل وبيانات الموظفين)' },
+    { key: 'report_stock', label: '8- تقارير العمليات والمخازن' },
+    { key: 'export_pdf', label: '8- تصدير PDF / Excel' },
     { key: 'delete_records', label: 'حذف الفواتير والمردودات والسجلات', sensitive: true },
-    { key: 'manage_users', label: 'إدارة المستخدمين' },
+    { key: 'manage_users', label: '8- إدارة المستخدمين والأقسام والصلاحيات' },
   ];
 
   const RETURN_REASONS = [
@@ -125,6 +126,7 @@
       suggestions: [],
       maintenanceTools: [],
       maintenanceLogs: [],
+      cashierNeeds: [],
       deletedOrgPosIds: [],
       deletedDailyCodingIds: [],
       deletedDailyTaskLogIds: [],
@@ -132,6 +134,7 @@
       deletedSuggestionIds: [],
       deletedMaintToolIds: [],
       deletedMaintLogIds: [],
+      deletedCashierNeedIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -528,6 +531,7 @@
 
   const invStatus = (inv) => (inv && inv.status === 'pending' ? 'pending' : 'received');
   const invEntryStatus = (inv) => (inv && inv.entryStatus === 'done' ? 'done' : 'pending');
+  const retEntryStatus = (ret) => (ret && ret.entryStatus === 'done' ? 'done' : 'pending');
   const invPhotoStatus = (inv) => (inv && inv.photoStatus === 'done' ? 'done' : 'pending');
   const countPendingPhotoInvoices = () => (state.invoices || []).filter((i) => invStatus(i) === 'received' && invPhotoStatus(i) !== 'done').length;
   const isLocalLanOrigin = () => {
@@ -569,6 +573,7 @@
     if (k === 'admin_system') return perms.includes('admin_system') || perms.includes('manage_users');
     if (k === 'daily_coding') return perms.includes('daily_coding') || perms.includes('manage_users');
     if (k === 'tasks_monitor') return perms.includes('tasks_monitor') || perms.includes('manage_users');
+    if (k === 'cashier_needs') return perms.includes('cashier_needs') || perms.includes('manage_users');
     if (k === 'manage_tasks') return perms.includes('manage_tasks') || perms.includes('manage_users');
     if (k === 'damaged_items') return perms.includes('damaged_items') || perms.includes('manage_users');
     if (k === 'maintenance_tools') return perms.includes('maintenance_tools') || perms.includes('manage_users');
@@ -699,6 +704,7 @@
       deletedSuggestionIds: state.deletedSuggestionIds || [],
       deletedMaintToolIds: state.deletedMaintToolIds || [],
       deletedMaintLogIds: state.deletedMaintLogIds || [],
+      deletedCashierNeedIds: state.deletedCashierNeedIds || [],
       cleanStartAt: state.cleanStartAt || '',
       forceUpdateAt: state.forceUpdateAt || '',
       forceUpdateNonce: state.forceUpdateNonce || '',
@@ -723,6 +729,7 @@
       suggestions: state.suggestions || [],
       maintenanceTools: state.maintenanceTools || [],
       maintenanceLogs: state.maintenanceLogs || [],
+      cashierNeeds: state.cashierNeeds || [],
     };
   }
 
@@ -751,6 +758,7 @@
     const deletedSuggestionIds = [...new Set([...(serverSnap.deletedSuggestionIds || []), ...(localSnap.deletedSuggestionIds || [])])];
     const deletedMaintToolIds = [...new Set([...(serverSnap.deletedMaintToolIds || []), ...(localSnap.deletedMaintToolIds || [])])];
     const deletedMaintLogIds = [...new Set([...(serverSnap.deletedMaintLogIds || []), ...(localSnap.deletedMaintLogIds || [])])];
+    const deletedCashierNeedIds = [...new Set([...(serverSnap.deletedCashierNeedIds || []), ...(localSnap.deletedCashierNeedIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -794,6 +802,8 @@
       .sort((x, y) => String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
     const mergedMaintLogs = mergeById(serverSnap.maintenanceLogs, localSnap.maintenanceLogs, deletedMaintLogIds)
       .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedCashierNeeds = mergeById(serverSnap.cashierNeeds, localSnap.cashierNeeds, deletedCashierNeedIds)
+      .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
     const recTotals = new Map();
@@ -843,6 +853,7 @@
       deletedSuggestionIds,
       deletedMaintToolIds,
       deletedMaintLogIds,
+      deletedCashierNeedIds,
       cleanStartAt,
       forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
       forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -867,6 +878,7 @@
       suggestions: mergedSuggestions,
       maintenanceTools: mergedMaintTools,
       maintenanceLogs: mergedMaintLogs,
+      cashierNeeds: mergedCashierNeeds,
     };
   }
 
@@ -895,6 +907,7 @@
     if (Array.isArray(snap.deletedSuggestionIds)) state.deletedSuggestionIds = snap.deletedSuggestionIds;
     if (Array.isArray(snap.deletedMaintToolIds)) state.deletedMaintToolIds = snap.deletedMaintToolIds;
     if (Array.isArray(snap.deletedMaintLogIds)) state.deletedMaintLogIds = snap.deletedMaintLogIds;
+    if (Array.isArray(snap.deletedCashierNeedIds)) state.deletedCashierNeedIds = snap.deletedCashierNeedIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (snap.forceUpdateAt && String(snap.forceUpdateAt) >= String(state.forceUpdateAt || '')) {
       state.forceUpdateAt = snap.forceUpdateAt;
@@ -921,6 +934,7 @@
     if (Array.isArray(snap.suggestions)) state.suggestions = snap.suggestions;
     if (Array.isArray(snap.maintenanceTools)) state.maintenanceTools = snap.maintenanceTools;
     if (Array.isArray(snap.maintenanceLogs)) state.maintenanceLogs = snap.maintenanceLogs;
+    if (Array.isArray(snap.cashierNeeds)) state.cashierNeeds = snap.cashierNeeds;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -1465,13 +1479,15 @@
     'eval-hub': '11- تقييم الأداء',
     'item-photography': '12- تصوير الأصناف',
     'admin-system': '13- إدارة النظام',
-    'daily-coding': '14- تشفير اليومية',
-    'hall-monitor': '15- متابعة الصالة والتوالف',
-    'maintenance-tools': '16- عدة الصيانة',
-    'hub-warehouse': 'المخازن والفواتير',
-    'hub-floor': 'تشغيل الصالة',
-    'hub-monitor': 'المتابعة والتقييم',
-    'hub-admin': 'الإدارة والتقارير',
+    'daily-coding': '5- الأعمال بالأجر اليومي',
+    'hall-monitor': '7- متابعة الصالة',
+    'maintenance-tools': '6- العدد والصيانة',
+    'hub-warehouse': '1- المخازن',
+    'hub-entry-photo': '2- الإدخال والتصوير',
+    'hub-supervisors': '3- قسم المشرفين والتقييم',
+    'hub-barcode': '4- طباعة الباركود',
+    'hub-hall-monitor': '7- متابعة الصالة',
+    'hub-admin': '8- إدارة النظام والتقارير',
   };
 
   function detectDeviceLabel() {
@@ -1998,7 +2014,7 @@
   let starsRotateTimer = null;
   let starsSyncTimer = null;
   let starsWakeLock = null;
-  const dataEntryState = { statusTab: 'pending', supplier: '', date: '', openedId: null };
+  const dataEntryState = { docType: 'invoices', statusTab: 'pending', retStatusTab: 'pending', supplier: '', date: '', openedId: null };
   let entryReportFilter = 'ALL'; // ALL | DONE | PENDING
   const reqState = { tab: 'pending', q: '', section: 'all', groupId: 'all' };
   const reqDraft = { groupId: '', section: '', name: '', descNo: '', qty: '1', note: '', photo: '' };
@@ -2058,24 +2074,31 @@
       { id: 'home', label: 'الرئيسية', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>', active: false },
     ];
     if (flatItems.length <= 3) {
-      for (const it of flatItems) {
+      flatItems.forEach((it, idx) => {
         const isAct = it.id === 'ops'
           ? opsActive
-          : (it.hmTab ? (activeView === it.id && hallMonitorState.tab === it.hmTab) : activeView === it.id);
+          : (it.hmTab ? (activeView === it.id && hallMonitorState.tab === it.hmTab) : (it.evTab ? (activeView === it.id && evalState.tab === it.evTab) : (it.deDoc ? (activeView === it.id && dataEntryState.docType === it.deDoc) : activeView === it.id)));
         tabs.push({
+          idx,
+          direct: true,
           id: it.id,
-          hmTab: it.hmTab || '',
           label: it.badge > 0 ? `${it.title} (${fmtNum(it.badge)})` : it.title,
           icon: it.icon,
           active: isAct,
         });
-      }
+      });
     } else {
       for (const h of hubs) {
-        const isAct = activeView === h.id || h.items.some((x) => x.id === activeView || (x.id === 'ops' && opsActive));
+        const isAct = activeView === h.id || h.items.some((x) =>
+          !x.action && (
+            (x.id === 'ops' && opsActive) ||
+            (x.id === 'today-invoices' && (activeView === 'today-invoices' || activeView === 'receive-invoice')) ||
+            (x.hmTab ? (activeView === x.id && hallMonitorState.tab === x.hmTab) : x.id === activeView)
+          )
+        );
         tabs.push({
           id: h.id,
-          hmTab: '',
+          direct: false,
           label: h.badge > 0 ? `${h.title} (${fmtNum(h.badge)})` : h.title,
           icon: h.icon,
           active: isAct,
@@ -2084,17 +2107,19 @@
     }
 
     nav.classList.remove('hidden');
-    nav.innerHTML = tabs.map((t) => `
-      <button type="button" class="top-nav-btn ${t.active ? 'active' : ''}" data-tview="${t.id}"${t.hmTab ? ` data-hmtab="${t.hmTab}"` : ''}>
+    nav.innerHTML = tabs.map((t, i) => `
+      <button type="button" class="top-nav-btn ${t.active ? 'active' : ''}" data-tidx="${i}">
         ${t.icon}
         <span>${esc(t.label)}</span>
       </button>`).join('');
 
-    nav.querySelectorAll('[data-tview]').forEach((b) => {
+    nav.querySelectorAll('[data-tidx]').forEach((b) => {
       b.onclick = () => {
         opsMenuOpen = false;
-        if (b.dataset.hmtab) hallMonitorState.tab = b.dataset.hmtab;
-        go(b.dataset.tview);
+        const t = tabs[Number(b.dataset.tidx)];
+        if (!t) return;
+        if (t.direct) activateHubItem(flatItems[t.idx]);
+        else go(t.id);
       };
     });
   }
@@ -2683,7 +2708,7 @@
     if (activeView === 'item-photography') return renderItemPhotography(mc);
     if (activeView === 'admin-system') return renderAdminSystem(mc);
     if (activeView === 'daily-coding') return renderDailyCodingScreen(mc);
-    if (activeView === 'hub-warehouse' || activeView === 'hub-floor' || activeView === 'hub-monitor' || activeView === 'hub-admin') return renderHubView(mc, activeView);
+    if (['hub-warehouse', 'hub-entry-photo', 'hub-supervisors', 'hub-barcode', 'hub-hall-monitor', 'hub-admin'].includes(activeView)) return renderHubView(mc, activeView);
     if (activeView === 'hall-monitor') return renderHallMonitor(mc);
     if (activeView === 'maintenance-tools') return renderMaintenanceTools(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
@@ -2725,6 +2750,9 @@
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('tasks_monitor')) {
       activePerms.push('tasks_monitor');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('cashier_needs')) {
+      activePerms.push('cashier_needs');
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('manage_tasks')) {
       activePerms.push('manage_tasks');
@@ -3566,12 +3594,40 @@
     setTimeout(() => { try { oldInp.focus(); } catch {} }, 60);
   }
 
-  /* ---------- 4 CLEAN HUBS (Single Source of Truth for Home & Top Nav) ---------- */
+  function activateHubItem(it) {
+    if (!it) return;
+    if (it.action === 'stars') { openStarsDisplay('all'); return; }
+    if (it.action === 'new-group') {
+      promptAddCustomGroup(() => { renderMain(); });
+      return;
+    }
+    if (it.invStatusTab) { mainFoldersState.statusTab = it.invStatusTab; mainFoldersState.openedId = null; }
+    if (it.retTab) returnFilterTab = it.retTab;
+    if (it.deDoc) {
+      dataEntryState.docType = it.deDoc;
+      dataEntryState.openedId = null;
+      if (it.deStatusTab) dataEntryState.statusTab = it.deStatusTab;
+      if (it.deRetTab) dataEntryState.retStatusTab = it.deRetTab;
+    }
+    if (it.evTab) evalState.tab = it.evTab;
+    if (it.admTab) adminSysState.tab = it.admTab;
+    if (it.hmTab) hallMonitorState.tab = it.hmTab;
+    if (it.id === 'add-invoice') resetDraftInv();
+    go(it.id);
+  }
+
+  /* ---------- EXACT 8 MAIN ICONS (Single Source of Truth for Home & Top Nav) ---------- */
   function buildHubsData() {
     const pendingInvCount = state.invoices.filter((i) => invStatus(i) === 'pending').length;
+    const receivedInvCount = state.invoices.length - pendingInvCount;
     const entryPendingCount = state.invoices.filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending').length;
+    const entryDoneCount = state.invoices.filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'done').length;
+    const allRets = state.returns || [];
     const pendRetCount = getPendingReturns().length;
+    const loadedRetCount = allRets.length - pendRetCount;
     const overdueRetCount = getOverdueReturns().length;
+    const retEntryPendCnt = allRets.filter((r) => retEntryStatus(r) === 'pending').length;
+    const retEntryDoneCnt = allRets.length - retEntryPendCnt;
     const pqPendingCnt = (state.barcodeQueue || []).filter((x) => x.status !== 'printed' && x.status !== 'rejected').length;
     const reqPendingCnt = (state.requestedItems || []).filter((x) => canAccessGroup(x) && x.status !== 'done' && x.status !== 'unavailable').length;
     const activeMsgsCnt = (state.adminMessages || []).filter((m) => isMessageActive(m)).length;
@@ -3585,50 +3641,101 @@
       .reduce((s, x) => s + Number(x.qty || 0), 0);
     const outToolsCnt = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out').length;
     const activeStaffCnt = (state.evalEmployees || []).filter((e) => getStaffStatusMeta(e).key === 'active').length;
+    const pendCashierCnt = (state.cashierNeeds || []).filter((x) => x.status !== 'done').length;
+    const canReviewSug = hasPerm('tasks_monitor') || hasPerm('admin_system') || hasPerm('manage_users');
+    const newSugCnt = (state.suggestions || []).filter((x) => (x.status || 'new') === 'new' && (canReviewSug || x.recordedById === currentUser?.id)).length;
 
     const hasOps = hasPerm('add_invoice') || hasPerm('add_return') || hasPerm('view_invoices') || hasPerm('keeper_receive');
 
-    const warehouseItems = [];
-    if (hasOps) warehouseItems.push({ key: 'ops', id: 'ops', title: 'العمليات', sub: 'إضافة فاتورة · مردود · الفواتير', icon: OPS_ICONS.invoice, color: '', badge: pendingInvCount + pendRetCount, danger: overdueRetCount > 0 });
+    // 1- المخازن
+    const whItems = [];
+    if (hasPerm('add_invoice')) whItems.push({ key: 'wh-add-inv', id: 'add-invoice', title: 'إضافة فاتورة جديدة', sub: 'تسجيل المورد والرقم والكراتين وصورة الفاتورة', icon: OPS_ICONS.invoice, color: '', badge: 0 });
+    if (hasPerm('view_invoices')) whItems.push({ key: 'wh-inv-pend', id: 'today-invoices', invStatusTab: 'pending', title: 'الفواتير غير المستلمة', sub: 'مجلدات الفواتير الجديدة بانتظار الاستلام', icon: OPS_ICONS.invoice, color: 'orange', badge: pendingInvCount, danger: pendingInvCount > 0 });
+    if (hasPerm('view_invoices')) whItems.push({ key: 'wh-inv-rec', id: 'today-invoices', invStatusTab: 'received', title: 'الفواتير المستلمة', sub: 'مجلدات الفواتير المستلمة في المخازن', icon: OPS_ICONS.receive, color: 'emerald', badge: receivedInvCount });
+    if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-pend', id: 'returns', retTab: 'pending', title: 'المردودات غير المسلمة', sub: 'مرتجعات لم تُحمّل للمورد بعد', icon: OPS_ICONS.ret, color: 'orange', badge: pendRetCount, danger: overdueRetCount > 0 });
+    if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-done', id: 'returns', retTab: 'loaded', title: 'المردودات المسلمة', sub: 'مرتجعات تم تسليمها وتحميلها للمورد', icon: OPS_ICONS.ret, color: 'emerald', badge: loadedRetCount });
+    if (hasPerm('requested_items')) whItems.push({ key: 'wh-req', id: 'requested-items', title: 'الطلبات', sub: 'الأصناف المطلوبة من الأقسام والصالة', icon: OPS_ICONS.requested, color: 'purple', badge: reqPendingCnt });
+
+    // 2- الإدخال والتصوير
+    const entryPhotoItems = [];
+    if (hasPerm('data_entry')) entryPhotoItems.push({ key: 'ep-inv-pend', id: 'data-entry', deDoc: 'invoices', deStatusTab: 'pending', title: 'الفواتير غير المشتغلة', sub: 'فواتير مستلمة بانتظار الإدخال', icon: OPS_ICONS.entry, color: 'orange', badge: entryPendingCount, danger: entryPendingCount > 0 });
+    if (hasPerm('data_entry')) entryPhotoItems.push({ key: 'ep-inv-done', id: 'data-entry', deDoc: 'invoices', deStatusTab: 'done', title: 'الفواتير المشتغلة', sub: 'فواتير تم إدخالها واعتمادها', icon: OPS_ICONS.entry, color: 'emerald', badge: entryDoneCount });
+    if (hasPerm('data_entry')) entryPhotoItems.push({ key: 'ep-ret-pend', id: 'data-entry', deDoc: 'returns', deRetTab: 'pending', title: 'المردودات غير المشتغلة', sub: 'مردودات بانتظار الإدخال في النظام', icon: OPS_ICONS.ret, color: 'orange', badge: retEntryPendCnt, danger: retEntryPendCnt > 0 });
+    if (hasPerm('data_entry')) entryPhotoItems.push({ key: 'ep-ret-done', id: 'data-entry', deDoc: 'returns', deRetTab: 'done', title: 'المردودات المشتغلة', sub: 'مردودات تم إدخالها بنجاح', icon: OPS_ICONS.ret, color: 'emerald', badge: retEntryDoneCnt });
+    if (hasPerm('item_photography')) entryPhotoItems.push({ key: 'ep-photo', id: 'item-photography', title: 'تصوير أصناف الفواتير', sub: 'استلام الفواتير وتصوير أصنافها', icon: OPS_ICONS.camera, color: 'purple', badge: photoPendCnt, danger: photoPendCnt > 0 });
+
+    // 3- قسم المشرفين والتقييم
+    const supItems = [];
     if (hasPerm('section_receive')) {
       const visItems = state.items.filter((it) => canAccessGroup(it) && Number(it.remainingQty || 0) > 0).length;
-      warehouseItems.push({ key: 'receive', id: 'receive', title: 'استلام المشرفين', sub: 'استلام الأصناف حسب المجموعة', icon: OPS_ICONS.receive, color: 'emerald', badge: visItems });
+      supItems.push({ key: 'sup-rec', id: 'receive', title: 'الأصناف المستلمة من المخازن', sub: 'استلام البضاعة حسب المجموعة', icon: OPS_ICONS.receive, color: 'emerald', badge: visItems });
     }
-    if (hasPerm('item_photography')) warehouseItems.push({ key: 'item-photography', id: 'item-photography', title: 'تصوير الأصناف', sub: 'استلام الفواتير وتصوير أصنافها', icon: OPS_ICONS.camera, color: 'purple', badge: photoPendCnt, danger: photoPendCnt > 0 });
-    if (hasPerm('data_entry')) warehouseItems.push({ key: 'data-entry', id: 'data-entry', title: 'الإدخال', sub: 'فواتير غير مشتغلة ومشتغلة', icon: OPS_ICONS.entry, color: 'orange', badge: entryPendingCount, danger: entryPendingCount > 0 });
-    if (hasPerm('maintenance_tools')) warehouseItems.push({ key: 'maintenance-tools', id: 'maintenance-tools', title: 'عدة الصيانة', sub: 'أصناف العدة وحالتها وعهدتها', icon: OPS_ICONS.wrench, color: 'slate', badge: outToolsCnt, danger: outToolsCnt > 0 });
+    if (hasPerm('requested_items')) supItems.push({ key: 'sup-req', id: 'requested-items', title: 'طلبات الأقسام', sub: 'رفع ومتابعة الأصناف المطلوبة', icon: OPS_ICONS.requested, color: 'orange', badge: reqPendingCnt });
+    if (hasPerm('eval_supervise')) supItems.push({ key: 'sup-emps', id: 'eval-hub', evTab: 'employees', title: 'إضافة موظفي الأقسام', sub: 'إدارة قائمة موظفي كل قسم', icon: OPS_ICONS.users, color: 'slate', badge: activeStaffCnt });
+    if (hasPerm('eval_supervise')) supItems.push({ key: 'sup-rate', id: 'eval-hub', evTab: 'rate', title: 'التقييم اليومي للموظفين', sub: 'تقييم الموظفين حسب المعايير الأسبوعية', icon: OPS_ICONS.trophy, color: 'amber', badge: 0 });
+    if (hasPerm('eval_supervise')) supItems.push({ key: 'sup-stars', id: 'eval-hub', action: 'stars', title: 'شاشة التقييم الكبيرة', sub: 'عرض «متميزين فرصة 🏆» على شاشة الصالة', icon: OPS_ICONS.trophy, color: '', badge: 0 });
+    if (hasPerm('damaged_items')) supItems.push({ key: 'sup-dmg', id: 'hall-monitor', hmTab: 'damages', title: 'رفع بالتوالف اليومية', sub: 'تصوير وتسجيل الأصناف التالفة مع السبب', icon: OPS_ICONS.camera, color: 'orange', badge: todayDmgPcs, danger: todayDmgPcs > 0 });
 
-    const floorItems = [];
-    if (hasPerm('requested_items')) floorItems.push({ key: 'requested-items', id: 'requested-items', title: 'الأصناف المطلوبة', sub: 'حسب رقم المجموعة والحالة', icon: OPS_ICONS.requested, color: 'orange', badge: reqPendingCnt });
-    if (hasPerm('barcode_print')) floorItems.push({ key: 'barcode-print', id: 'barcode-print', title: 'طلب باركود', sub: 'قراءة وحفظ وإرسال للطباعة', icon: OPS_ICONS.barcode, color: 'purple', badge: 0 });
-    if (hasPerm('print_approval')) floorItems.push({ key: 'print-queue', id: 'print-queue', title: 'الطباعة (المحاسب)', sub: 'مراجعة وطباعة الملصقات وأونكس', icon: OPS_ICONS.printer, color: '', badge: pqPendingCnt });
-    if (hasPerm('offer_sheets')) floorItems.push({ key: 'offer-sheets', id: 'offer-sheets', title: 'أوراق العرض', sub: 'طباعة عروض A4 ونصف A4', icon: OPS_ICONS.offer, color: 'emerald', badge: 0 });
+    // 4- طباعة الباركود
+    const bcItems = [];
+    if (hasPerm('barcode_print')) bcItems.push({ key: 'bc-req', id: 'barcode-print', title: 'طلب باركود', sub: 'قراءة وحفظ وإرسال للطباعة', icon: OPS_ICONS.barcode, color: 'purple', badge: 0 });
+    if (hasPerm('print_approval')) bcItems.push({ key: 'bc-queue', id: 'print-queue', title: 'المراجعة والطباعة', sub: 'مراجعة المحاسب وطباعة الملصقات وأونكس', icon: OPS_ICONS.printer, color: '', badge: pqPendingCnt });
+    if (hasPerm('offer_sheets')) bcItems.push({ key: 'bc-offer', id: 'offer-sheets', title: 'طباعة أوراق العرض', sub: 'عروض A4 ونصف A4 والسعر السابق', icon: OPS_ICONS.offer, color: 'emerald', badge: 0 });
 
-    const monitorItems = [];
-    if (hasPerm('tasks_monitor')) monitorItems.push({ key: 'hall-tasks', id: 'hall-monitor', hmTab: 'tasks', title: 'متابعة الصالة', sub: 'مهام مشرفي الأقسام يومياً', icon: OPS_ICONS.checklist, color: 'orange', badge: 0 });
-    if (hasPerm('damaged_items')) monitorItems.push({ key: 'hall-damages', id: 'hall-monitor', hmTab: 'damages', title: 'سجل التوالف', sub: 'تصوير وتسجيل الأصناف التالفة', icon: OPS_ICONS.camera, color: '', badge: todayDmgPcs, danger: todayDmgPcs > 0 });
-    if (hasPerm('eval_supervise')) monitorItems.push({ key: 'eval-hub', id: 'eval-hub', title: 'تقييم الأداء', sub: 'لوحة التحكم ومتميزين فرصة', icon: OPS_ICONS.trophy, color: 'amber', badge: 0 });
-    if (hasPerm('daily_coding')) monitorItems.push({ key: 'daily-coding', id: 'daily-coding', title: 'تشفير اليومية', sub: 'متابعة إنجاز عمّال اليومية', icon: OPS_ICONS.barcode, color: 'emerald', badge: todayDcPcs });
+    // 5- الأعمال بالأجر اليومي (direct single-screen)
+    const dailyItems = [];
+    if (hasPerm('daily_coding')) dailyItems.push({ key: 'daily-coding', id: 'daily-coding', title: '5- الأعمال بالأجر اليومي', sub: 'تشفير اليومية ومتابعة إنتاج العمّال', icon: OPS_ICONS.barcode, color: 'emerald', badge: todayDcPcs });
 
+    // 6- العدد والصيانة (direct single-screen)
+    const toolsItems = [];
+    if (hasPerm('maintenance_tools')) toolsItems.push({ key: 'maintenance-tools', id: 'maintenance-tools', title: '6- العدد والصيانة', sub: 'أصناف العدة وحالتها وعهدة الموظفين والمحلات', icon: OPS_ICONS.wrench, color: 'slate', badge: outToolsCnt, danger: outToolsCnt > 0 });
+
+    // 7- متابعة الصالة
+    const hallItems = [];
+    if (hasPerm('tasks_monitor')) hallItems.push({ key: 'hm-tasks', id: 'hall-monitor', hmTab: 'tasks', title: 'متابعة المشرفين والموظفين', sub: 'إنجاز المهام اليومية وأسباب التقصير', icon: OPS_ICONS.checklist, color: 'orange', badge: 0 });
+    if (hasPerm('requested_items')) hallItems.push({ key: 'hm-req', id: 'requested-items', title: 'متابعة الأصناف المطلوبة يومياً', sub: 'النواقص حسب القسم والمجموعة', icon: OPS_ICONS.requested, color: 'purple', badge: reqPendingCnt });
+    if (hasPerm('cashier_needs')) hallItems.push({ key: 'hm-cashier', id: 'hall-monitor', hmTab: 'cashier', title: 'توفير احتياجات الكاشير', sub: 'أكياس · رولات · فكة ومستلزمات الكاشير', icon: OPS_ICONS.receive, color: 'emerald', badge: pendCashierCnt, danger: pendCashierCnt > 0 });
+    if (hasPerm('tasks_monitor') || hasPerm('damaged_items') || hasPerm('cashier_needs')) hallItems.push({ key: 'hm-sug', id: 'hall-monitor', hmTab: 'suggestions', title: 'الاقتراحات', sub: 'اقتراحات الموظفين والمشرفين ومتابعتها', icon: OPS_ICONS.msg, color: 'amber', badge: newSugCnt });
+    if (hasPerm('manage_tasks')) hallItems.push({ key: 'hm-edit-tasks', id: 'admin-system', admTab: 'org', title: 'إضافة وتعديل المهام', sub: 'إدارة مهام كل مشرف وقسم', icon: OPS_ICONS.checklist, color: 'slate', badge: 0 });
+
+    // 8- إدارة النظام والتقارير
     const adminItems = [];
-    if (hasPerm('admin_system')) adminItems.push({ key: 'admin-system', id: 'admin-system', title: 'إدارة النظام', sub: 'لوحة الإدارة · الموظفون · الهيكل والمهام', icon: OPS_ICONS.building, color: 'slate', badge: activeStaffCnt });
-    if (hasPerm('manage_users')) adminItems.push({ key: 'users-perms', id: 'users-perms', title: 'المستخدمين والصلاحيات', sub: 'إدارة الحسابات والوظائف', icon: OPS_ICONS.users, color: '', badge: 0 });
-    if (hasPerm('admin_messages')) adminItems.push({ key: 'admin-messages', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال مهام وطلبات وتحفيز', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt });
-    if (canViewReports()) adminItems.push({ key: 'reports', id: 'reports', title: 'التقارير', sub: 'المخزون · المردودات · الفواتير', icon: OPS_ICONS.reports, color: 'emerald', badge: 0 });
+    if (hasPerm('manage_users')) adminItems.push({ key: 'adm-users', id: 'users-perms', title: 'المستخدمون والصلاحيات', sub: 'إضافة مستخدمين والتحكم بكل صلاحية', icon: OPS_ICONS.users, color: '', badge: 0 });
+    if (hasPerm('manage_users')) adminItems.push({ key: 'adm-groups', id: 'users-perms', action: 'new-group', title: 'إضافة قسم / مجموعة', sub: 'إضافة أقسام ومجموعات جديدة للتطبيق', icon: OPS_ICONS.building, color: 'emerald', badge: 0 });
+    if (hasPerm('admin_system') || hasPerm('manage_tasks')) adminItems.push({ key: 'adm-org', id: 'admin-system', admTab: 'org', title: 'الهيكل الوظيفي ومهام المشرفين', sub: 'تنظيم الهيكل وإضافة وتعديل المهام اليومية', icon: OPS_ICONS.checklist, color: 'orange', badge: 0 });
+    if (hasPerm('admin_system')) adminItems.push({ key: 'adm-staff', id: 'admin-system', admTab: 'staff', title: 'بيانات الموظفين', sub: 'سجل بيانات وحالات الموظفين', icon: OPS_ICONS.users, color: 'slate', badge: activeStaffCnt });
+    if (hasPerm('eval_admin')) adminItems.push({ key: 'adm-eval-crit', id: 'eval-hub', evTab: 'panel', title: 'معايير تقييم الموظفين', sub: 'إضافة وتعديل معايير ومدة التقييم والمشرفين', icon: OPS_ICONS.trophy, color: 'amber', badge: 0 });
+    if (hasPerm('eval_supervise') || hasPerm('eval_admin')) adminItems.push({ key: 'adm-eval-ctrl', id: 'eval-hub', evTab: 'log', title: 'سجل التقييم والتحكم بالأداء', sub: 'مراجعة التقييمات السابقة وشاشة الأداء', icon: OPS_ICONS.trophy, color: 'purple', badge: 0 });
+    if (hasPerm('admin_messages')) adminItems.push({ key: 'adm-msgs', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال تنبيهات ومهام وتحفيز للواجهة', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt });
+    if (hasPerm('admin_system')) adminItems.push({ key: 'adm-dash', id: 'admin-system', admTab: 'dashboard', title: 'لوحة الإدارة الشاملة', sub: 'نظرة عامة على أداء المركز بالكامل', icon: OPS_ICONS.building, color: 'slate', badge: 0 });
+    if (canViewReports()) adminItems.push({ key: 'adm-reports', id: 'reports', title: 'تقارير العمليات والمخازن', sub: 'المخزون · المردودات · الفواتير · الإدخال', icon: OPS_ICONS.reports, color: 'emerald', badge: 0 });
 
     const defs = [
-      { id: 'hub-warehouse', title: 'المخازن والفواتير', icon: OPS_ICONS.receive, color: 'emerald', items: warehouseItems },
-      { id: 'hub-floor', title: 'تشغيل الصالة', icon: OPS_ICONS.offer, color: 'orange', items: floorItems },
-      { id: 'hub-monitor', title: 'المتابعة والتقييم', icon: OPS_ICONS.checklist, color: 'purple', items: monitorItems },
-      { id: 'hub-admin', title: 'الإدارة والتقارير', icon: OPS_ICONS.building, color: 'slate', items: adminItems },
+      { id: 'hub-warehouse', num: '1', title: '1- المخازن', icon: OPS_ICONS.receive, color: 'emerald', items: whItems },
+      { id: 'hub-entry-photo', num: '2', title: '2- الإدخال والتصوير', icon: OPS_ICONS.entry, color: 'orange', items: entryPhotoItems },
+      { id: 'hub-supervisors', num: '3', title: '3- قسم المشرفين والتقييم', icon: OPS_ICONS.trophy, color: 'amber', items: supItems },
+      { id: 'hub-barcode', num: '4', title: '4- طباعة الباركود', icon: OPS_ICONS.barcode, color: 'purple', items: bcItems },
+      { id: 'daily-coding', num: '5', title: '5- الأعمال بالأجر اليومي', icon: OPS_ICONS.barcode, color: 'emerald', items: dailyItems, direct: true },
+      { id: 'maintenance-tools', num: '6', title: '6- العدد والصيانة', icon: OPS_ICONS.wrench, color: 'slate', items: toolsItems, direct: true },
+      { id: 'hub-hall-monitor', num: '7', title: '7- متابعة الصالة', icon: OPS_ICONS.checklist, color: 'orange', items: hallItems },
+      { id: 'hub-admin', num: '8', title: '8- إدارة النظام والتقارير', icon: OPS_ICONS.building, color: '', items: adminItems },
     ];
     const hubs = defs.filter((h) => h.items.length > 0).map((h) => ({
       ...h,
-      sub: h.items.map((x) => x.title).join(' · '),
+      sub: h.direct ? h.items[0].sub : h.items.map((x) => x.title).slice(0, 4).join(' · ') + (h.items.length > 4 ? ' ...' : ''),
       badge: h.items.reduce((s, x) => s + Number(x.badge || 0), 0),
       danger: h.items.some((x) => x.danger),
     }));
-    const flatItems = hubs.flatMap((h) => h.items);
+    // Deduplicate flatItems by key for small accounts (<=3 unique screens)
+    const seenKeys = new Set();
+    const flatItems = [];
+    for (const h of hubs) {
+      for (const it of h.items) {
+        if (seenKeys.has(it.key)) continue;
+        seenKeys.add(it.key);
+        flatItems.push(it);
+      }
+    }
     return { hubs, flatItems, hasOps, pendingInvCount };
   }
 
@@ -3644,7 +3751,7 @@
         <div class="panel-header">
           <div>
             <h3 class="panel-title">${esc(hub.title)}</h3>
-            <div class="muted" style="font-size:12px">${esc(hub.sub)}</div>
+            <div class="muted" style="font-size:12px">${esc(hub.items.map((x) => x.title).join(' · '))}</div>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="hub-back-home">← الرئيسية</button>
         </div>
@@ -3661,16 +3768,11 @@
     `;
     mc.querySelector('#hub-back-home').onclick = () => go('home');
     mc.querySelectorAll('[data-hub-item]').forEach((b) => {
-      b.onclick = () => {
-        const it = hub.items[Number(b.dataset.hubItem)];
-        if (!it) return;
-        if (it.hmTab) hallMonitorState.tab = it.hmTab;
-        go(it.id);
-      };
+      b.onclick = () => activateHubItem(hub.items[Number(b.dataset.hubItem)]);
     });
   }
 
-  /* ---------- FIRST SCREEN AFTER LOGIN: 4 Clean Hubs (or Direct 1-3 Buttons) ---------- */
+  /* ---------- FIRST SCREEN AFTER LOGIN: Exact 8 Numbered Sections (or Direct 1-3 Buttons) ---------- */
   function renderHome(mc) {
     mainFoldersState.openedId = null;
     const role = getRole(currentUser?.roleId);
@@ -3726,7 +3828,7 @@
                 <span class="hm-icon ${h.color}">${h.icon}</span>
                 <span class="hub-card-title">${esc(h.title)}</span>
                 <span class="hub-card-sub">${esc(h.sub)}</span>
-                <span class="hub-count-pill tabular">${fmtNum(h.items.length)} أقسام</span>
+                ${h.direct ? `<span class="hub-count-pill">دخول مباشر</span>` : `<span class="hub-count-pill tabular">${fmtNum(h.items.length)} أقسام</span>`}
               </button>`).join('')}
           </div>`}
     `;
@@ -3748,12 +3850,7 @@
       b.onclick = () => go(b.dataset.hmGo);
     });
     mc.querySelectorAll('[data-home-direct]').forEach((b) => {
-      b.onclick = () => {
-        const it = flatItems[Number(b.dataset.homeDirect)];
-        if (!it) return;
-        if (it.hmTab) hallMonitorState.tab = it.hmTab;
-        go(it.id);
-      };
+      b.onclick = () => activateHubItem(flatItems[Number(b.dataset.homeDirect)]);
     });
   }
 
@@ -8091,12 +8188,19 @@
       return;
     }
 
+    if (dataEntryState.docType === 'returns') return renderDataEntryReturns(mc);
+
     const pendList = receivedInvoices.filter((i) => invEntryStatus(i) === 'pending');
     const pendingTotal = pendList.length;
     const doneTotal = receivedInvoices.length - pendingTotal;
+    const retPendTotal = (state.returns || []).filter((r) => retEntryStatus(r) === 'pending').length;
     const oldestWait = oldestIso(pendList, 'receivedAt');
 
     mc.innerHTML = `
+      <div class="sub-tabs" style="margin-bottom:12px">
+        <button type="button" class="sub-tab-btn active" data-de-doc="invoices">الفواتير (${fmtNum(pendingTotal)} غير مشتغلة)</button>
+        <button type="button" class="sub-tab-btn" data-de-doc="returns">المردودات (${fmtNum(retPendTotal)} غير مشتغلة)</button>
+      </div>
       ${pendingTotal > 0 ? `
         <div class="motiv-banner entry">
           <div class="motiv-banner-text">
@@ -8126,7 +8230,7 @@
 
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">3- الإدخال — ${dataEntryState.statusTab === 'pending' ? 'فواتير غير مشتغلة' : 'فواتير مشتغلة'} (<span id="de-cnt">0</span>)</h3>
+          <h3 class="panel-title">2- الإدخال — ${dataEntryState.statusTab === 'pending' ? 'فواتير غير مشتغلة' : 'فواتير مشتغلة'} (<span id="de-cnt">0</span>)</h3>
           <button type="button" class="btn btn-outline btn-sm" id="de-home-btn">← الرئيسية</button>
         </div>
         <div class="panel-body">
@@ -8251,6 +8355,9 @@
       });
     };
 
+    mc.querySelectorAll('[data-de-doc]').forEach((b) => {
+      b.onclick = () => { dataEntryState.docType = b.dataset.deDoc; dataEntryState.openedId = null; renderDataEntry(mc); };
+    });
     const gotoPend = mc.querySelector('#de-goto-pend');
     if (gotoPend) gotoPend.onclick = () => { dataEntryState.statusTab = 'pending'; renderDataEntry(mc); };
     mc.querySelectorAll('[data-de-tab]').forEach((b) => {
@@ -8267,6 +8374,150 @@
     mc.querySelector('#de-home-btn').onclick = () => go('home');
 
     drawGrid();
+  }
+
+  function renderDataEntryReturns(mc) {
+    const allRets = [...(state.returns || [])].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    const pendInvCnt = state.invoices.filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending').length;
+    const pendRets = allRets.filter((r) => retEntryStatus(r) === 'pending');
+    const doneRets = allRets.filter((r) => retEntryStatus(r) === 'done');
+    const tab = dataEntryState.retStatusTab === 'done' ? 'done' : 'pending';
+
+    mc.innerHTML = `
+      <div class="sub-tabs" style="margin-bottom:12px">
+        <button type="button" class="sub-tab-btn" data-de-doc="invoices">الفواتير (${fmtNum(pendInvCnt)} غير مشتغلة)</button>
+        <button type="button" class="sub-tab-btn active" data-de-doc="returns">المردودات (${fmtNum(pendRets.length)} غير مشتغلة)</button>
+      </div>
+
+      <div class="inv-status-tabs">
+        <button type="button" class="inv-status-tab ${tab === 'pending' ? 'active-pending' : ''}" data-der-tab="pending">
+          <span>مردودات غير مشتغلة</span>
+          <span class="inv-status-count tabular">${fmtNum(pendRets.length)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${tab === 'done' ? 'active-received' : ''}" data-der-tab="done" style="${tab === 'done' ? 'background:linear-gradient(135deg,#059669,#047857);' : ''}">
+          <span>مردودات مشتغلة</span>
+          <span class="inv-status-count tabular">${fmtNum(doneRets.length)}</span>
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">2- الإدخال — ${tab === 'pending' ? 'المردودات غير المشتغلة' : 'المردودات المشتغلة'} (<span id="der-cnt">0</span>)</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="der-home-btn">← الرئيسية</button>
+        </div>
+        <div class="panel-body">
+          <div class="folder-search-bar">
+            <div class="input-group">
+              <label>البحث باسم التاجر / الصنف / الباركود</label>
+              <input type="search" class="form-control" id="der-q" placeholder="ابحث..." value="${esc(dataEntryState.supplier)}" />
+            </div>
+            <div class="input-group">
+              <label>البحث بالتاريخ</label>
+              <input type="date" class="form-control" id="der-date" value="${esc(dataEntryState.date)}" />
+            </div>
+            <button type="button" class="btn btn-outline" id="der-clear" style="height:44px">عرض الكل</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="der-host"></div>
+    `;
+
+    const draw = () => {
+      let list = tab === 'pending' ? pendRets : doneRets;
+      const q = (dataEntryState.supplier || '').trim().toLowerCase();
+      if (q) {
+        list = list.filter((r) =>
+          String(r.supplierName || '').toLowerCase().includes(q) ||
+          String(r.itemName || '').toLowerCase().includes(q) ||
+          String(r.barcode || '').toLowerCase().includes(q)
+        );
+      }
+      if (dataEntryState.date) list = list.filter((r) => String(r.createdAt || '').slice(0, 10) === dataEntryState.date);
+      const cntEl = mc.querySelector('#der-cnt');
+      if (cntEl) cntEl.textContent = fmtNum(list.length);
+      const host = mc.querySelector('#der-host');
+      if (!list.length) {
+        host.innerHTML = `<div class="panel"><div class="empty-state">${tab === 'pending' ? 'لا توجد مردودات غير مشتغلة حالياً.' : 'لا توجد مردودات مشتغلة بعد.'}</div></div>`;
+        return;
+      }
+      host.innerHTML = `
+        <div class="panel">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>الصورة</th><th>التاجر / الصنف</th><th>الباركود</th><th>الكمية</th><th>حالة التحميل</th><th>حالة الإدخال</th><th>إجراء</th></tr></thead>
+              <tbody>
+                ${list.map((r) => {
+                  const isDone = retEntryStatus(r) === 'done';
+                  const loaded = isReturnLoaded(r);
+                  return `
+                  <tr>
+                    <td>${r.itemPhoto ? `<img src="${esc(r.itemPhoto)}" class="item-thumb-sm" data-zoom="${esc(r.itemPhoto)}" data-cap="${esc(r.itemName || r.supplierName)}" />` : `<div class="item-thumb-ph">بدون</div>`}</td>
+                    <td><strong>${esc(r.supplierName || '—')}</strong>${r.itemName ? `<div class="muted" style="font-size:11.5px">${esc(r.itemName)}</div>` : ''}<div class="muted" style="font-size:11px">${fmtDT(r.createdAt)}</div></td>
+                    <td class="tabular" dir="ltr" style="text-align:center">${r.barcode ? `<span class="badge badge-neutral">${esc(r.barcode)}</span>` : '—'}</td>
+                    <td class="tabular"><span class="badge badge-orange">${fmtNum(r.qty)}</span></td>
+                    <td>${loaded ? `<span class="badge badge-success">تم التحميل</span>` : `<span class="badge badge-warning">غير مسلّم</span>`}</td>
+                    <td>${isDone ? `<span class="badge badge-success">✓ مشتغل${r.entryDoneByName ? ` — ${esc(r.entryDoneByName)}` : ''}</span>` : `<span class="badge badge-warning">غير مشتغل</span>`}</td>
+                    <td>
+                      ${isDone
+                        ? `<button type="button" class="btn btn-outline btn-xs" data-der-undo="${esc(r.id)}">تراجع</button>`
+                        : `<button type="button" class="btn btn-success btn-xs" data-der-done="${esc(r.id)}">✓ مشتغل</button>`}
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+
+      host.querySelectorAll('[data-der-done]').forEach((b) => {
+        b.onclick = async () => {
+          const r = (state.returns || []).find((x) => x.id === b.dataset.derDone);
+          if (!r) return;
+          const now = new Date().toISOString();
+          r.entryStatus = 'done';
+          r.entryDoneAt = now;
+          r.entryDoneByName = currentUser?.name || '';
+          r.updatedAt = now;
+          queueOp(`تحويل مردود ${r.supplierName || r.barcode || ''} إلى مشتغل`);
+          await persistState();
+          toast('تم تحويل المردود إلى «مردودات مشتغلة» ✓', 'success');
+          renderDataEntry(mc);
+        };
+      });
+      host.querySelectorAll('[data-der-undo]').forEach((b) => {
+        b.onclick = async () => {
+          const r = (state.returns || []).find((x) => x.id === b.dataset.derUndo);
+          if (!r) return;
+          const now = new Date().toISOString();
+          r.entryStatus = 'pending';
+          r.entryDoneAt = '';
+          r.entryDoneByName = '';
+          r.updatedAt = now;
+          queueOp(`إرجاع مردود ${r.supplierName || r.barcode || ''} إلى غير مشتغل`);
+          await persistState();
+          toast('تم إرجاع المردود إلى «مردودات غير مشتغلة»', 'warning');
+          renderDataEntry(mc);
+        };
+      });
+    };
+
+    mc.querySelectorAll('[data-de-doc]').forEach((b) => {
+      b.onclick = () => { dataEntryState.docType = b.dataset.deDoc; dataEntryState.openedId = null; renderDataEntry(mc); };
+    });
+    mc.querySelectorAll('[data-der-tab]').forEach((b) => {
+      b.onclick = () => { dataEntryState.retStatusTab = b.dataset.derTab; renderDataEntry(mc); };
+    });
+    mc.querySelector('#der-q').oninput = (e) => { dataEntryState.supplier = e.target.value; draw(); };
+    mc.querySelector('#der-date').onchange = (e) => { dataEntryState.date = e.target.value; draw(); };
+    mc.querySelector('#der-clear').onclick = () => {
+      dataEntryState.supplier = ''; dataEntryState.date = '';
+      mc.querySelector('#der-q').value = '';
+      mc.querySelector('#der-date').value = '';
+      draw();
+    };
+    mc.querySelector('#der-home-btn').onclick = () => go('home');
+    draw();
   }
 
   /* ---------- TOP OPTION 1: استلام الأقسام + إضافة أصناف مردودة ---------- */
@@ -12233,19 +12484,22 @@
   function renderHallMonitor(mc) {
     const canTasks = hasPerm('tasks_monitor');
     const canDmg = hasPerm('damaged_items');
-    if (!canTasks && !canDmg) {
-      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى شاشة «15- متابعة الصالة والتوالف».</div>`;
+    const canCashier = hasPerm('cashier_needs');
+    if (!canTasks && !canDmg && !canCashier) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى شاشة «7- متابعة الصالة».</div>`;
       return;
     }
     ensureAdminSystemState();
     const allowedTabs = [];
     if (canTasks) allowedTabs.push('tasks');
+    if (canCashier) allowedTabs.push('cashier');
     if (canDmg) allowedTabs.push('damages');
     allowedTabs.push('suggestions');
     if (!allowedTabs.includes(hallMonitorState.tab)) hallMonitorState.tab = allowedTabs[0];
 
     const todayIso = todayISO();
     const todayDmgCnt = (state.damagedItems || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso && (canTasks || canAccessGroup(x))).length;
+    const pendCashierCnt = (state.cashierNeeds || []).filter((x) => x.status !== 'done').length;
     const canReviewSug = canTasks || hasPerm('admin_system') || hasPerm('manage_users');
     const newSugCnt = (state.suggestions || []).filter((x) => (x.status || 'new') === 'new' && (canReviewSug || x.recordedById === currentUser?.id)).length;
 
@@ -12253,14 +12507,15 @@
       <div class="panel" style="margin-bottom:14px">
         <div class="panel-header">
           <div>
-            <h3 class="panel-title">${canTasks ? '15- متابعة الصالة والتوالف' : '15- سجل التوالف والاقتراحات'}</h3>
-            <div class="muted" style="font-size:12px">${canTasks ? 'متابعة مهام مشرفي أقسام الصالة · التوالف · اقتراحات الموظفين' : 'تصوير التوالف وإرسال اقتراحات الموظفين والمشرفين'}</div>
+            <h3 class="panel-title">${canTasks ? '7- متابعة الصالة' : (hallMonitorState.tab === 'damages' ? '3- التوالف اليومية' : '7- متابعة الصالة')}</h3>
+            <div class="muted" style="font-size:12px">متابعة مهام مشرفي الأقسام والموظفين · احتياجات الكاشير · التوالف · الاقتراحات</div>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="hm-home-btn">← الرئيسية</button>
         </div>
         <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
           <div class="sub-tabs" style="margin:0">
             ${canTasks ? `<button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'tasks' ? 'active' : ''}" data-hm-tab="tasks">المهام اليومية</button>` : ''}
+            ${canCashier ? `<button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'cashier' ? 'active' : ''}" data-hm-tab="cashier">احتياجات الكاشير${pendCashierCnt ? ` (${fmtNum(pendCashierCnt)})` : ''}</button>` : ''}
             ${canDmg ? `<button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'damages' ? 'active' : ''}" data-hm-tab="damages">سجل التوالف (${fmtNum(todayDmgCnt)})</button>` : ''}
             <button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'suggestions' ? 'active' : ''}" data-hm-tab="suggestions">💡 الاقتراحات${newSugCnt ? ` (${fmtNum(newSugCnt)})` : ''}</button>
           </div>
@@ -12279,13 +12534,209 @@
 
     const body = mc.querySelector('#hm-body');
     const rerender = () => renderHallMonitor(mc);
-    if (hallMonitorState.tab === 'damages') return renderDamagedItemsTab(body, rerender);
+    if (hallMonitorState.tab === 'cashier' && canCashier) return renderCashierNeedsTab(body, rerender);
+    if (hallMonitorState.tab === 'damages' && canDmg) return renderDamagedItemsTab(body, rerender);
     if (hallMonitorState.tab === 'suggestions') return renderSuggestionsTab(body, rerender);
     return renderHallTasksTab(body, rerender);
   }
 
+  function renderCashierNeedsTab(body, rerender) {
+    if (!Array.isArray(state.cashierNeeds)) state.cashierNeeds = [];
+    const listAll = [...state.cashierNeeds].sort((a, b) => {
+      if ((a.status === 'done') !== (b.status === 'done')) return a.status === 'done' ? 1 : -1;
+      return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+    });
+    const filter = hallMonitorState.cashierFilter || 'pending';
+    const pendCnt = listAll.filter((x) => x.status !== 'done').length;
+    const doneCnt = listAll.length - pendCnt;
+    const shown = filter === 'all' ? listAll : (filter === 'done' ? listAll.filter((x) => x.status === 'done') : listAll.filter((x) => x.status !== 'done'));
+
+    body.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">🧾 تسجيل احتياج جديد للكاشير</h3>
+            <div class="muted" style="font-size:12px">أكياس · رول طابعة · فكة نقدية · أدوات تغليف · مستلزمات الكاشير اليومية</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="cn-print-btn">🖨 طباعة / PDF</button>
+        </div>
+        <div class="panel-body">
+          <form id="cn-form" class="form-grid-2">
+            <div class="input-group">
+              <label for="cn-item">الاحتياج المطلوب *</label>
+              <input id="cn-item" class="form-control" list="cn-presets" placeholder="مثال: أكياس وسط / رول فواتير / فكة" required />
+              <datalist id="cn-presets">
+                <option value="أكياس تسوق صغير"></option>
+                <option value="أكياس تسوق وسط"></option>
+                <option value="أكياس تسوق كبير"></option>
+                <option value="رول ورق طابعة فواتير"></option>
+                <option value="فكة نقدية (صرف)"></option>
+                <option value="لاصق / سوليتيب"></option>
+                <option value="دباسة ودبابيس"></option>
+                <option value="معطر / مناديل"></option>
+              </datalist>
+            </div>
+            <div class="input-group">
+              <label for="cn-pos">رقم الكاشير / الموقع</label>
+              <input id="cn-pos" class="form-control" placeholder="مثال: كاشير 1 أو جميع الكاشيرات" />
+            </div>
+            <div class="input-group">
+              <label for="cn-qty">الكمية</label>
+              <input id="cn-qty" class="form-control tabular" type="text" placeholder="مثال: 2 ربطة / 5 رولات" value="1" />
+            </div>
+            <div class="input-group">
+              <label for="cn-prio">الأهمية</label>
+              <select id="cn-prio" class="form-control">
+                <option value="urgent">عاجل جداً</option>
+                <option value="normal" selected>عادي</option>
+              </select>
+            </div>
+            <div class="input-group form-full">
+              <label for="cn-note">ملاحظة (اختياري)</label>
+              <input id="cn-note" class="form-control" placeholder="أي تفصيل إضافي..." />
+            </div>
+            <div class="form-full">
+              <button type="submit" class="btn btn-primary" style="width:100%">+ تسجيل احتياج الكاشير</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="inv-status-tabs" style="margin-bottom:12px">
+        <button type="button" class="inv-status-tab ${filter === 'pending' ? 'active-pending' : ''}" data-cn-filter="pending">
+          <span>بانتظار التوفير</span>
+          <span class="inv-status-count tabular">${fmtNum(pendCnt)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${filter === 'done' ? 'active-received' : ''}" data-cn-filter="done" style="${filter === 'done' ? 'background:linear-gradient(135deg,#059669,#047857);' : ''}">
+          <span>تم التوفير ✓</span>
+          <span class="inv-status-count tabular">${fmtNum(doneCnt)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${filter === 'all' ? 'active-received' : ''}" data-cn-filter="all">
+          <span>الكل</span>
+          <span class="inv-status-count tabular">${fmtNum(listAll.length)}</span>
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header"><h3 class="panel-title">سجل احتياجات الكاشير (${fmtNum(shown.length)})</h3></div>
+        ${!shown.length ? `<div class="empty-state">لا توجد احتياجات كاشير في هذا القسم حالياً — ممتاز!</div>` : `
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>الاحتياج</th><th>الكاشير</th><th>الكمية</th><th>الأهمية</th><th>الحالة</th><th>إجراء</th></tr></thead>
+              <tbody>
+                ${shown.map((x) => {
+                  const isDone = x.status === 'done';
+                  const canDel = canDeleteRecords() || x.recordedById === currentUser?.id;
+                  return `
+                    <tr>
+                      <td><strong>${esc(x.itemName || '—')}</strong>${x.note ? `<div class="muted" style="font-size:11.5px">${esc(x.note)}</div>` : ''}<div class="muted" style="font-size:11px">${esc(x.date || '')} · ${esc(x.recordedByName || '')}</div></td>
+                      <td>${esc(x.cashierPos || 'الجميع')}</td>
+                      <td class="tabular">${esc(x.qty || '1')}</td>
+                      <td>${x.priority === 'urgent' ? `<span class="badge badge-red">عاجل</span>` : `<span class="badge badge-neutral">عادي</span>`}</td>
+                      <td>${isDone ? `<span class="badge badge-success">تم التوفير ✓${x.doneByName ? ` — ${esc(x.doneByName)}` : ''}</span>` : `<span class="badge badge-warning">مطلوب</span>`}</td>
+                      <td>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap">
+                          ${isDone
+                            ? `<button type="button" class="btn btn-outline btn-xs" data-cn-undo="${esc(x.id)}">تراجع</button>`
+                            : `<button type="button" class="btn btn-success btn-xs" data-cn-done="${esc(x.id)}">✓ تم التوفير</button>`}
+                          ${canDel ? `<button type="button" class="btn btn-danger-outline btn-xs" data-cn-del="${esc(x.id)}">حذف</button>` : ''}
+                        </div>
+                      </td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>`}
+      </div>
+    `;
+
+    body.querySelectorAll('[data-cn-filter]').forEach((b) => {
+      b.onclick = () => { hallMonitorState.cashierFilter = b.dataset.cnFilter; rerender(); };
+    });
+    body.querySelector('#cn-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const itemName = (body.querySelector('#cn-item').value || '').trim();
+      if (!itemName) { toast('اكتب الاحتياج المطلوب', 'warning'); return; }
+      const now = new Date().toISOString();
+      state.cashierNeeds.unshift({
+        id: uid('cn'),
+        date: todayISO(),
+        itemName,
+        cashierPos: (body.querySelector('#cn-pos').value || '').trim(),
+        qty: (body.querySelector('#cn-qty').value || '1').trim(),
+        priority: body.querySelector('#cn-prio').value || 'normal',
+        note: (body.querySelector('#cn-note').value || '').trim(),
+        status: 'pending',
+        recordedById: currentUser?.id || '',
+        recordedByName: currentUser?.name || '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      queueOp(`احتياج كاشير: ${itemName}`);
+      await persistState();
+      toast('تم تسجيل احتياج الكاشير بنجاح ✓', 'success');
+      hallMonitorState.cashierFilter = 'pending';
+      rerender();
+    };
+    body.querySelectorAll('[data-cn-done]').forEach((b) => {
+      b.onclick = async () => {
+        const rec = state.cashierNeeds.find((x) => x.id === b.dataset.cnDone);
+        if (!rec) return;
+        const now = new Date().toISOString();
+        rec.status = 'done';
+        rec.doneAt = now;
+        rec.doneByName = currentUser?.name || '';
+        rec.updatedAt = now;
+        queueOp(`توفير احتياج كاشير: ${rec.itemName}`);
+        await persistState();
+        toast('تم تأكيد توفير الاحتياج ✓', 'success');
+        rerender();
+      };
+    });
+    body.querySelectorAll('[data-cn-undo]').forEach((b) => {
+      b.onclick = async () => {
+        const rec = state.cashierNeeds.find((x) => x.id === b.dataset.cnUndo);
+        if (!rec) return;
+        rec.status = 'pending';
+        rec.doneAt = '';
+        rec.doneByName = '';
+        rec.updatedAt = new Date().toISOString();
+        queueOp(`إعادة فتح احتياج كاشير: ${rec.itemName}`);
+        await persistState();
+        toast('أُعيد الاحتياج إلى قائمة الانتظار', 'warning');
+        rerender();
+      };
+    });
+    body.querySelectorAll('[data-cn-del]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.cnDel;
+        if (!confirm('هل تريد حذف هذا السجل نهائياً؟')) return;
+        state.cashierNeeds = (state.cashierNeeds || []).filter((x) => x.id !== id);
+        if (!Array.isArray(state.deletedCashierNeedIds)) state.deletedCashierNeedIds = [];
+        if (!state.deletedCashierNeedIds.includes(id)) state.deletedCashierNeedIds.push(id);
+        queueOp('حذف احتياج كاشير');
+        await persistState();
+        toast('تم حذف السجل', 'info');
+        rerender();
+      };
+    });
+    body.querySelector('#cn-print-btn').onclick = () => {
+      const sheet = document.getElementById('print-sheet');
+      sheet.innerHTML = `
+        <div class="print-doc-header">
+          <div class="print-brand"><img src="assets/logo.png" class="print-logo" /><div><h2>مركز فرصة للتخفيضات</h2><div>تقرير احتياجات الكاشير — ${esc(todayISO())}</div></div></div>
+          <div class="print-meta"><div>بانتظار التوفير: <strong>${fmtNum(pendCnt)}</strong></div><div>تم التوفير: <strong>${fmtNum(doneCnt)}</strong></div></div>
+        </div>
+        <table class="print-table"><thead><tr><th>الاحتياج</th><th>الكاشير</th><th>الكمية</th><th>الأهمية</th><th>الحالة</th><th>المسجّل</th></tr></thead>
+        <tbody>${shown.map((x) => `<tr><td>${esc(x.itemName || '—')}${x.note ? `<br><small>${esc(x.note)}</small>` : ''}</td><td>${esc(x.cashierPos || 'الجميع')}</td><td>${esc(x.qty || '1')}</td><td>${x.priority === 'urgent' ? 'عاجل' : 'عادي'}</td><td>${x.status === 'done' ? 'تم التوفير' : 'مطلوب'}</td><td>${esc(x.recordedByName || '')}</td></tr>`).join('')}</tbody></table>`;
+      document.title = `احتياجات_الكاشير_${todayISO()}`;
+      setTimeout(() => window.print(), 120);
+    };
+  }
+
   function renderHallTasksTab(body, rerender) {
     const selDate = hallMonitorState.date || todayISO();
+    const canEditTasks = hasPerm('manage_tasks');
     const targets = buildHallMonitorTargets();
     const allLogs = state.dailyTaskLogs || [];
     const logsOnDate = allLogs.filter((x) => String(x.date || '').slice(0, 10) === selDate);
@@ -12360,6 +12811,7 @@
             <input type="date" id="hm-date" class="form-control tabular" style="width:auto;height:38px" value="${esc(selDate)}" />
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${canEditTasks && hasPerm('admin_system') ? `<button type="button" class="btn btn-orange btn-sm" id="hm-edit-org-btn">✎ تعديل المهام والهيكل</button>` : ''}
             <button type="button" class="btn btn-outline btn-sm" id="hm-print-btn">🖨 طباعة / PDF تقرير الإنجاز</button>
           </div>
         </div>
@@ -12435,7 +12887,8 @@
                             <input type="text" class="hm-reason-input" data-hm-reason="${ti}-${ci}" placeholder="${ch.status === 'partial' ? 'اكتب سبب الإنجاز الجزئي (إجباري) *' : 'اكتب سبب عدم الإنجاز (إجباري) *'}" value="${esc(ch.reason || '')}" />` : ''}
                         </div>`;
                     }).join('')}
-                    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px">
+                      ${canEditTasks ? `<button type="button" class="btn btn-outline btn-sm" data-hm-edit-tasks="${ti}">✎ إضافة / تعديل المهام</button>` : '<span></span>'}
                       <button type="button" class="btn btn-primary btn-sm" data-hm-save="${ti}">💾 حفظ تقييم ${esc(t.roleTitle)}</button>
                     </div>
                   </div>`}
@@ -12480,6 +12933,11 @@
       hallMonitorState.date = e.target.value || todayISO();
       rerender();
     };
+    const editOrgBtn = body.querySelector('#hm-edit-org-btn');
+    if (editOrgBtn) editOrgBtn.onclick = () => { adminSysState.tab = 'org'; go('admin-system'); };
+    body.querySelectorAll('[data-hm-edit-tasks]').forEach((b) => {
+      b.onclick = () => openDailyTasksEditorModal(targets[Number(b.dataset.hmEditTasks)], selDate, rerender);
+    });
     const goDc = body.querySelector('#hm-go-dc');
     if (goDc && hasPerm('daily_coding')) goDc.onclick = () => go('daily-coding');
     const goDmg = body.querySelector('#hm-go-dmg');

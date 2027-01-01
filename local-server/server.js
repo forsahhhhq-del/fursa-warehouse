@@ -150,6 +150,7 @@ function mergeSnapshots(serverSnap, localSnap) {
   const deletedSuggestionIds = unionIds('deletedSuggestionIds');
   const deletedMaintToolIds = unionIds('deletedMaintToolIds');
   const deletedMaintLogIds = unionIds('deletedMaintLogIds');
+  const deletedCashierNeedIds = unionIds('deletedCashierNeedIds');
 
   const sClean = String(serverSnap.cleanStartAt || '');
   const lClean = String(localSnap.cleanStartAt || '');
@@ -194,6 +195,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     .sort((x, y) => String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
   const mergedMaintLogs = mergeById(serverSnap.maintenanceLogs, localSnap.maintenanceLogs, deletedMaintLogIds)
     .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  const mergedCashierNeeds = mergeById(serverSnap.cashierNeeds, localSnap.cashierNeeds, deletedCashierNeedIds)
+    .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
   const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
   const recTotals = new Map();
@@ -243,6 +246,7 @@ function mergeSnapshots(serverSnap, localSnap) {
     deletedSuggestionIds,
     deletedMaintToolIds,
     deletedMaintLogIds,
+    deletedCashierNeedIds,
     cleanStartAt,
     forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
     forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -267,6 +271,7 @@ function mergeSnapshots(serverSnap, localSnap) {
     suggestions: mergedSuggestions,
     maintenanceTools: mergedMaintTools,
     maintenanceLogs: mergedMaintLogs,
+    cashierNeeds: mergedCashierNeeds,
   };
 }
 
