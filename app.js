@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 62;
+  const APP_VERSION = 63;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -41,6 +41,8 @@
     { key: 'eval_supervise', label: 'تقييم الأداء وإضافة موظفي القسم (مشرف)' },
     { key: 'eval_admin', label: 'لوحة تحكم تقييم الأداء' },
     { key: 'daily_coding', label: '14- تشفير اليومية (موظفو الأجر اليومي)' },
+    { key: 'tasks_monitor', label: '15- مهام ومتابعة الصالة (تقييم المهام اليومية)' },
+    { key: 'damaged_items', label: '15- التوالف (تصوير وتسجيل الأصناف التالفة)' },
     { key: 'admin_system', label: 'إدارة النظام (الشاشة الإدارية)' },
     { key: 'delete_records', label: 'حذف الفواتير والمردودات والسجلات', sensitive: true },
     { key: 'manage_users', label: 'إدارة المستخدمين' },
@@ -116,8 +118,12 @@
       deletedItemIds: [],
       orgPositions: [],
       dailyCodings: [],
+      dailyTaskLogs: [],
+      damagedItems: [],
       deletedOrgPosIds: [],
       deletedDailyCodingIds: [],
+      deletedDailyTaskLogIds: [],
+      deletedDamagedIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -560,6 +566,8 @@
     if (k === 'eval_admin') return perms.includes('eval_admin') || perms.includes('manage_users');
     if (k === 'admin_system') return perms.includes('admin_system') || perms.includes('manage_users');
     if (k === 'daily_coding') return perms.includes('daily_coding') || perms.includes('manage_users');
+    if (k === 'tasks_monitor') return perms.includes('tasks_monitor') || perms.includes('manage_users');
+    if (k === 'damaged_items') return perms.includes('damaged_items') || perms.includes('tasks_monitor') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
   };
@@ -682,6 +690,8 @@
       deletedEvalIds: state.deletedEvalIds || [],
       deletedOrgPosIds: state.deletedOrgPosIds || [],
       deletedDailyCodingIds: state.deletedDailyCodingIds || [],
+      deletedDailyTaskLogIds: state.deletedDailyTaskLogIds || [],
+      deletedDamagedIds: state.deletedDamagedIds || [],
       cleanStartAt: state.cleanStartAt || '',
       forceUpdateAt: state.forceUpdateAt || '',
       forceUpdateNonce: state.forceUpdateNonce || '',
@@ -701,6 +711,8 @@
       evaluations: state.evaluations || [],
       orgPositions: state.orgPositions || [],
       dailyCodings: state.dailyCodings || [],
+      dailyTaskLogs: state.dailyTaskLogs || [],
+      damagedItems: state.damagedItems || [],
     };
   }
 
@@ -724,6 +736,8 @@
     const deletedEvalIds = [...new Set([...(serverSnap.deletedEvalIds || []), ...(localSnap.deletedEvalIds || [])])];
     const deletedOrgPosIds = [...new Set([...(serverSnap.deletedOrgPosIds || []), ...(localSnap.deletedOrgPosIds || [])])];
     const deletedDailyCodingIds = [...new Set([...(serverSnap.deletedDailyCodingIds || []), ...(localSnap.deletedDailyCodingIds || [])])];
+    const deletedDailyTaskLogIds = [...new Set([...(serverSnap.deletedDailyTaskLogIds || []), ...(localSnap.deletedDailyTaskLogIds || [])])];
+    const deletedDamagedIds = [...new Set([...(serverSnap.deletedDamagedIds || []), ...(localSnap.deletedDamagedIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -756,6 +770,10 @@
     const mergedOrgPositions = mergeById(serverSnap.orgPositions, localSnap.orgPositions, deletedOrgPosIds)
       .sort((x, y) => (Number(x.order || 0) - Number(y.order || 0)) || String(x.createdAt || '').localeCompare(String(y.createdAt || '')));
     const mergedDailyCodings = mergeById(serverSnap.dailyCodings, localSnap.dailyCodings, deletedDailyCodingIds)
+      .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedDailyTaskLogs = mergeById(serverSnap.dailyTaskLogs, localSnap.dailyTaskLogs, deletedDailyTaskLogIds)
+      .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
+    const mergedDamagedItems = mergeById(serverSnap.damagedItems, localSnap.damagedItems, deletedDamagedIds)
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
@@ -801,6 +819,8 @@
       deletedEvalIds,
       deletedOrgPosIds,
       deletedDailyCodingIds,
+      deletedDailyTaskLogIds,
+      deletedDamagedIds,
       cleanStartAt,
       forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
       forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -820,6 +840,8 @@
       evaluations: mergedEvaluations,
       orgPositions: mergedOrgPositions,
       dailyCodings: mergedDailyCodings,
+      dailyTaskLogs: mergedDailyTaskLogs,
+      damagedItems: mergedDamagedItems,
     };
   }
 
@@ -843,6 +865,8 @@
     if (Array.isArray(snap.deletedEvalIds)) state.deletedEvalIds = snap.deletedEvalIds;
     if (Array.isArray(snap.deletedOrgPosIds)) state.deletedOrgPosIds = snap.deletedOrgPosIds;
     if (Array.isArray(snap.deletedDailyCodingIds)) state.deletedDailyCodingIds = snap.deletedDailyCodingIds;
+    if (Array.isArray(snap.deletedDailyTaskLogIds)) state.deletedDailyTaskLogIds = snap.deletedDailyTaskLogIds;
+    if (Array.isArray(snap.deletedDamagedIds)) state.deletedDamagedIds = snap.deletedDamagedIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (snap.forceUpdateAt && String(snap.forceUpdateAt) >= String(state.forceUpdateAt || '')) {
       state.forceUpdateAt = snap.forceUpdateAt;
@@ -864,6 +888,8 @@
     if (Array.isArray(snap.evaluations)) state.evaluations = snap.evaluations;
     if (Array.isArray(snap.orgPositions)) state.orgPositions = snap.orgPositions;
     if (Array.isArray(snap.dailyCodings)) state.dailyCodings = snap.dailyCodings;
+    if (Array.isArray(snap.dailyTaskLogs)) state.dailyTaskLogs = snap.dailyTaskLogs;
+    if (Array.isArray(snap.damagedItems)) state.damagedItems = snap.damagedItems;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -956,6 +982,7 @@
     ['requestedItems', 'photo', 'requested'],
     ['barcodeQueue', 'photo', 'barcodes'],
     ['offerTemplates', 'dataUrl', 'templates'],
+    ['damagedItems', 'photo', 'damaged'],
   ];
   const uploadedMediaCache = new Map();
   const isDataImageUrl = (s) => typeof s === 'string' && /^data:image\//i.test(s);
@@ -1052,7 +1079,7 @@
   function isEditingForm() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
-    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'item-photography' || activeView === 'admin-system' || activeView === 'daily-coding' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
+    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'item-photography' || activeView === 'admin-system' || activeView === 'daily-coding' || activeView === 'hall-monitor' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
   }
 
   let syncInFlight = false;
@@ -1119,7 +1146,7 @@
           const evSig = () => JSON.stringify({ c: state.evalConfig, s: (state.evalSupervisors || []).length, e: (state.evalEmployees || []).length, cr: (state.evalCriteria || []).map((x) => `${x.id}:${x.name}`).join('|'), ev: (state.evaluations || []).map((x) => `${x.id}:${x.totalScore}:${x.updatedAt || ''}`).join('|') });
           const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.empFingerprint || ''}:${x.rejectNote || ''}:${x.printCount || 0}:${x.totalCopiesPrinted || 0}:${x.photo ? 1 : 0}:${x.updatedAt || ''}`).join('|');
           const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
-          const admSig = () => JSON.stringify({ op: (state.orgPositions || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|'), dc: (state.dailyCodings || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), ee: (state.evalEmployees || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|') });
+          const admSig = () => JSON.stringify({ op: (state.orgPositions || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|'), dc: (state.dailyCodings || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), tl: (state.dailyTaskLogs || []).map((x) => `${x.id}:${x.pct}:${x.updatedAt || ''}`).join('|'), dm: (state.damagedItems || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), ee: (state.evalEmployees || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|') });
           const prevUnreadIds = currentUser ? new Set((state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser)).map((m) => m.id)) : new Set();
           const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), ad: admSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
@@ -1407,6 +1434,7 @@
     'item-photography': '12- تصوير الأصناف',
     'admin-system': '13- إدارة النظام',
     'daily-coding': '14- تشفير اليومية',
+    'hall-monitor': '15- متابعة الصالة والتوالف',
   };
 
   function detectDeviceLabel() {
@@ -1824,6 +1852,7 @@
     trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
     camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
     building: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9" y2="6.01"/><line x1="15" y1="6" x2="15" y2="6.01"/><line x1="9" y1="10" x2="9" y2="10.01"/><line x1="15" y1="10" x2="15" y2="10.01"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><path d="M9 22v-4h6v4"/></svg>',
+    checklist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/><line x1="7" y1="10" x2="8" y2="10"/><line x1="7" y1="15" x2="13" y2="15"/></svg>',
   };
 
   const photoHubState = { tab: 'pending', q: '', openedId: null };
@@ -1846,6 +1875,33 @@
     itemName: '',
     qty: '',
   };
+  const DAMAGE_REASON_TYPES = [
+    'واصل من المخزن / المورد',
+    'نقل أو عرض داخلي',
+    'تلف زبون',
+    'سبب آخر',
+  ];
+  const hallMonitorState = {
+    tab: 'tasks', // tasks | damages
+    date: todayISO(),
+    period: 'today', // today | week | month | all
+    dmgPreset: 'today', // today | week | month | all | custom
+    dmgFrom: todayISO(),
+    dmgTo: todayISO(),
+    dmgGroup: 'all',
+    dmgReasonType: 'all',
+    dmgQ: '',
+  };
+  const damagedDraft = {
+    groupId: '',
+    date: todayISO(),
+    itemName: '',
+    qty: '1',
+    reasonType: DAMAGE_REASON_TYPES[0],
+    reason: '',
+    photo: '',
+  };
+  const hmCardDrafts = {}; // key -> { assigneeName, checks: [{ task, status, reason }] }
 
   let usersPermsTab = 'users'; // users | permissions
   let opsMenuOpen = false;
@@ -1943,6 +1999,14 @@
       const todayIso = todayISO();
       const todayPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso).reduce((s, x) => s + Number(x.qty || 0), 0);
       tabs.push({ id: 'daily-coding', label: todayPcs > 0 ? `14- تشفير اليومية (${fmtNum(todayPcs)})` : '14- تشفير اليومية', icon: OPS_ICONS.barcode, active: activeView === 'daily-coding' });
+    }
+    if (hasPerm('tasks_monitor') || hasPerm('damaged_items')) {
+      const todayIso = todayISO();
+      const dmgCnt = (state.damagedItems || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso && (hasPerm('tasks_monitor') || canAccessGroup(x))).length;
+      const lbl = hasPerm('tasks_monitor')
+        ? (dmgCnt > 0 ? `15- متابعة الصالة (${fmtNum(dmgCnt)})` : '15- متابعة الصالة')
+        : (dmgCnt > 0 ? `15- التوالف (${fmtNum(dmgCnt)})` : '15- التوالف');
+      tabs.push({ id: 'hall-monitor', label: lbl, icon: OPS_ICONS.checklist, active: activeView === 'hall-monitor' });
     }
 
     nav.classList.remove('hidden');
@@ -2544,6 +2608,7 @@
     if (activeView === 'item-photography') return renderItemPhotography(mc);
     if (activeView === 'admin-system') return renderAdminSystem(mc);
     if (activeView === 'daily-coding') return renderDailyCodingScreen(mc);
+    if (activeView === 'hall-monitor') return renderHallMonitor(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -2580,6 +2645,12 @@
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('daily_coding')) {
       activePerms.push('daily_coding');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('tasks_monitor')) {
+      activePerms.push('tasks_monitor');
+    }
+    if (editingUser && (rawPerms.includes('manage_users') || rawPerms.includes('tasks_monitor')) && !activePerms.includes('damaged_items')) {
+      activePerms.push('damaged_items');
     }
 
     mc.innerHTML = `
@@ -3469,6 +3540,23 @@
         icon: OPS_ICONS.barcode,
         color: 'emerald',
         badge: todayPcs > 0 ? todayPcs : 0,
+      });
+    }
+    if (hasPerm('tasks_monitor') || hasPerm('damaged_items')) {
+      const todayIso = todayISO();
+      const canTasks = hasPerm('tasks_monitor');
+      const todayDmgPcs = (state.damagedItems || [])
+        .filter((x) => String(x.date || '').slice(0, 10) === todayIso && (canTasks || canAccessGroup(x)))
+        .reduce((s, x) => s + Number(x.qty || 0), 0);
+      items.push({
+        num: '15',
+        id: 'hall-monitor',
+        title: canTasks ? 'متابعة الصالة والتوالف' : 'سجل التوالف',
+        sub: canTasks ? 'تقييم مهام المشرفين والمخزن والتشفير + التوالف' : 'تصوير وتسجيل الأصناف التالفة بالعدد والسبب',
+        icon: OPS_ICONS.checklist,
+        color: 'orange',
+        badge: todayDmgPcs > 0 ? todayDmgPcs : 0,
+        danger: todayDmgPcs > 0,
       });
     }
 
@@ -10529,8 +10617,69 @@
     ensureEvalState();
     if (!Array.isArray(state.orgPositions)) state.orgPositions = [];
     if (!Array.isArray(state.dailyCodings)) state.dailyCodings = [];
+    if (!Array.isArray(state.dailyTaskLogs)) state.dailyTaskLogs = [];
+    if (!Array.isArray(state.damagedItems)) state.damagedItems = [];
     if (!Array.isArray(state.deletedOrgPosIds)) state.deletedOrgPosIds = [];
     if (!Array.isArray(state.deletedDailyCodingIds)) state.deletedDailyCodingIds = [];
+    if (!Array.isArray(state.deletedDailyTaskLogIds)) state.deletedDailyTaskLogIds = [];
+    if (!Array.isArray(state.deletedDamagedIds)) state.deletedDamagedIds = [];
+  }
+
+  function parseOrgTasksText(txt) {
+    return String(txt || '')
+      .split(/\r?\n/)
+      .map((s) => s.replace(/^[\s•\-–—*\d.)]+/, '').trim())
+      .filter(Boolean);
+  }
+
+  function getDefaultTasksForOrgTitle(title) {
+    const t = String(title || '').trim();
+    if (t.includes('مشرف الصال') || t.includes('المشرف العام')) {
+      return [
+        'جولة الافتتاح والتأكد من جاهزية الأقسام قبل دخول الزبائن',
+        'متابعة مواعيد الإنزال والتسليم بين المخزن ومشرفي الأقسام',
+        'مراجعة وتقييم إنجاز مهام جميع مشرفي الأقسام يومياً',
+        'مراجعة حالات التالف بالصور والتأكد من سبب كل حالة',
+        'قفل متابعة اليوم ورفع خلاصة الإخفاقات للإدارة',
+      ];
+    }
+    if (t.includes('أمين المخازن') || t.includes('مخزن') || t.includes('المخازن')) {
+      return [
+        'استلام الفواتير وتصوير الفاتورة إجبارياً قبل التسليم',
+        'تجهيز دفعات الإنزال للصالة في مواعيدها المحددة وبعدد واضح',
+        'تسليم البضاعة والفواتير لقسم التصوير والإدخال بدون تأخير',
+        'تنظيم المخزن وعزل أي بضاعة تالفة قبل إنزالها للصالة',
+      ];
+    }
+    if (t.includes('التشفير') || t.includes('اليومي')) {
+      return [
+        'توزيع عمال الأجر اليومي على الأصناف المطلوب تشفيرها',
+        'التأكد من وضوح ودقة التشفير وعدم تكرار الأخطاء',
+        'تسجيل إنجاز اليوم في شاشة 14- تشفير اليومية قبل نهاية الشفت',
+      ];
+    }
+    if (t.includes('مشرف قسم') || t.includes('قسم')) {
+      return [
+        'استلام دفعة الإنزال وعدّها وتسجيل أي نقص أو كسر قبل العرض',
+        'الترتيب الآمن ومنع التكديس المسبب للتالف (خصوصاً الأواني)',
+        'التأكد من وجود التسعيرة والباركود على جميع الأصناف المعروضة',
+        'رفع النواقص وطلبات الباركود ومتابعة نظافة المربعات',
+        'تصوير وتسجيل أي صنف تالف في 15- التوالف قبل التخلص منه',
+      ];
+    }
+    if (t.includes('تصوير')) {
+      return [
+        'استلام الفواتير الجاهزة من المخازن وتصوير أصنافها بوضوح',
+        'مطابقة الكميات مع الفاتورة وإتمامها في النظام',
+      ];
+    }
+    if (t.includes('محاسب') || t.includes('مدخل')) {
+      return [
+        'إدخال الفواتير المصوّرة في نظام أونكس بدون تأخير',
+        'مراجعة طلبات طباعة الباركود وتصدير ملف الإكسل',
+      ];
+    }
+    return [];
   }
 
   function getStaffStatusMeta(e) {
@@ -10608,6 +10757,7 @@
   }
 
   function renderAdminDashboardTab(body, hubMc) {
+    const today = todayISO();
     const staffAll = state.evalEmployees || [];
     const activeStaffCnt = staffAll.filter((e) => getStaffStatusMeta(e).key === 'active').length;
     const leaveStaffCnt = staffAll.filter((e) => getStaffStatusMeta(e).key === 'leave').length;
@@ -10616,9 +10766,14 @@
     const orgList = state.orgPositions || [];
     const orgHeadcount = orgList.reduce((s, p) => s + Math.max(1, Number(p.headcount || 1)), 0);
 
+    const todayLogs = (state.dailyTaskLogs || []).filter((x) => String(x.date || '').slice(0, 10) === today);
+    const avgTaskPct = todayLogs.length ? Math.round(todayLogs.reduce((s, x) => s + Number(x.pct || 0), 0) / todayLogs.length) : 0;
+    const missedTasksToday = todayLogs.reduce((s, x) => s + (x.checks || []).filter((c) => c.status === 'missed' || c.status === 'partial').length, 0);
+    const todayDamages = (state.damagedItems || []).filter((x) => String(x.date || '').slice(0, 10) === today);
+    const todayDmgPcs = todayDamages.reduce((s, x) => s + Number(x.qty || 0), 0);
+
     const lb = computeStarsLeaderboard('all');
     const isCum = lb.scoreMode === 'cumulative';
-    const evalsInPeriod = (lb.ranked || []).reduce((s, r) => s + Number(r.count || 0), 0);
     const top3 = (lb.ranked || []).filter((r) => r.count > 0).slice(0, 3);
     const groups = getGroups();
 
@@ -10627,22 +10782,22 @@
         <div class="adm-kpi-card good" data-adm-jump="staff">
           <small>الموظفون النشطون</small>
           <strong class="tabular">${fmtNum(activeStaffCnt)}</strong>
-          <span>حسابات التطبيق الفعّالة: ${fmtNum(activeUsersCnt)}</span>
-        </div>
-        <div class="adm-kpi-card warn" data-adm-jump="staff">
-          <small>في إجازة / موقوفون</small>
-          <strong class="tabular">${fmtNum(leaveStaffCnt + stoppedStaffCnt)}</strong>
-          <span>إجازة: ${fmtNum(leaveStaffCnt)} · موقوفون: ${fmtNum(stoppedStaffCnt)}</span>
+          <span>إجازة: ${fmtNum(leaveStaffCnt)} · موقوفون: ${fmtNum(stoppedStaffCnt)} · حسابات: ${fmtNum(activeUsersCnt)}</span>
         </div>
         <div class="adm-kpi-card info" data-adm-jump="org">
           <small>المناصب في الهيكل</small>
           <strong class="tabular">${fmtNum(orgList.length)}</strong>
           <span>إجمالي الشاغلين المطلوب: ${fmtNum(orgHeadcount)}</span>
         </div>
-        <div class="adm-kpi-card" ${hasPerm('eval_supervise') ? 'data-adm-view="eval-hub"' : ''}>
-          <small>التقييمات المسجّلة</small>
-          <strong class="tabular">${fmtNum(evalsInPeriod)}</strong>
-          <span>${esc(lb.win.label)}</span>
+        <div class="adm-kpi-card ${todayLogs.length && avgTaskPct < 80 ? 'warn' : 'good'}" ${hasPerm('tasks_monitor') ? 'data-adm-view="hall-monitor" data-hm-tab="tasks"' : ''}>
+          <small>إنجاز مهام اليوم</small>
+          <strong class="tabular">${todayLogs.length ? `${avgTaskPct}%` : '—'}</strong>
+          <span>مقيّمون: ${fmtNum(todayLogs.length)} · جزئي/لم يتم: ${fmtNum(missedTasksToday)}</span>
+        </div>
+        <div class="adm-kpi-card ${todayDmgPcs > 0 ? 'warn' : ''}" ${hasPerm('damaged_items') ? 'data-adm-view="hall-monitor" data-hm-tab="damages"' : ''}>
+          <small>توالف اليوم</small>
+          <strong class="tabular">${fmtNum(todayDmgPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong>
+          <span>عدد الحالات المصوّرة: ${fmtNum(todayDamages.length)}</span>
         </div>
       </div>
 
@@ -10683,9 +10838,10 @@
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               <button type="button" class="btn btn-primary btn-sm" data-adm-jump="staff">بيانات الموظفين</button>
-              <button type="button" class="btn btn-orange btn-sm" data-adm-jump="org">الهيكل والوصف الوظيفي</button>
-              ${hasPerm('eval_supervise') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="eval-hub">11- تقييم الأداء</button>` : ''}
-              ${hasPerm('manage_users') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="users-perms">4- المستخدمين والصلاحيات</button>` : ''}
+              <button type="button" class="btn btn-orange btn-sm" data-adm-jump="org">الهيكل والمهام اليومية</button>
+              ${hasPerm('tasks_monitor') ? `<button type="button" class="btn btn-success btn-sm" data-adm-view="hall-monitor" data-hm-tab="tasks">15- متابعة الصالة</button>` : ''}
+              ${hasPerm('damaged_items') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="hall-monitor" data-hm-tab="damages">سجل التوالف</button>` : ''}
+              ${hasPerm('manage_users') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="users-perms">4- الصلاحيات</button>` : ''}
             </div>
           </div>
         </div>
@@ -10696,7 +10852,10 @@
       el.onclick = () => { adminSysState.tab = el.dataset.admJump; renderAdminSystem(hubMc); };
     });
     body.querySelectorAll('[data-adm-view]').forEach((el) => {
-      el.onclick = () => go(el.dataset.admView);
+      el.onclick = () => {
+        if (el.dataset.hmTab) hallMonitorState.tab = el.dataset.hmTab;
+        go(el.dataset.admView);
+      };
     });
     const evBtn = body.querySelector('#adm-open-eval');
     if (evBtn) evBtn.onclick = () => go('eval-hub');
@@ -10930,7 +11089,8 @@
                 <div class="input-group"><label for="orgm-grp">القسم / المجموعة</label><select id="orgm-grp" class="form-control"><option value="">— الإدارة / كل الأقسام —</option>${groups.map((g) => `<option value="${esc(g.id)}" ${it.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
                 <div class="input-group"><label for="orgm-parent">يتبع لـ (المنصب الأعلى)</label><select id="orgm-parent" class="form-control"><option value="">— قمة الهيكل (لا يوجد) —</option>${otherParents.map((p) => `<option value="${esc(p.id)}" ${it.parentId === p.id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}</select></div>
                 <div class="input-group"><label for="orgm-count">عدد الشاغلين / الوظائف</label><input id="orgm-count" type="number" min="1" step="1" class="form-control tabular" value="${esc(it.headcount || 1)}" /></div>
-                <div class="input-group form-full"><label for="orgm-desc">الوصف الوظيفي والمهام الأساسية *</label><textarea id="orgm-desc" class="form-control" rows="4" required>${esc(it.description || '')}</textarea></div>
+                <div class="input-group form-full"><label for="orgm-desc">الوصف الوظيفي العام *</label><textarea id="orgm-desc" class="form-control" rows="3" required>${esc(it.description || '')}</textarea></div>
+                <div class="input-group form-full"><label for="orgm-tasks">المهام اليومية للتقييم (مهمة في كل سطر)</label><textarea id="orgm-tasks" class="form-control" rows="5" placeholder="اكتب كل مهمة يومية في سطر منفصل ليتم تقييمها في 15- متابعة الصالة...">${esc((Array.isArray(it.dailyTasks) ? it.dailyTasks : []).join('\n'))}</textarea></div>
               </div>
             </div>
             <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
@@ -10955,8 +11115,9 @@
       it.parentId = root.querySelector('#orgm-parent').value || '';
       it.headcount = Math.max(1, Math.floor(Number(normDigits(root.querySelector('#orgm-count').value)) || 1));
       it.description = desc;
+      it.dailyTasks = parseOrgTasksText(root.querySelector('#orgm-tasks').value);
       it.updatedAt = new Date().toISOString();
-      queueOp(`تحديث الوصف الوظيفي: ${title}`);
+      queueOp(`تحديث الوصف الوظيفي والمهام: ${title}`);
       await persistState();
       close();
       toast(`تم تحديث «${title}» ✓`, 'success');
@@ -10994,18 +11155,20 @@
         <div class="panel-header">
           <h3 class="panel-title">+ إضافة منصب ووصف وظيفي</h3>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${list.length === 0 ? `<button type="button" class="btn btn-orange btn-sm" id="org-seed-btn">✨ إضافة هيكل افتراضي للمركز</button>` : ''}
+            ${list.length === 0 ? `<button type="button" class="btn btn-orange btn-sm" id="org-seed-btn">✨ إضافة الهيكل الافتراضي للمركز</button>` : ''}
+            ${list.some((p) => !Array.isArray(p.dailyTasks) || !p.dailyTasks.length) ? `<button type="button" class="btn btn-success btn-sm" id="org-fill-tasks-btn">✨ تعبئة المهام اليومية الافتراضية</button>` : ''}
             ${list.length > 0 ? `<button type="button" class="btn btn-outline btn-sm" id="org-print-btn">🖨 طباعة الهيكل PDF</button>` : ''}
           </div>
         </div>
         <div class="panel-body">
           <form id="org-add-form">
             <div class="form-grid-3">
-              <div class="input-group"><label for="org-title">المسمى الوظيفي / المنصب *</label><input id="org-title" class="form-control" placeholder="مثال: أمين المخازن" required /></div>
+              <div class="input-group"><label for="org-title">المسمى الوظيفي / المنصب *</label><input id="org-title" class="form-control" placeholder="مثال: مشرف الصالة" required /></div>
               <div class="input-group"><label for="org-grp">القسم / المجموعة</label><select id="org-grp" class="form-control"><option value="">— الإدارة / كل الأقسام —</option>${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
               <div class="input-group"><label for="org-parent">يتبع لـ (المنصب الأعلى)</label><select id="org-parent" class="form-control"><option value="">— قمة الهيكل (لا يوجد) —</option>${list.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select></div>
               <div class="input-group"><label for="org-count">العدد (شاغلي المنصب)</label><input id="org-count" type="number" min="1" step="1" class="form-control tabular" value="1" /></div>
-              <div class="input-group form-full"><label for="org-desc">الوصف الوظيفي والمهام الأساسية *</label><textarea id="org-desc" class="form-control" rows="3" placeholder="اكتب مسؤوليات ومهام هذا المنصب بشكل مختصر وواضح..." required></textarea></div>
+              <div class="input-group form-full"><label for="org-desc">الوصف الوظيفي العام *</label><textarea id="org-desc" class="form-control" rows="2" placeholder="اكتب مسؤوليات هذا المنصب بشكل مختصر..." required></textarea></div>
+              <div class="input-group form-full"><label for="org-tasks">المهام اليومية للتقييم في 15- متابعة الصالة (مهمة في كل سطر)</label><textarea id="org-tasks" class="form-control" rows="4" placeholder="مثال:&#10;استلام دفعة الإنزال وعدّها قبل العرض&#10;الترتيب الآمن ومنع التالف&#10;التأكد من وجود التسعيرة والباركود"></textarea></div>
               <div class="input-group"><button type="submit" class="btn btn-primary" style="height:44px">+ حفظ المنصب</button></div>
             </div>
           </form>
@@ -11014,14 +11177,15 @@
 
       <div class="panel">
         <div class="panel-header">
-          <h3 class="panel-title">الهيكل الإداري والأوصاف الوظيفية (${fmtNum(list.length)})</h3>
+          <h3 class="panel-title">الهيكل الإداري والأوصاف والمهام اليومية (${fmtNum(list.length)})</h3>
         </div>
         <div class="panel-body">
           ${orderedTree.length === 0
-            ? `<div class="empty-state">لم يُضف هيكل إداري بعد — اضغط <strong>«✨ إضافة هيكل افتراضي للمركز»</strong> للبدء خلال ثانية ثم عدّله حسب رغبتك.</div>`
+            ? `<div class="empty-state">لم يُضف هيكل إداري بعد — اضغط <strong>«✨ إضافة الهيكل الافتراضي للمركز»</strong> للبدء بتسلسل: المدير ← مشرف الصالة ← (مشرفو الأقسام · أمين المخازن · عمل التشفير اليومي).</div>`
             : `<div class="org-tree-list">
                 ${orderedTree.map(({ pos, depth }) => {
                   const parentObj = pos.parentId ? byId.get(pos.parentId) : null;
+                  const tasks = Array.isArray(pos.dailyTasks) ? pos.dailyTasks.filter(Boolean) : [];
                   return `
                     <div class="org-node-card" style="margin-right:${depth * 20}px">
                       <div class="org-node-head">
@@ -11031,6 +11195,7 @@
                             <strong style="font-size:15px">${esc(pos.title)}</strong>
                             <span class="group-badge">${esc(pos.groupName || 'الإدارة العامة')}</span>
                             <span class="badge badge-neutral tabular">العدد: ${fmtNum(pos.headcount || 1)}</span>
+                            <span class="badge ${tasks.length ? 'badge-success' : 'badge-warning'} tabular">${tasks.length ? `${fmtNum(tasks.length)} مهام يومية` : 'بدون مهام يومية'}</span>
                           </div>
                           ${parentObj ? `<div class="muted" style="font-size:11.5px;margin-top:2px">يتبع لـ: <strong>${esc(parentObj.title)}</strong></div>` : ''}
                         </div>
@@ -11040,6 +11205,11 @@
                         </div>
                       </div>
                       <div class="org-node-desc">${esc(pos.description || '').replace(/\n/g, '<br>')}</div>
+                      ${tasks.length ? `
+                        <div class="org-tasks-preview">
+                          <div class="org-tasks-preview-title">المهام اليومية للتقييم:</div>
+                          <ol class="org-tasks-list">${tasks.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
+                        </div>` : ''}
                     </div>`;
                 }).join('')}
               </div>`}
@@ -11051,41 +11221,82 @@
     if (seedBtn) seedBtn.onclick = async () => {
       const now = new Date().toISOString();
       const idMgr = uid('org');
-      const idGen = uid('org');
+      const idHall = uid('org');
       const seeds = [
-        { id: idMgr, title: 'مدير المركز', parentId: '', headcount: 1, order: 1, groupName: 'الإدارة العامة', description: 'الإشراف العام على المركز، متابعة الأداء اليومي والشهري، اعتماد السياسات والصلاحيات، ومراجعة تقارير المبيعات والمخازن والتقييم.' },
-        { id: idGen, title: 'المشرف العام', parentId: idMgr, headcount: 1, order: 2, groupName: 'الإدارة العامة', description: 'متابعة انضباط الأقسام والمشرفين، رفع تقارير الأداء والتقييمات، ومتابعة تنفيذ مهام الإدارة وحل المشاكل التشغيلية.' },
-        { id: uid('org'), title: 'أمين المخازن', parentId: idGen, headcount: 1, order: 3, groupName: 'المخازن', description: 'استلام الفواتير من الموردين، تصوير الفاتورة إجبارياً، فرز المجموعات، تسليم البضاعة لموظف التصوير ومتابعة المرتجعات.' },
-        { id: uid('org'), title: 'موظف تصوير الأصناف', parentId: idGen, headcount: 1, order: 4, groupName: 'المخازن', description: 'استلام الفواتير المستلمة من المخازن، إدخال وتصوير الأصناف بدقة، مطابقة الكميات مع الفاتورة، وإنهاء تصوير الفاتورة في النظام.' },
-        { id: uid('org'), title: 'مدخل البيانات والمحاسب', parentId: idMgr, headcount: 1, order: 5, groupName: 'الإدارة والمحاسبة', description: 'إدخال الفواتير في نظام أونكس، مراجعة طلبات طباعة الباركود واستيراد ملف الإكسل، ومراجعة كشوف الأجر اليومي.' },
-        { id: uid('org'), title: 'مشرف قسم', parentId: idGen, headcount: 4, order: 6, groupName: 'صالة البيع', description: 'استلام بضاعة قسمه، متابعة ترتيب ونظافة القسم، رفع الأصناف المطلوبة وطباعة الباركود، وتقييم موظفي قسمه يومياً.' },
-        { id: uid('org'), title: 'مشرف موظفي الأجر اليومي', parentId: idGen, headcount: 1, order: 7, groupName: 'التشفير واليومية', description: 'الإشراف المباشر على عمال الأجر اليومي وتسجيل تاريخ العمل واسم العامل والصنف المشفر وعدد القطع المنجزة يومياً.' },
+        {
+          id: idMgr, title: 'المدير', parentId: '', headcount: 1, order: 1, groupName: 'الإدارة العامة',
+          description: 'الإشراف العام على المركز، اعتماد الصلاحيات والسياسات، ومراجعة تقارير الإنجاز اليومية والتوالف وتقييم الأداء.',
+          dailyTasks: [],
+        },
+        {
+          id: idHall, title: 'مشرف الصالة', parentId: idMgr, headcount: 1, order: 2, groupName: 'إدارة الصالة والتشغيل',
+          description: 'المسؤول المباشر عن متابعة مشرفي الأقسام وأمين المخازن وعمل التشفير اليومي، والتأكد من إنجاز المهام ومنع الإخفاقات والتوالف.',
+          dailyTasks: getDefaultTasksForOrgTitle('مشرف الصالة'),
+        },
+        {
+          id: uid('org'), title: 'مشرف قسم', parentId: idHall, headcount: 4, order: 3, groupName: 'صالة البيع',
+          description: 'استلام بضاعة قسمه، الترتيب الآمن، التسعير والباركود، رفع النواقص، وتوثيق أي صنف تالف بالصورة والعدد والسبب.',
+          dailyTasks: getDefaultTasksForOrgTitle('مشرف قسم'),
+        },
+        {
+          id: uid('org'), title: 'أمين المخازن', parentId: idHall, headcount: 1, order: 4, groupName: 'المخازن',
+          description: 'استلام الفواتير وتصويرها إجبارياً، تجهيز دفعات الإنزال للصالة في مواعيدها، وتنظيم المخزن وعزل التوالف قبل الإنزال.',
+          dailyTasks: getDefaultTasksForOrgTitle('أمين المخازن'),
+        },
+        {
+          id: uid('org'), title: 'عمل التشفير اليومي', parentId: idHall, headcount: 1, order: 5, groupName: 'التشفير واليومية',
+          description: 'الإشراف على عمال الأجر اليومي وتشفير البضائع وتسجيل الإنجاز اليومي في شاشة 14- تشفير اليومية.',
+          dailyTasks: getDefaultTasksForOrgTitle('عمل التشفير اليومي'),
+        },
       ];
       for (const s of seeds) state.orgPositions.push({ ...s, groupId: '', createdAt: now, updatedAt: now });
-      queueOp('إضافة الهيكل الإداري الافتراضي للمركز');
+      queueOp('إضافة الهيكل الإداري الافتراضي والمهام اليومية');
       await persistState();
-      toast('تمت إضافة الهيكل الافتراضي — يمكنك تعديل أي منصب بسهولة ✓', 'success');
+      toast('تمت إضافة الهيكل الافتراضي مع المهام اليومية ✓', 'success');
+      renderAdminSystem(hubMc);
+    };
+
+    const fillBtn = body.querySelector('#org-fill-tasks-btn');
+    if (fillBtn) fillBtn.onclick = async () => {
+      const now = new Date().toISOString();
+      let updated = 0;
+      for (const p of state.orgPositions) {
+        if (Array.isArray(p.dailyTasks) && p.dailyTasks.length) continue;
+        const defs = getDefaultTasksForOrgTitle(p.title);
+        if (defs.length) {
+          p.dailyTasks = defs;
+          p.updatedAt = now;
+          updated += 1;
+        }
+      }
+      if (!updated) return toast('كل المناصب المطابقة لديها مهام — اضغط «✎ تعديل» لإضافة مهام مخصصة لأي منصب آخر', 'info');
+      queueOp(`تعبئة المهام اليومية الافتراضية (${updated} مناصب)`);
+      await persistState();
+      toast(`تمت تعبئة المهام اليومية لـ ${fmtNum(updated)} مناصب ✓`, 'success');
       renderAdminSystem(hubMc);
     };
 
     const printBtn = body.querySelector('#org-print-btn');
     if (printBtn) printBtn.onclick = () => {
       printHTML(`
-        ${pdfHead('الهيكل الإداري والوصف الوظيفي')}
+        ${pdfHead('الهيكل الإداري والوصف والمهام اليومية')}
         <table class="pdf-tbl">
-          <thead><tr><th>#</th><th>المسمى الوظيفي</th><th>القسم</th><th>يتبع لـ</th><th>العدد</th><th>الوصف الوظيفي والمهام</th></tr></thead>
+          <thead><tr><th>#</th><th>المسمى الوظيفي</th><th>القسم</th><th>يتبع لـ</th><th>العدد</th><th>الوصف والمهام اليومية</th></tr></thead>
           <tbody>
-            ${orderedTree.map(({ pos }, i) => `
+            ${orderedTree.map(({ pos }, i) => {
+              const tasks = Array.isArray(pos.dailyTasks) ? pos.dailyTasks.filter(Boolean) : [];
+              return `
               <tr>
                 <td>${i + 1}</td>
                 <td><strong>${esc(pos.title)}</strong></td>
                 <td>${esc(pos.groupName || 'الإدارة العامة')}</td>
                 <td>${esc(pos.parentId && byId.get(pos.parentId) ? byId.get(pos.parentId).title : '—')}</td>
                 <td>${fmtNum(pos.headcount || 1)}</td>
-                <td style="text-align:right">${esc(pos.description || '').replace(/\n/g, '<br>')}</td>
-              </tr>`).join('')}
+                <td style="text-align:right">${esc(pos.description || '').replace(/\n/g, '<br>')}${tasks.length ? `<div style="margin-top:6px"><strong>المهام اليومية:</strong><br>${tasks.map((t, idx) => `${idx + 1}. ${esc(t)}`).join('<br>')}</div>` : ''}</td>
+              </tr>`;
+            }).join('')}
           </tbody>
-        </table>`, `الهيكل الإداري - مركز فرصة`);
+        </table>`, `الهيكل الإداري والمهام - مركز فرصة`);
     };
 
     body.querySelector('#org-add-form').onsubmit = async (e) => {
@@ -11103,6 +11314,7 @@
         parentId: body.querySelector('#org-parent').value || '',
         headcount: Math.max(1, Math.floor(Number(normDigits(body.querySelector('#org-count').value)) || 1)),
         description: desc,
+        dailyTasks: parseOrgTasksText(body.querySelector('#org-tasks').value),
         order: state.orgPositions.length + 1,
         createdAt: now,
         updatedAt: now,
@@ -11483,6 +11695,833 @@
           <thead><tr><th>#</th><th>التاريخ</th><th>المشرف</th><th>الموظف</th><th>الصنف المشفّر</th><th>العدد</th></tr></thead>
           <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.date || '')}</td><td>${esc(r.supervisorName || '')}</td><td>${esc(r.workerName || '')}</td><td>${esc(r.itemName || '')}</td><td><strong>${fmtNum(r.qty)}</strong></td></tr>`).join('')}</tbody>
         </table>`, `كشف تشفير اليومية - ${todayISO()}`);
+    };
+  }
+
+  /* ==========================================================================
+     v63: 15- متابعة الصالة (المهام اليومية + التوالف بالصور)
+     ========================================================================== */
+  function safeKey(s) {
+    return String(s || 'x').replace(/[^a-zA-Z0-9\u0600-\u06FF_-]/g, '_').slice(0, 60) || 'x';
+  }
+
+  function calcPeriodBounds(preset) {
+    const today = todayISO();
+    if (preset === 'today') return { from: today, to: today, label: `اليوم (${today})` };
+    if (preset === 'week') {
+      const win = getEvalPeriodWindow();
+      const d = new Date();
+      const satOff = (d.getDay() + 1) % 7;
+      const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - satOff);
+      const p = (v) => String(v).padStart(2, '0');
+      const from = win.period === 'weekly'
+        ? win.startISO
+        : `${start.getFullYear()}-${p(start.getMonth() + 1)}-${p(start.getDate())}`;
+      return { from, to: today, label: `هذا الأسبوع (${from} إلى ${today})` };
+    }
+    if (preset === 'month') {
+      const from = `${today.slice(0, 7)}-01`;
+      return { from, to: today, label: `هذا الشهر (${from} إلى ${today})` };
+    }
+    return { from: '', to: '', label: 'جميع السجلات' };
+  }
+
+  function applyDmgPreset(preset) {
+    const b = calcPeriodBounds(preset);
+    hallMonitorState.dmgPreset = preset;
+    hallMonitorState.dmgFrom = b.from;
+    hallMonitorState.dmgTo = b.to;
+  }
+
+  function buildHallMonitorTargets() {
+    const positions = (state.orgPositions || []).slice()
+      .sort((a, b) => (Number(a.order || 0) - Number(b.order || 0)) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    const deptPos = positions.find((p) => String(p.title || '').includes('مشرف قسم')) || null;
+    const deptTasks = (deptPos && Array.isArray(deptPos.dailyTasks) && deptPos.dailyTasks.length)
+      ? deptPos.dailyTasks.filter(Boolean)
+      : getDefaultTasksForOrgTitle('مشرف قسم');
+
+    const targets = [];
+    const activeSups = (state.evalSupervisors || []).filter((s) => s.active !== false);
+    if (activeSups.length) {
+      for (const s of activeSups) {
+        targets.push({
+          key: `sup_${safeKey(s.id)}`,
+          orgPosId: deptPos ? deptPos.id : '',
+          roleTitle: deptPos ? deptPos.title : 'مشرف قسم',
+          assigneeName: s.name || 'مشرف قسم',
+          assigneeUserId: s.userId || s.id || '',
+          groupId: s.groupId || '',
+          groupName: s.groupName || 'صالة البيع',
+          tasks: deptTasks,
+          isSupervisor: true,
+        });
+      }
+    } else if (deptPos) {
+      targets.push({
+        key: `pos_${safeKey(deptPos.id)}`,
+        orgPosId: deptPos.id,
+        roleTitle: deptPos.title,
+        assigneeName: '',
+        assigneeUserId: '',
+        groupId: deptPos.groupId || '',
+        groupName: deptPos.groupName || 'صالة البيع',
+        tasks: deptTasks,
+        isSupervisor: true,
+      });
+    }
+
+    for (const p of positions) {
+      if (deptPos && p.id === deptPos.id) continue;
+      const tasks = Array.isArray(p.dailyTasks) ? p.dailyTasks.filter(Boolean) : [];
+      const isTopMgr = !p.parentId && String(p.title || '').includes('مدير') && !tasks.length;
+      if (isTopMgr) continue;
+      const fallbackTasks = tasks.length ? tasks : getDefaultTasksForOrgTitle(p.title);
+      if (!fallbackTasks.length && !String(p.title || '').includes('مشرف') && !String(p.title || '').includes('مخزن') && !String(p.title || '').includes('تشفير')) continue;
+      const lastRec = (state.dailyTaskLogs || []).find((x) => x.orgPosId === p.id && x.assigneeName);
+      targets.push({
+        key: `pos_${safeKey(p.id)}`,
+        orgPosId: p.id,
+        roleTitle: p.title,
+        assigneeName: lastRec ? lastRec.assigneeName : '',
+        assigneeUserId: '',
+        groupId: p.groupId || '',
+        groupName: p.groupName || '',
+        tasks: fallbackTasks,
+        isSupervisor: String(p.title || '').includes('مشرف الصال'),
+      });
+    }
+
+    if (!positions.length && !activeSups.length) {
+      for (const fallbackTitle of ['مشرف الصالة', 'مشرف قسم', 'أمين المخازن', 'عمل التشفير اليومي']) {
+        targets.push({
+          key: `def_${safeKey(fallbackTitle)}`,
+          orgPosId: '',
+          roleTitle: fallbackTitle,
+          assigneeName: '',
+          assigneeUserId: '',
+          groupId: '',
+          groupName: '',
+          tasks: getDefaultTasksForOrgTitle(fallbackTitle),
+          isSupervisor: fallbackTitle.includes('مشرف'),
+        });
+      }
+    }
+    return targets;
+  }
+
+  function calcChecksPct(checks) {
+    if (!Array.isArray(checks) || !checks.length) return 0;
+    let sum = 0;
+    for (const c of checks) {
+      if (c.status === 'done') sum += 100;
+      else if (c.status === 'partial') sum += 50;
+    }
+    return Math.round(sum / checks.length);
+  }
+
+  function renderHallMonitor(mc) {
+    const canTasks = hasPerm('tasks_monitor');
+    const canDmg = hasPerm('damaged_items');
+    if (!canTasks && !canDmg) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى شاشة «15- متابعة الصالة والتوالف».</div>`;
+      return;
+    }
+    ensureAdminSystemState();
+    if (!canTasks) hallMonitorState.tab = 'damages';
+    else if (!canDmg) hallMonitorState.tab = 'tasks';
+    else if (!['tasks', 'damages'].includes(hallMonitorState.tab)) hallMonitorState.tab = 'tasks';
+
+    const todayIso = todayISO();
+    const todayDmgCnt = (state.damagedItems || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso && (canTasks || canAccessGroup(x))).length;
+
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">${canTasks ? '15- متابعة الصالة والتوالف' : '15- سجل التوالف'}</h3>
+            <div class="muted" style="font-size:12px">${canTasks ? 'متابعة إنجاز مشرفي الأقسام وأمين المخازن والتشفير اليومي · تصوير وتوثيق التوالف' : 'تصوير الصنف التالف مع العدد وذكر السبب قبل التخلص منه'}</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="hm-home-btn">← الرئيسية</button>
+        </div>
+        ${canTasks && canDmg ? `
+          <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
+            <div class="sub-tabs" style="margin:0">
+              <button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'tasks' ? 'active' : ''}" data-hm-tab="tasks">المهام والمتابعة اليومية</button>
+              <button type="button" class="sub-tab-btn ${hallMonitorState.tab === 'damages' ? 'active' : ''}" data-hm-tab="damages">سجل التوالف (${fmtNum(todayDmgCnt)} اليوم)</button>
+            </div>
+          </div>` : ''}
+      </div>
+      <div id="hm-body"></div>
+    `;
+
+    mc.querySelector('#hm-home-btn').onclick = () => go('home');
+    mc.querySelectorAll('[data-hm-tab]').forEach((b) => {
+      b.onclick = () => {
+        hallMonitorState.tab = b.dataset.hmTab;
+        renderHallMonitor(mc);
+      };
+    });
+
+    const body = mc.querySelector('#hm-body');
+    const rerender = () => renderHallMonitor(mc);
+    if (hallMonitorState.tab === 'damages') return renderDamagedItemsTab(body, rerender);
+    return renderHallTasksTab(body, rerender);
+  }
+
+  function renderHallTasksTab(body, rerender) {
+    const selDate = hallMonitorState.date || todayISO();
+    const targets = buildHallMonitorTargets();
+    const allLogs = state.dailyTaskLogs || [];
+    const logsOnDate = allLogs.filter((x) => String(x.date || '').slice(0, 10) === selDate);
+    const logByKey = new Map(logsOnDate.map((x) => [x.targetKey || x.id, x]));
+
+    const dcOnDate = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === selDate);
+    const dcPcs = dcOnDate.reduce((s, x) => s + Number(x.qty || 0), 0);
+    const dcWorkers = new Set(dcOnDate.map((x) => String(x.workerName || '').trim()).filter(Boolean)).size;
+    const dmgOnDate = (state.damagedItems || []).filter((x) => String(x.date || '').slice(0, 10) === selDate);
+    const dmgPcs = dmgOnDate.reduce((s, x) => s + Number(x.qty || 0), 0);
+
+    const avgPct = logsOnDate.length ? Math.round(logsOnDate.reduce((s, x) => s + Number(x.pct || 0), 0) / logsOnDate.length) : 0;
+    const issueCnt = logsOnDate.reduce((s, x) => s + (x.checks || []).filter((c) => c.status === 'partial' || c.status === 'missed').length, 0);
+
+    const pBounds = calcPeriodBounds(hallMonitorState.period);
+    const pLogs = allLogs.filter((x) => {
+      const d = String(x.date || '').slice(0, 10);
+      if (pBounds.from && d < pBounds.from) return false;
+      if (pBounds.to && d > pBounds.to) return false;
+      return true;
+    });
+    const sumMap = new Map();
+    const issuesList = [];
+    for (const lg of pLogs) {
+      const k = `${lg.roleTitle || ''}__${lg.assigneeName || 'غير محدد'}`;
+      if (!sumMap.has(k)) sumMap.set(k, { roleTitle: lg.roleTitle || '—', name: lg.assigneeName || lg.roleTitle || '—', days: new Set(), done: 0, partial: 0, missed: 0, pctSum: 0, count: 0 });
+      const st = sumMap.get(k);
+      if (lg.date) st.days.add(String(lg.date).slice(0, 10));
+      st.pctSum += Number(lg.pct || 0);
+      st.count += 1;
+      for (const ch of (lg.checks || [])) {
+        if (ch.status === 'done') st.done += 1;
+        else if (ch.status === 'partial') { st.partial += 1; issuesList.push({ date: lg.date, roleTitle: lg.roleTitle, name: lg.assigneeName || lg.roleTitle, task: ch.task, status: 'partial', reason: ch.reason || '' }); }
+        else if (ch.status === 'missed') { st.missed += 1; issuesList.push({ date: lg.date, roleTitle: lg.roleTitle, name: lg.assigneeName || lg.roleTitle, task: ch.task, status: 'missed', reason: ch.reason || '' }); }
+      }
+    }
+    const summaryRows = [...sumMap.values()].sort((a, b) => (a.pctSum / (a.count || 1)) - (b.pctSum / (b.count || 1)));
+
+    const getDraft = (t) => {
+      const dk = `${selDate}__${t.key}`;
+      const saved = logByKey.get(t.key) || allLogs.find((x) => x.id === `dtl_${selDate}_${safeKey(t.key)}`);
+      const existing = hmCardDrafts[dk];
+      const serverNewer = saved && existing && String(saved.updatedAt || '') > String(existing.savedAt || '');
+      if (!existing || serverNewer) {
+        const savedMap = new Map((saved?.checks || []).map((c) => [c.task, c]));
+        hmCardDrafts[dk] = {
+          assigneeName: saved?.assigneeName || t.assigneeName || '',
+          checks: t.tasks.map((task) => {
+            const prev = savedMap.get(task);
+            return { task, status: prev?.status || '', reason: prev?.reason || '' };
+          }),
+          savedAt: saved?.updatedAt || '',
+        };
+      }
+      return hmCardDrafts[dk];
+    };
+
+    const userSuggestions = [...new Set([
+      ...(state.evalSupervisors || []).map((s) => s.name),
+      ...(state.users || []).filter((u) => u.active !== false).map((u) => u.name),
+      ...(state.evalEmployees || []).map((e) => e.name),
+    ].map((x) => String(x || '').trim()).filter(Boolean))];
+
+    body.innerHTML = `
+      <datalist id="hm-user-list">${userSuggestions.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+
+      <div class="panel" style="margin-bottom:12px">
+        <div class="panel-body" style="padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <label for="hm-date" style="font-weight:800;font-size:13px">تاريخ المتابعة:</label>
+            <input type="date" id="hm-date" class="form-control tabular" style="width:auto;height:38px" value="${esc(selDate)}" />
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${hasPerm('admin_system') ? `<button type="button" class="btn btn-outline btn-sm" id="hm-edit-org-btn">✎ تعديل المهام في الهيكل</button>` : ''}
+            <button type="button" class="btn btn-outline btn-sm" id="hm-print-btn">🖨 طباعة / PDF تقرير الإنجاز</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hm-live-strip">
+        <div class="adm-kpi-card info" style="cursor:default">
+          <small>المقيّمون في هذا اليوم</small>
+          <strong class="tabular">${fmtNum(logsOnDate.length)} / ${fmtNum(targets.length)}</strong>
+          <span>مشرفون · مخازن · تشفير</span>
+        </div>
+        <div class="adm-kpi-card ${logsOnDate.length && avgPct < 80 ? 'warn' : 'good'}" style="cursor:default">
+          <small>متوسط إنجاز المهام</small>
+          <strong class="tabular">${logsOnDate.length ? `${avgPct}%` : '—'}</strong>
+          <span>جزئي أو لم يتم: ${fmtNum(issueCnt)}</span>
+        </div>
+        <div class="adm-kpi-card good" id="hm-go-dc">
+          <small>إنجاز تشفير اليومية</small>
+          <strong class="tabular">${fmtNum(dcPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong>
+          <span>عمال: ${fmtNum(dcWorkers)} · سجلات: ${fmtNum(dcOnDate.length)}</span>
+        </div>
+        <div class="adm-kpi-card ${dmgPcs > 0 ? 'warn' : ''}" id="hm-go-dmg">
+          <small>توالف هذا اليوم</small>
+          <strong class="tabular">${fmtNum(dmgPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong>
+          <span>حالات مصوّرة: ${fmtNum(dmgOnDate.length)}</span>
+        </div>
+      </div>
+
+      <div id="hm-cards-host">
+        ${targets.map((t, ti) => {
+          const dr = getDraft(t);
+          const allMarked = dr.checks.length > 0 && dr.checks.every((c) => ['done', 'partial', 'missed'].includes(c.status));
+          const pct = allMarked ? calcChecksPct(dr.checks) : (dr.savedAt ? calcChecksPct(dr.checks) : null);
+          const cardCls = pct === null ? '' : (pct >= 85 ? 'is-good' : (pct >= 60 ? 'is-warn' : 'is-bad'));
+          return `
+            <div class="hm-card ${cardCls}" data-hm-card="${ti}">
+              <div class="hm-card-head">
+                <div style="flex:1;min-width:200px">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                    <strong style="font-size:15px">${esc(t.roleTitle)}</strong>
+                    ${t.groupName ? `<span class="group-badge">${esc(t.groupName)}</span>` : ''}
+                    ${dr.savedAt ? `<span class="badge badge-success">محفوظ ✓</span>` : `<span class="badge badge-neutral">بانتظار التقييم</span>`}
+                  </div>
+                  <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                    <label style="font-size:12px;color:var(--text-muted);font-weight:700">اسم المسؤول:</label>
+                    <input type="text" list="hm-user-list" class="form-control hm-assignee-input" data-hm-name="${ti}" style="max-width:230px;height:32px;font-size:13px;padding:3px 8px" placeholder="اكتب اسم الموظف..." value="${esc(dr.assigneeName)}" />
+                  </div>
+                </div>
+                <div style="text-align:left">
+                  <div class="tabular" style="font-size:22px;font-weight:800;color:${pct === null ? 'var(--text-muted)' : (pct >= 85 ? '#047857' : (pct >= 60 ? '#b45309' : '#b91c1c'))}" data-hm-pct="${ti}">${pct === null ? '—' : `${pct}%`}</div>
+                  <div class="muted" style="font-size:11px">نسبة إنجاز اليوم</div>
+                </div>
+              </div>
+
+              ${!dr.checks.length
+                ? `<div class="empty-state" style="padding:12px">لا توجد مهام يومية معرّفة لهذا المنصب — أضفها من <strong>13- إدارة النظام ← الهيكل والوصف الوظيفي</strong>.</div>`
+                : `<div>
+                    ${dr.checks.map((ch, ci) => {
+                      const needReason = ch.status === 'partial' || ch.status === 'missed';
+                      return `
+                        <div class="hm-task-row ${ch.status ? `st-${ch.status}` : ''}" data-hm-row="${ti}-${ci}">
+                          <div class="hm-task-top">
+                            <div class="hm-task-label">${ci + 1}. ${esc(ch.task)}</div>
+                            <div class="hm-status-group">
+                              <button type="button" class="hm-st-btn ${ch.status === 'done' ? 'active-done' : ''}" data-hm-st="${ti}-${ci}-done">تم ✓</button>
+                              <button type="button" class="hm-st-btn ${ch.status === 'partial' ? 'active-partial' : ''}" data-hm-st="${ti}-${ci}-partial">جزئي</button>
+                              <button type="button" class="hm-st-btn ${ch.status === 'missed' ? 'active-missed' : ''}" data-hm-st="${ti}-${ci}-missed">لم يتم ✕</button>
+                            </div>
+                          </div>
+                          ${needReason ? `
+                            <input type="text" class="hm-reason-input" data-hm-reason="${ti}-${ci}" placeholder="${ch.status === 'partial' ? 'اكتب سبب الإنجاز الجزئي (إجباري) *' : 'اكتب سبب عدم الإنجاز (إجباري) *'}" value="${esc(ch.reason || '')}" />` : ''}
+                        </div>`;
+                    }).join('')}
+                    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+                      <button type="button" class="btn btn-primary btn-sm" data-hm-save="${ti}">💾 حفظ تقييم ${esc(t.roleTitle)}</button>
+                    </div>
+                  </div>`}
+            </div>`;
+        }).join('')}
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">ملخص الإنجاز وأسباب التقصير</h3>
+          <div class="inv-view-toggle">
+            <button type="button" class="${hallMonitorState.period === 'today' ? 'active' : ''}" data-hm-per="today">اليوم</button>
+            <button type="button" class="${hallMonitorState.period === 'week' ? 'active' : ''}" data-hm-per="week">هذا الأسبوع</button>
+            <button type="button" class="${hallMonitorState.period === 'month' ? 'active' : ''}" data-hm-per="month">هذا الشهر</button>
+            <button type="button" class="${hallMonitorState.period === 'all' ? 'active' : ''}" data-hm-per="all">الكل</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          ${!summaryRows.length
+            ? `<div class="empty-state" style="padding:18px">لا توجد تقييمات مهام محفوظة في هذه الفترة بعد.</div>`
+            : `<div class="table-wrap" style="margin-bottom:${issuesList.length ? '14px' : '0'}"><table>
+                <thead><tr><th>المنصب</th><th>المسؤول</th><th>أيام</th><th>تم ✓</th><th>جزئي</th><th>لم يتم ✕</th><th>متوسط الإنجاز</th></tr></thead>
+                <tbody>${summaryRows.map((r) => {
+                  const avg = Math.round(r.pctSum / (r.count || 1));
+                  return `<tr><td><strong>${esc(r.roleTitle)}</strong></td><td>${esc(r.name)}</td><td class="tabular">${fmtNum(r.days.size)}</td><td class="tabular" style="color:#047857;font-weight:700">${fmtNum(r.done)}</td><td class="tabular" style="color:#b45309;font-weight:700">${fmtNum(r.partial)}</td><td class="tabular" style="color:#b91c1c;font-weight:700">${fmtNum(r.missed)}</td><td class="tabular"><span class="badge ${avg >= 85 ? 'badge-success' : (avg >= 60 ? 'badge-warning' : 'badge-red')}">${avg}%</span></td></tr>`;
+                }).join('')}</tbody>
+              </table></div>`}
+          ${issuesList.length ? `
+            <div class="adm-sub-box">
+              <div class="adm-sub-title">المهام الجزئية / غير المنجزة والأسباب (${fmtNum(issuesList.length)})</div>
+              <div class="table-wrap"><table>
+                <thead><tr><th>التاريخ</th><th>المنصب / المسؤول</th><th>المهمة</th><th>الحالة</th><th>السبب</th></tr></thead>
+                <tbody>${issuesList.slice(0, 60).map((it) => `<tr><td class="tabular">${esc(it.date)}</td><td><strong>${esc(it.name)}</strong><div class="muted" style="font-size:11px">${esc(it.roleTitle)}</div></td><td>${esc(it.task)}</td><td><span class="badge ${it.status === 'missed' ? 'badge-red' : 'badge-warning'}">${it.status === 'missed' ? 'لم يتم' : 'جزئي'}</span></td><td>${esc(it.reason || '—')}</td></tr>`).join('')}</tbody>
+              </table></div>
+            </div>` : ''}
+        </div>
+      </div>
+    `;
+
+    body.querySelector('#hm-date').onchange = (e) => {
+      hallMonitorState.date = e.target.value || todayISO();
+      rerender();
+    };
+    const editOrgBtn = body.querySelector('#hm-edit-org-btn');
+    if (editOrgBtn) editOrgBtn.onclick = () => { adminSysState.tab = 'org'; go('admin-system'); };
+    const goDc = body.querySelector('#hm-go-dc');
+    if (goDc && hasPerm('daily_coding')) goDc.onclick = () => go('daily-coding');
+    const goDmg = body.querySelector('#hm-go-dmg');
+    if (goDmg && hasPerm('damaged_items')) goDmg.onclick = () => { hallMonitorState.tab = 'damages'; rerender(); };
+
+    body.querySelectorAll('[data-hm-per]').forEach((b) => {
+      b.onclick = () => { hallMonitorState.period = b.dataset.hmPer; rerender(); };
+    });
+
+    body.querySelectorAll('[data-hm-name]').forEach((inp) => {
+      inp.oninput = () => {
+        const ti = Number(inp.dataset.hmName);
+        const dr = getDraft(targets[ti]);
+        dr.assigneeName = inp.value;
+      };
+    });
+
+    body.querySelectorAll('[data-hm-st]').forEach((btn) => {
+      btn.onclick = () => {
+        const [tiStr, ciStr, st] = btn.dataset.hmSt.split('-');
+        const ti = Number(tiStr);
+        const ci = Number(ciStr);
+        const dr = getDraft(targets[ti]);
+        dr.checks[ci].status = st;
+        if (st === 'done') dr.checks[ci].reason = '';
+        rerender();
+        if (st === 'partial' || st === 'missed') {
+          const inp = document.querySelector(`[data-hm-reason="${ti}-${ci}"]`);
+          if (inp) inp.focus();
+        }
+      };
+    });
+
+    body.querySelectorAll('[data-hm-reason]').forEach((inp) => {
+      inp.oninput = () => {
+        const [tiStr, ciStr] = inp.dataset.hmReason.split('-');
+        const dr = getDraft(targets[Number(tiStr)]);
+        dr.checks[Number(ciStr)].reason = inp.value;
+      };
+    });
+
+    body.querySelectorAll('[data-hm-save]').forEach((btn) => {
+      btn.onclick = async () => {
+        const ti = Number(btn.dataset.hmSave);
+        const t = targets[ti];
+        const dr = getDraft(t);
+        for (let ci = 0; ci < dr.checks.length; ci++) {
+          const ch = dr.checks[ci];
+          if (!['done', 'partial', 'missed'].includes(ch.status)) {
+            toast(`اختر حالة المهمة رقم ${ci + 1} (تم / جزئي / لم يتم)`, 'warning');
+            return;
+          }
+          if ((ch.status === 'partial' || ch.status === 'missed') && !String(ch.reason || '').trim()) {
+            toast(`اكتب سبب ${ch.status === 'partial' ? 'الإنجاز الجزئي' : 'عدم الإنجاز'} للمهمة رقم ${ci + 1}`, 'warning');
+            const inp = body.querySelector(`[data-hm-reason="${ti}-${ci}"]`);
+            if (inp) inp.focus();
+            return;
+          }
+        }
+        const now = new Date().toISOString();
+        const recId = `dtl_${selDate}_${safeKey(t.key)}`;
+        const pct = calcChecksPct(dr.checks);
+        const assigneeName = String(dr.assigneeName || t.roleTitle).trim();
+        const rec = {
+          id: recId,
+          targetKey: t.key,
+          date: selDate,
+          orgPosId: t.orgPosId || '',
+          roleTitle: t.roleTitle,
+          assigneeName,
+          assigneeUserId: t.assigneeUserId || '',
+          groupId: t.groupId || '',
+          groupName: t.groupName || '',
+          checks: dr.checks.map((c) => ({ task: c.task, status: c.status, reason: c.status === 'done' ? '' : String(c.reason || '').trim() })),
+          pct,
+          evaluatedById: currentUser?.id || '',
+          evaluatedByName: currentUser?.name || '',
+          createdAt: (state.dailyTaskLogs.find((x) => x.id === recId)?.createdAt) || now,
+          updatedAt: now,
+        };
+        const idx = state.dailyTaskLogs.findIndex((x) => x.id === recId);
+        if (idx >= 0) state.dailyTaskLogs[idx] = rec;
+        else state.dailyTaskLogs.unshift(rec);
+        dr.savedAt = now;
+        queueOp(`تقييم مهام ${t.roleTitle}: ${assigneeName} (${pct}%)`);
+        await persistState();
+        toast(`تم حفظ تقييم «${assigneeName}» — نسبة الإنجاز ${pct}% ✓`, 'success');
+        rerender();
+      };
+    });
+
+    body.querySelector('#hm-print-btn').onclick = () => {
+      if (!pLogs.length) return toast('لا توجد تقييمات مهام للطباعة في الفترة المختارة', 'warning');
+      printHTML(`
+        ${pdfHead(`تقرير إنجاز مهام المشرفين والمسؤولين — ${pBounds.label}`)}
+        <h3 style="margin:8px 0 6px;font-size:14px">ملخص الأداء</h3>
+        <table class="pdf-tbl">
+          <thead><tr><th>#</th><th>المنصب</th><th>المسؤول</th><th>أيام</th><th>تم</th><th>جزئي</th><th>لم يتم</th><th>متوسط الإنجاز</th></tr></thead>
+          <tbody>${summaryRows.map((r, i) => `<tr><td>${i + 1}</td><td><strong>${esc(r.roleTitle)}</strong></td><td>${esc(r.name)}</td><td>${fmtNum(r.days.size)}</td><td>${fmtNum(r.done)}</td><td>${fmtNum(r.partial)}</td><td>${fmtNum(r.missed)}</td><td><strong>${Math.round(r.pctSum / (r.count || 1))}%</strong></td></tr>`).join('')}</tbody>
+        </table>
+        ${issuesList.length ? `
+          <h3 style="margin:12px 0 6px;font-size:14px">تفاصيل المهام الجزئية / غير المنجزة وأسبابها</h3>
+          <table class="pdf-tbl">
+            <thead><tr><th>#</th><th>التاريخ</th><th>المنصب / المسؤول</th><th>المهمة</th><th>الحالة</th><th>السبب</th></tr></thead>
+            <tbody>${issuesList.map((it, i) => `<tr><td>${i + 1}</td><td>${esc(it.date)}</td><td>${esc(it.name)} (${esc(it.roleTitle)})</td><td style="text-align:right">${esc(it.task)}</td><td>${it.status === 'missed' ? 'لم يتم' : 'جزئي'}</td><td style="text-align:right">${esc(it.reason || '')}</td></tr>`).join('')}</tbody>
+          </table>` : ''}`, `تقرير مهام الصالة - ${selDate}`);
+    };
+  }
+
+  function openDamagedEditModal(recId, onDone) {
+    const rec = state.damagedItems.find((x) => x.id === recId);
+    if (!rec) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const groups = getGroups();
+    let draftPhoto = rec.photo || '';
+    const close = () => { root.innerHTML = ''; };
+    const drawModal = () => {
+      root.innerHTML = `
+        <div class="modal-backdrop" id="dmgm-bg">
+          <div class="modal dm-modal-box" style="max-width:500px;width:100%">
+            <div class="modal-header">
+              <h3 class="modal-title">✎ تعديل سجل تالف</h3>
+              <button type="button" class="btn btn-outline btn-xs" id="dmgm-close">إغلاق</button>
+            </div>
+            <form id="dmgm-form">
+              <div class="modal-body">
+                <div class="form-grid-2">
+                  <div class="input-group"><label>القسم *</label><select id="dmgm-grp" class="form-control">${groups.map((g) => `<option value="${esc(g.id)}" ${rec.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select></div>
+                  <div class="input-group"><label>التاريخ *</label><input id="dmgm-date" type="date" class="form-control tabular" value="${esc(rec.date || todayISO())}" required /></div>
+                  <div class="input-group form-full"><label>اسم الصنف التالف *</label><input id="dmgm-item" class="form-control" value="${esc(rec.itemName || '')}" required /></div>
+                  <div class="input-group"><label>العدد *</label><input id="dmgm-qty" type="number" min="1" step="1" class="form-control tabular" value="${esc(rec.qty || 1)}" required /></div>
+                  <div class="input-group"><label>نوع السبب *</label><select id="dmgm-rtype" class="form-control">${DAMAGE_REASON_TYPES.map((t) => `<option value="${esc(t)}" ${rec.reasonType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+                  <div class="input-group form-full"><label>تفصيل السبب *</label><input id="dmgm-reason" class="form-control" value="${esc(rec.reason || '')}" required /></div>
+                  <div class="input-group form-full">
+                    <label>صورة الصنف التالف *</label>
+                    <input type="file" id="dmgm-file" accept="image/*" capture="environment" class="form-control" />
+                    ${draftPhoto ? `<div class="dmg-preview-box" style="margin-top:6px"><img src="${esc(draftPhoto)}" alt="صورة التالف" /><span class="muted" style="font-size:12px">الصورة مرفقة ✓</span></div>` : ''}
+                  </div>
+                </div>
+              </div>
+              <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+                <button type="button" class="btn btn-outline" id="dmgm-cancel">إلغاء</button>
+                <button type="submit" class="btn btn-primary">حفظ التعديل</button>
+              </div>
+            </form>
+          </div>
+        </div>`;
+      root.querySelector('#dmgm-bg').onclick = (e) => { if (e.target.id === 'dmgm-bg') close(); };
+      root.querySelector('#dmgm-close').onclick = close;
+      root.querySelector('#dmgm-cancel').onclick = close;
+      root.querySelector('#dmgm-file').onchange = async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        try {
+          draftPhoto = await compressImg(f, 700, 0.72);
+          const img = root.querySelector('.dmg-preview-box img');
+          if (img) img.src = draftPhoto;
+        } catch { toast('تعذر قراءة الصورة', 'danger'); }
+      };
+      root.querySelector('#dmgm-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const itemName = root.querySelector('#dmgm-item').value.trim();
+        const qty = Math.floor(Number(normDigits(root.querySelector('#dmgm-qty').value)));
+        const reason = root.querySelector('#dmgm-reason').value.trim();
+        if (!itemName || !qty || qty <= 0 || !reason) return toast('أكمل اسم الصنف والعدد والسبب', 'warning');
+        if (!draftPhoto) return toast('صورة الصنف التالف إجبارية', 'warning');
+        const grp = getGroupById(root.querySelector('#dmgm-grp').value);
+        rec.groupId = grp ? grp.id : rec.groupId;
+        rec.groupName = grp ? grp.name : rec.groupName;
+        rec.date = root.querySelector('#dmgm-date').value || todayISO();
+        rec.itemName = itemName;
+        rec.qty = qty;
+        rec.reasonType = root.querySelector('#dmgm-rtype').value;
+        rec.reason = reason;
+        rec.photo = draftPhoto;
+        rec.updatedAt = new Date().toISOString();
+        queueOp(`تعديل سجل تالف: ${itemName} (${qty})`);
+        await persistState();
+        close();
+        toast('تم تعديل سجل التالف ✓', 'success');
+        if (typeof onDone === 'function') onDone();
+      };
+    };
+    drawModal();
+  }
+
+  function renderDamagedItemsTab(body, rerender) {
+    const canAll = hasPerm('tasks_monitor') || hasPerm('manage_users');
+    const allGroups = getGroups();
+    const allowedGroups = canAll ? allGroups : allGroups.filter((g) => canAccessGroup({ groupId: g.id }));
+    const groupOpts = allowedGroups.length ? allowedGroups : allGroups;
+    if (!damagedDraft.groupId || !groupOpts.some((g) => g.id === damagedDraft.groupId)) {
+      const kitchen = groupOpts.find((g) => String(g.name || '').includes('أواني'));
+      damagedDraft.groupId = kitchen ? kitchen.id : (groupOpts[0]?.id || '');
+    }
+    if (!damagedDraft.date) damagedDraft.date = todayISO();
+
+    const allRecs = (state.damagedItems || []).filter((x) => canAll || canAccessGroup(x))
+      .slice()
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">+ تسجيل صنف تالف (بالصورة إجبارياً)</h3>
+          <span class="badge badge-red">لا يُرمى قبل التصوير والتسجيل</span>
+        </div>
+        <div class="panel-body">
+          <form id="dmg-form">
+            <div class="form-grid-3">
+              <div class="input-group">
+                <label for="dmg-grp">القسم / المجموعة *</label>
+                <select id="dmg-grp" class="form-control">${groupOpts.map((g) => `<option value="${esc(g.id)}" ${damagedDraft.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}</select>
+              </div>
+              <div class="input-group">
+                <label for="dmg-date">تاريخ التالف *</label>
+                <input id="dmg-date" type="date" class="form-control tabular" value="${esc(damagedDraft.date)}" required />
+              </div>
+              <div class="input-group">
+                <label for="dmg-qty">العدد التالف *</label>
+                <input id="dmg-qty" type="number" min="1" step="1" inputmode="numeric" class="form-control tabular" value="${esc(damagedDraft.qty || '1')}" required />
+              </div>
+              <div class="input-group">
+                <label for="dmg-item">اسم الصنف التالف *</label>
+                <input id="dmg-item" class="form-control" placeholder="مثال: طقم صحون زجاج" value="${esc(damagedDraft.itemName)}" required />
+              </div>
+              <div class="input-group">
+                <label for="dmg-rtype">تصنيف السبب *</label>
+                <select id="dmg-rtype" class="form-control">${DAMAGE_REASON_TYPES.map((t) => `<option value="${esc(t)}" ${damagedDraft.reasonType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+              </div>
+              <div class="input-group">
+                <label for="dmg-reason">تفصيل السبب *</label>
+                <input id="dmg-reason" class="form-control" placeholder="اشرح سبب التلف باختصار..." value="${esc(damagedDraft.reason)}" required />
+              </div>
+              <div class="input-group form-full">
+                <label for="dmg-photo">صورة الصنف التالف (إجبارية) *</label>
+                <input id="dmg-photo" type="file" accept="image/*" capture="environment" class="form-control" />
+                <div id="dmg-preview-host" style="margin-top:6px">
+                  ${damagedDraft.photo ? `<div class="dmg-preview-box"><img src="${esc(damagedDraft.photo)}" alt="معاينة التالف" /><div style="flex:1"><strong style="font-size:12.5px;color:#047857">تم إرفاق صورة التالف ✓</strong></div><button type="button" class="btn btn-danger-outline btn-xs" id="dmg-remove-photo">حذف الصورة</button></div>` : `<div class="muted" style="font-size:12px">اضغط لاختيار صورة أو التصوير بالكاميرا مباشرة.</div>`}
+                </div>
+              </div>
+              <div class="input-group">
+                <button type="submit" class="btn btn-primary" style="height:44px">+ حفظ الصنف التالف</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">سجل التوالف والتصفية</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="dmg-print-btn">🖨 طباعة / PDF كشف التوالف</button>
+        </div>
+        <div class="panel-body">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px">
+            <div class="inv-view-toggle">
+              <button type="button" class="${hallMonitorState.dmgPreset === 'today' ? 'active' : ''}" data-dmg-pre="today">اليوم</button>
+              <button type="button" class="${hallMonitorState.dmgPreset === 'week' ? 'active' : ''}" data-dmg-pre="week">هذا الأسبوع</button>
+              <button type="button" class="${hallMonitorState.dmgPreset === 'month' ? 'active' : ''}" data-dmg-pre="month">هذا الشهر</button>
+              <button type="button" class="${hallMonitorState.dmgPreset === 'all' ? 'active' : ''}" data-dmg-pre="all">الكل</button>
+            </div>
+            <input type="date" id="dmg-from" class="form-control tabular" style="width:auto;height:36px;padding:4px 8px" value="${esc(hallMonitorState.dmgFrom)}" />
+            <input type="date" id="dmg-to" class="form-control tabular" style="width:auto;height:36px;padding:4px 8px" value="${esc(hallMonitorState.dmgTo)}" />
+            <select id="dmg-fgrp" class="form-control" style="width:auto;height:36px;padding:4px 8px">
+              <option value="all">كل الأقسام</option>
+              ${groupOpts.map((g) => `<option value="${esc(g.id)}" ${hallMonitorState.dmgGroup === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+            </select>
+            <select id="dmg-frtype" class="form-control" style="width:auto;height:36px;padding:4px 8px">
+              <option value="all">كل الأسباب</option>
+              ${DAMAGE_REASON_TYPES.map((t) => `<option value="${esc(t)}" ${hallMonitorState.dmgReasonType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+            </select>
+            <input id="dmg-search" class="form-control" style="flex:1;min-width:160px;height:36px" placeholder="بحث باسم الصنف أو السبب..." value="${esc(hallMonitorState.dmgQ)}" />
+          </div>
+          <div id="dmg-results-host"></div>
+        </div>
+      </div>
+    `;
+
+    const getFiltered = () => {
+      const q = (hallMonitorState.dmgQ || '').trim().toLowerCase();
+      return allRecs.filter((r) => {
+        const d = String(r.date || '').slice(0, 10);
+        if (hallMonitorState.dmgFrom && d < hallMonitorState.dmgFrom) return false;
+        if (hallMonitorState.dmgTo && d > hallMonitorState.dmgTo) return false;
+        if (hallMonitorState.dmgGroup !== 'all' && r.groupId !== hallMonitorState.dmgGroup) return false;
+        if (hallMonitorState.dmgReasonType !== 'all' && r.reasonType !== hallMonitorState.dmgReasonType) return false;
+        if (q) {
+          const hay = `${r.itemName || ''} ${r.reason || ''} ${r.reasonType || ''} ${r.groupName || ''} ${r.recordedByName || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    };
+
+    const drawResults = () => {
+      const host = body.querySelector('#dmg-results-host');
+      const rows = getFiltered();
+      const today = todayISO();
+      const todayPcs = allRecs.filter((x) => String(x.date || '').slice(0, 10) === today).reduce((s, x) => s + Number(x.qty || 0), 0);
+      const periodPcs = rows.reduce((s, x) => s + Number(x.qty || 0), 0);
+      const gMap = new Map();
+      for (const r of rows) {
+        const gn = r.groupName || 'غير محدد';
+        gMap.set(gn, (gMap.get(gn) || 0) + Number(r.qty || 0));
+      }
+      const topGrp = [...gMap.entries()].sort((a, b) => b[1] - a[1])[0];
+      const gallery = rows.map((r) => ({ src: r.photo, cap: `${r.itemName} (${r.qty} قطعة) — ${r.groupName || ''} · ${r.reasonType || ''}` })).filter((g) => g.src);
+
+      host.innerHTML = `
+        <div class="adm-kpi-grid" style="margin-bottom:14px">
+          <div class="adm-kpi-card warn" style="cursor:default"><small>توالف اليوم</small><strong class="tabular">${fmtNum(todayPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong><span>${esc(today)}</span></div>
+          <div class="adm-kpi-card" style="cursor:default"><small>إجمالي الفترة</small><strong class="tabular">${fmtNum(periodPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong><span>حسب التصفية الحالية</span></div>
+          <div class="adm-kpi-card info" style="cursor:default"><small>عدد الحالات المصوّرة</small><strong class="tabular">${fmtNum(rows.length)}</strong><span>موثقة بالصورة والسبب</span></div>
+          <div class="adm-kpi-card good" style="cursor:default"><small>القسم الأكثر تضرراً</small><strong style="font-size:17px">${topGrp ? esc(topGrp[0]) : '—'}</strong><span>${topGrp ? `${fmtNum(topGrp[1])} قطعة` : 'لا توجد حالات'}</span></div>
+        </div>
+        ${!rows.length
+          ? `<div class="empty-state">لا توجد أصناف تالفة مسجّلة في هذه الفترة.</div>`
+          : `<div class="dmg-grid">
+              ${rows.map((r) => {
+                const canModify = canAll || r.recordedById === currentUser?.id;
+                return `
+                  <div class="dmg-card">
+                    <div class="dmg-photo-wrap" data-dmg-zoom="${esc(r.id)}">
+                      ${r.photo ? `<img src="${esc(r.photo)}" alt="${esc(r.itemName)}" loading="lazy" />` : ''}
+                      <span class="dmg-qty-pill tabular">${fmtNum(r.qty)} قطعة</span>
+                    </div>
+                    <div class="dmg-body">
+                      <div class="dmg-meta">
+                        <span class="group-badge">${esc(r.groupName || '—')}</span>
+                        <span class="muted tabular" style="font-size:11.5px">${esc(r.date || '')}</span>
+                      </div>
+                      <strong style="font-size:14.5px;color:var(--ink-900)">${esc(r.itemName)}</strong>
+                      <div style="font-size:11.5px;font-weight:700;color:#b45309">${esc(r.reasonType || '')}</div>
+                      <div class="dmg-reason-box">${esc(r.reason || '')}</div>
+                      <div class="dmg-meta" style="margin-top:auto;padding-top:6px">
+                        <span class="muted" style="font-size:11px">بواسطة: ${esc(r.recordedByName || '—')}</span>
+                        ${canModify ? `
+                          <div style="display:flex;gap:4px">
+                            <button type="button" class="btn btn-outline btn-xs" data-dmg-edit="${esc(r.id)}">✎ تعديل</button>
+                            <button type="button" class="btn btn-danger-outline btn-xs" data-dmg-del="${esc(r.id)}">🗑</button>
+                          </div>` : ''}
+                      </div>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>`}
+      `;
+
+      host.querySelectorAll('[data-dmg-zoom]').forEach((el) => {
+        el.onclick = () => {
+          const rec = rows.find((x) => x.id === el.dataset.dmgZoom);
+          if (!rec || !rec.photo) return;
+          const idx = gallery.findIndex((g) => g.src === rec.photo);
+          zoom(rec.photo, `${rec.itemName} (${rec.qty} قطعة) — ${rec.reasonType}: ${rec.reason}`, gallery, Math.max(0, idx));
+        };
+      });
+      host.querySelectorAll('[data-dmg-edit]').forEach((b) => {
+        b.onclick = () => openDamagedEditModal(b.dataset.dmgEdit, rerender);
+      });
+      host.querySelectorAll('[data-dmg-del]').forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.dmgDel;
+          const rec = state.damagedItems.find((x) => x.id === id);
+          if (!rec || !confirm(`هل تريد حذف سجل التالف «${rec.itemName} (${rec.qty})»؟`)) return;
+          if (!state.deletedDamagedIds.includes(id)) state.deletedDamagedIds.push(id);
+          state.damagedItems = state.damagedItems.filter((x) => x.id !== id);
+          queueOp(`حذف سجل تالف: ${rec.itemName} (${rec.qty})`);
+          await persistState();
+          toast('تم حذف سجل التالف', 'warning');
+          rerender();
+        };
+      });
+    };
+
+    drawResults();
+    body.querySelector('#dmg-grp').onchange = (e) => { damagedDraft.groupId = e.target.value; };
+    body.querySelector('#dmg-date').onchange = (e) => { damagedDraft.date = e.target.value; };
+    body.querySelector('#dmg-qty').oninput = (e) => { damagedDraft.qty = e.target.value; };
+    body.querySelector('#dmg-item').oninput = (e) => { damagedDraft.itemName = e.target.value; };
+    body.querySelector('#dmg-rtype').onchange = (e) => { damagedDraft.reasonType = e.target.value; };
+    body.querySelector('#dmg-reason').oninput = (e) => { damagedDraft.reason = e.target.value; };
+
+    const bindRmPhoto = () => {
+      const rm = body.querySelector('#dmg-remove-photo');
+      if (rm) rm.onclick = () => { damagedDraft.photo = ''; body.querySelector('#dmg-photo').value = ''; body.querySelector('#dmg-preview-host').innerHTML = `<div class="muted" style="font-size:12px">اضغط لاختيار صورة أو التصوير بالكاميرا مباشرة.</div>`; };
+    };
+    bindRmPhoto();
+
+    body.querySelector('#dmg-photo').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        damagedDraft.photo = await compressImg(f, 700, 0.72);
+        body.querySelector('#dmg-preview-host').innerHTML = `<div class="dmg-preview-box"><img src="${esc(damagedDraft.photo)}" alt="معاينة التالف" /><div style="flex:1"><strong style="font-size:12.5px;color:#047857">تم إرفاق صورة التالف ✓</strong></div><button type="button" class="btn btn-danger-outline btn-xs" id="dmg-remove-photo">حذف الصورة</button></div>`;
+        bindRmPhoto();
+      } catch {
+        toast('تعذر ضغط الصورة — حاول مرة أخرى', 'danger');
+      }
+    };
+
+    body.querySelector('#dmg-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const itemName = (damagedDraft.itemName || '').trim();
+      const qty = Math.floor(Number(normDigits(damagedDraft.qty)));
+      const reason = (damagedDraft.reason || '').trim();
+      if (!itemName) { toast('أدخل اسم الصنف التالف', 'warning'); return body.querySelector('#dmg-item').focus(); }
+      if (!qty || qty <= 0) { toast('أدخل العدد التالف بشكل صحيح', 'warning'); return body.querySelector('#dmg-qty').focus(); }
+      if (!reason) { toast('اذكر سبب التلف', 'warning'); return body.querySelector('#dmg-reason').focus(); }
+      if (!damagedDraft.photo) { toast('تصوير الصنف التالف إجباري قبل الحفظ', 'warning'); return body.querySelector('#dmg-photo').focus(); }
+      const grp = getGroupById(damagedDraft.groupId);
+      const now = new Date().toISOString();
+      state.damagedItems.unshift({
+        id: uid('dmg'),
+        date: damagedDraft.date || todayISO(),
+        groupId: grp ? grp.id : '',
+        groupName: grp ? grp.name : 'عام',
+        itemName,
+        qty,
+        reasonType: damagedDraft.reasonType || DAMAGE_REASON_TYPES[0],
+        reason,
+        photo: damagedDraft.photo,
+        recordedById: currentUser?.id || '',
+        recordedByName: currentUser?.name || '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      damagedDraft.itemName = '';
+      damagedDraft.qty = '1';
+      damagedDraft.reason = '';
+      damagedDraft.photo = '';
+      queueOp(`تسجيل تالف: ${itemName} (${qty} قطعة) — ${grp ? grp.name : ''}`);
+      await persistState();
+      toast(`تم تسجيل تالف «${itemName}» (${fmtNum(qty)} قطعة) ✓`, 'success');
+      rerender();
+    };
+
+    body.querySelectorAll('[data-dmg-pre]').forEach((b) => {
+      b.onclick = () => { applyDmgPreset(b.dataset.dmgPre); rerender(); };
+    });
+    body.querySelector('#dmg-from').onchange = (e) => { hallMonitorState.dmgFrom = e.target.value; hallMonitorState.dmgPreset = 'custom'; drawResults(); };
+    body.querySelector('#dmg-to').onchange = (e) => { hallMonitorState.dmgTo = e.target.value; hallMonitorState.dmgPreset = 'custom'; drawResults(); };
+    body.querySelector('#dmg-fgrp').onchange = (e) => { hallMonitorState.dmgGroup = e.target.value; drawResults(); };
+    body.querySelector('#dmg-frtype').onchange = (e) => { hallMonitorState.dmgReasonType = e.target.value; drawResults(); };
+    body.querySelector('#dmg-search').oninput = (e) => { hallMonitorState.dmgQ = e.target.value; drawResults(); };
+    body.querySelector('#dmg-print-btn').onclick = () => {
+      const rows = getFiltered();
+      if (!rows.length) return toast('لا توجد سجلات توالف للطباعة في الفترة المختارة', 'warning');
+      const total = rows.reduce((s, r) => s + Number(r.qty || 0), 0);
+      const pLbl = (hallMonitorState.dmgFrom || hallMonitorState.dmgTo) ? `من ${hallMonitorState.dmgFrom || 'البداية'} إلى ${hallMonitorState.dmgTo || 'اليوم'}` : 'جميع السجلات';
+      printHTML(`
+        ${pdfHead(`كشف التوالف المصوّرة (${pLbl})`)}
+        <div style="margin-bottom:10px;font-weight:700">إجمالي القطع التالفة: <strong>${fmtNum(total)}</strong> · عدد الحالات: <strong>${fmtNum(rows.length)}</strong></div>
+        <table class="pdf-tbl">
+          <thead><tr><th>#</th><th>الصورة</th><th>التاريخ</th><th>القسم</th><th>الصنف</th><th>العدد</th><th>نوع السبب</th><th>التفصيل</th><th>المسجّل</th></tr></thead>
+          <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.photo ? `<img src="${esc(r.photo)}" style="width:52px;height:52px;object-fit:cover;border-radius:4px" />` : '—'}</td><td>${esc(r.date || '')}</td><td>${esc(r.groupName || '')}</td><td><strong>${esc(r.itemName || '')}</strong></td><td><strong>${fmtNum(r.qty)}</strong></td><td>${esc(r.reasonType || '')}</td><td style="text-align:right">${esc(r.reason || '')}</td><td>${esc(r.recordedByName || '')}</td></tr>`).join('')}</tbody>
+        </table>`, `كشف التوالف - ${todayISO()}`);
     };
   }
 
