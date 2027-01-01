@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 61;
+  const APP_VERSION = 62;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -40,7 +40,7 @@
     { key: 'admin_messages', label: 'رسائل الإدارة (إرسال ومتابعة)' },
     { key: 'eval_supervise', label: 'تقييم الأداء وإضافة موظفي القسم (مشرف)' },
     { key: 'eval_admin', label: 'لوحة تحكم تقييم الأداء' },
-    { key: 'daily_coding', label: 'تسجيل تشفير اليومية (مشرف الأجر اليومي)' },
+    { key: 'daily_coding', label: '14- تشفير اليومية (موظفو الأجر اليومي)' },
     { key: 'admin_system', label: 'إدارة النظام (الشاشة الإدارية)' },
     { key: 'delete_records', label: 'حذف الفواتير والمردودات والسجلات', sensitive: true },
     { key: 'manage_users', label: 'إدارة المستخدمين' },
@@ -559,7 +559,7 @@
     if (k === 'eval_supervise') return userHasEvalSupervise(currentUser, perms);
     if (k === 'eval_admin') return perms.includes('eval_admin') || perms.includes('manage_users');
     if (k === 'admin_system') return perms.includes('admin_system') || perms.includes('manage_users');
-    if (k === 'daily_coding') return perms.includes('daily_coding') || perms.includes('admin_system') || perms.includes('manage_users');
+    if (k === 'daily_coding') return perms.includes('daily_coding') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
   };
@@ -1052,7 +1052,7 @@
   function isEditingForm() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
-    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'item-photography' || activeView === 'admin-system' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
+    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'item-photography' || activeView === 'admin-system' || activeView === 'daily-coding' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
   }
 
   let syncInFlight = false;
@@ -1406,6 +1406,7 @@
     'eval-hub': '11- تقييم الأداء',
     'item-photography': '12- تصوير الأصناف',
     'admin-system': '13- إدارة النظام',
+    'daily-coding': '14- تشفير اليومية',
   };
 
   function detectDeviceLabel() {
@@ -1828,7 +1829,7 @@
   const photoHubState = { tab: 'pending', q: '', openedId: null };
   const photoItemDraft = { itemNo: '1', name: '', qty: '', cost: '', groupId: '', photo: '' };
   const adminSysState = {
-    tab: 'dashboard', // dashboard | staff | org | daily-coding
+    tab: 'dashboard', // dashboard | staff | org
     staffQ: '',
     staffGroup: 'all',
     staffStatus: 'all',
@@ -1935,8 +1936,13 @@
       const photoPendCnt = countPendingPhotoInvoices();
       tabs.push({ id: 'item-photography', label: photoPendCnt > 0 ? `12- تصوير الأصناف (${photoPendCnt})` : '12- تصوير الأصناف', icon: OPS_ICONS.camera, active: activeView === 'item-photography' });
     }
-    if (hasPerm('admin_system') || hasPerm('daily_coding')) {
-      tabs.push({ id: 'admin-system', label: hasPerm('admin_system') ? '13- إدارة النظام' : '13- تشفير اليومية', icon: OPS_ICONS.building, active: activeView === 'admin-system' });
+    if (hasPerm('admin_system')) {
+      tabs.push({ id: 'admin-system', label: '13- إدارة النظام', icon: OPS_ICONS.building, active: activeView === 'admin-system' });
+    }
+    if (hasPerm('daily_coding')) {
+      const todayIso = todayISO();
+      const todayPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso).reduce((s, x) => s + Number(x.qty || 0), 0);
+      tabs.push({ id: 'daily-coding', label: todayPcs > 0 ? `14- تشفير اليومية (${fmtNum(todayPcs)})` : '14- تشفير اليومية', icon: OPS_ICONS.barcode, active: activeView === 'daily-coding' });
     }
 
     nav.classList.remove('hidden');
@@ -2537,6 +2543,7 @@
     if (activeView === 'eval-hub') return renderEvalHub(mc);
     if (activeView === 'item-photography') return renderItemPhotography(mc);
     if (activeView === 'admin-system') return renderAdminSystem(mc);
+    if (activeView === 'daily-coding') return renderDailyCodingScreen(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -2571,7 +2578,7 @@
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('admin_system')) {
       activePerms.push('admin_system');
     }
-    if (editingUser && (rawPerms.includes('manage_users') || rawPerms.includes('admin_system')) && !activePerms.includes('daily_coding')) {
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('daily_coding')) {
       activePerms.push('daily_coding');
     }
 
@@ -3439,16 +3446,28 @@
       const photoPendCnt = countPendingPhotoInvoices();
       items.push({ num: '12', id: 'item-photography', title: 'تصوير الأصناف', sub: 'استلام الفواتير وتصوير أصنافها', icon: OPS_ICONS.camera, color: 'purple', badge: photoPendCnt > 0 ? photoPendCnt : 0, danger: photoPendCnt > 0 });
     }
-    if (hasPerm('admin_system') || hasPerm('daily_coding')) {
-      const todayIso = todayISO();
-      const todayPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso).reduce((s, x) => s + Number(x.qty || 0), 0);
+    if (hasPerm('admin_system')) {
+      const activeStaffCnt = (state.evalEmployees || []).filter((e) => getStaffStatusMeta(e).key === 'active').length;
       items.push({
         num: '13',
         id: 'admin-system',
-        title: hasPerm('admin_system') ? 'إدارة النظام' : 'تشفير اليومية',
-        sub: hasPerm('admin_system') ? 'لوحة المركز · الموظفون · الهيكل · تشفير اليومية' : 'تسجيل إنجاز موظفي الأجر اليومي',
+        title: 'إدارة النظام',
+        sub: 'لوحة الإدارة · الموظفون · الهيكل والوصف',
         icon: OPS_ICONS.building,
         color: 'slate',
+        badge: activeStaffCnt > 0 ? activeStaffCnt : 0,
+      });
+    }
+    if (hasPerm('daily_coding')) {
+      const todayIso = todayISO();
+      const todayPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso).reduce((s, x) => s + Number(x.qty || 0), 0);
+      items.push({
+        num: '14',
+        id: 'daily-coding',
+        title: 'تشفير اليومية',
+        sub: 'تسجيل ومتابعة إنجاز عمّال اليومية',
+        icon: OPS_ICONS.barcode,
+        color: 'emerald',
         badge: todayPcs > 0 ? todayPcs : 0,
       });
     }
@@ -10547,34 +10566,29 @@
   }
 
   function renderAdminSystem(mc) {
-    const canAdmin = hasPerm('admin_system');
-    const canDc = hasPerm('daily_coding');
-    if (!canAdmin && !canDc) {
+    if (!hasPerm('admin_system')) {
       mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى شاشة «13- إدارة النظام».</div>`;
       return;
     }
     ensureAdminSystemState();
-    if (!canAdmin) adminSysState.tab = 'daily-coding';
-    else if (!['dashboard', 'staff', 'org', 'daily-coding'].includes(adminSysState.tab)) adminSysState.tab = 'dashboard';
+    if (!['dashboard', 'staff', 'org'].includes(adminSysState.tab)) adminSysState.tab = 'dashboard';
 
     mc.innerHTML = `
       <div class="panel" style="margin-bottom:14px">
         <div class="panel-header">
           <div>
-            <h3 class="panel-title">${canAdmin ? '13- إدارة النظام' : '13- تشفير اليومية'}</h3>
-            <div class="muted" style="font-size:12px">${canAdmin ? 'المركز الإداري الموحّد: لوحة القيادة · بيانات الموظفين · الهيكل والوصف · تشفير اليومية' : 'تسجيل ومتابعة إنجاز موظفي الأجر اليومي في تشفير البضائع'}</div>
+            <h3 class="panel-title">13- إدارة النظام</h3>
+            <div class="muted" style="font-size:12px">لوحة الإدارة · بيانات الموظفين · الهيكل والوصف الوظيفي</div>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="adm-home-btn">← الرئيسية</button>
         </div>
-        ${canAdmin ? `
-          <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
-            <div class="sub-tabs" style="margin:0">
-              <button type="button" class="sub-tab-btn ${adminSysState.tab === 'dashboard' ? 'active' : ''}" data-adm-tab="dashboard">لوحة قيادة المركز</button>
-              <button type="button" class="sub-tab-btn ${adminSysState.tab === 'staff' ? 'active' : ''}" data-adm-tab="staff">بيانات الموظفين (${fmtNum(state.evalEmployees.length)})</button>
-              <button type="button" class="sub-tab-btn ${adminSysState.tab === 'org' ? 'active' : ''}" data-adm-tab="org">الهيكل والوصف الوظيفي (${fmtNum(state.orgPositions.length)})</button>
-              <button type="button" class="sub-tab-btn ${adminSysState.tab === 'daily-coding' ? 'active' : ''}" data-adm-tab="daily-coding">تشفير اليومية (${fmtNum(state.dailyCodings.length)})</button>
-            </div>
-          </div>` : ''}
+        <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
+          <div class="sub-tabs" style="margin:0">
+            <button type="button" class="sub-tab-btn ${adminSysState.tab === 'dashboard' ? 'active' : ''}" data-adm-tab="dashboard">لوحة الإدارة</button>
+            <button type="button" class="sub-tab-btn ${adminSysState.tab === 'staff' ? 'active' : ''}" data-adm-tab="staff">بيانات الموظفين (${fmtNum(state.evalEmployees.length)})</button>
+            <button type="button" class="sub-tab-btn ${adminSysState.tab === 'org' ? 'active' : ''}" data-adm-tab="org">الهيكل والوصف الوظيفي (${fmtNum(state.orgPositions.length)})</button>
+          </div>
+        </div>
       </div>
       <div id="adm-body"></div>
     `;
@@ -10588,53 +10602,47 @@
     });
 
     const body = mc.querySelector('#adm-body');
-    if (adminSysState.tab === 'dashboard' && canAdmin) return renderAdminDashboardTab(body, mc);
-    if (adminSysState.tab === 'staff' && canAdmin) return renderAdminStaffTab(body, mc);
-    if (adminSysState.tab === 'org' && canAdmin) return renderAdminOrgTab(body, mc);
-    return renderAdminDailyCodingTab(body, mc);
+    if (adminSysState.tab === 'staff') return renderAdminStaffTab(body, mc);
+    if (adminSysState.tab === 'org') return renderAdminOrgTab(body, mc);
+    return renderAdminDashboardTab(body, mc);
   }
 
   function renderAdminDashboardTab(body, hubMc) {
-    const today = todayISO();
-    const monthPrefix = today.slice(0, 7);
     const staffAll = state.evalEmployees || [];
     const activeStaffCnt = staffAll.filter((e) => getStaffStatusMeta(e).key === 'active').length;
     const leaveStaffCnt = staffAll.filter((e) => getStaffStatusMeta(e).key === 'leave').length;
-    const pendInvCnt = (state.invoices || []).filter((i) => invStatus(i) === 'pending').length;
-    const pendPhotoCnt = countPendingPhotoInvoices();
-    const pendEntryCnt = (state.invoices || []).filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending').length;
-    const openReqCnt = (state.requestedItems || []).filter((q) => q.status !== 'done' && q.status !== 'unavailable').length;
-    const pendBcCnt = (state.barcodeQueue || []).filter((b) => b.status !== 'printed' && b.status !== 'rejected').length;
-    const pendRetCnt = getPendingReturns().length;
-    const dcTodayPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === today).reduce((s, x) => s + Number(x.qty || 0), 0);
-    const dcMonthPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 7) === monthPrefix).reduce((s, x) => s + Number(x.qty || 0), 0);
+    const stoppedStaffCnt = staffAll.filter((e) => getStaffStatusMeta(e).key === 'stopped').length;
+    const activeUsersCnt = (state.users || []).filter((u) => u.active !== false).length;
+    const orgList = state.orgPositions || [];
+    const orgHeadcount = orgList.reduce((s, p) => s + Math.max(1, Number(p.headcount || 1)), 0);
 
     const lb = computeStarsLeaderboard('all');
     const isCum = lb.scoreMode === 'cumulative';
+    const evalsInPeriod = (lb.ranked || []).reduce((s, r) => s + Number(r.count || 0), 0);
     const top3 = (lb.ranked || []).filter((r) => r.count > 0).slice(0, 3);
     const groups = getGroups();
 
     body.innerHTML = `
       <div class="adm-kpi-grid">
-        <div class="adm-kpi-card" data-adm-jump="staff">
+        <div class="adm-kpi-card good" data-adm-jump="staff">
           <small>الموظفون النشطون</small>
           <strong class="tabular">${fmtNum(activeStaffCnt)}</strong>
-          <span>إجازة: ${fmtNum(leaveStaffCnt)} · حسابات التطبيق: ${fmtNum((state.users || []).filter((u) => u.active !== false).length)}</span>
+          <span>حسابات التطبيق الفعّالة: ${fmtNum(activeUsersCnt)}</span>
         </div>
-        <div class="adm-kpi-card warn" data-adm-view="today-invoices">
-          <small>فواتير غير مستلمة</small>
-          <strong class="tabular">${fmtNum(pendInvCnt)}</strong>
-          <span>بانتظار التصوير: ${fmtNum(pendPhotoCnt)} · الإدخال: ${fmtNum(pendEntryCnt)}</span>
+        <div class="adm-kpi-card warn" data-adm-jump="staff">
+          <small>في إجازة / موقوفون</small>
+          <strong class="tabular">${fmtNum(leaveStaffCnt + stoppedStaffCnt)}</strong>
+          <span>إجازة: ${fmtNum(leaveStaffCnt)} · موقوفون: ${fmtNum(stoppedStaffCnt)}</span>
         </div>
-        <div class="adm-kpi-card info" data-adm-view="print-queue">
-          <small>باركود بانتظار الطباعة</small>
-          <strong class="tabular">${fmtNum(pendBcCnt)}</strong>
-          <span>طلبات أصناف مفتوحة: ${fmtNum(openReqCnt)}</span>
+        <div class="adm-kpi-card info" data-adm-jump="org">
+          <small>المناصب في الهيكل</small>
+          <strong class="tabular">${fmtNum(orgList.length)}</strong>
+          <span>إجمالي الشاغلين المطلوب: ${fmtNum(orgHeadcount)}</span>
         </div>
-        <div class="adm-kpi-card good" data-adm-jump="daily-coding">
-          <small>تشفير اليومية (اليوم)</small>
-          <strong class="tabular">${fmtNum(dcTodayPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong>
-          <span>إجمالي الشهر: ${fmtNum(dcMonthPcs)} قطعة</span>
+        <div class="adm-kpi-card" ${hasPerm('eval_supervise') ? 'data-adm-view="eval-hub"' : ''}>
+          <small>التقييمات المسجّلة</small>
+          <strong class="tabular">${fmtNum(evalsInPeriod)}</strong>
+          <span>${esc(lb.win.label)}</span>
         </div>
       </div>
 
@@ -10642,7 +10650,7 @@
         <div class="panel" style="margin:0">
           <div class="panel-header">
             <h3 class="panel-title">🏆 متصدرو تقييم الأداء (${esc(lb.win.label)})</h3>
-            <button type="button" class="btn btn-outline btn-xs" id="adm-open-eval">فتح 11- تقييم الأداء</button>
+            ${hasPerm('eval_supervise') ? `<button type="button" class="btn btn-outline btn-xs" id="adm-open-eval">فتح 11- تقييم الأداء</button>` : ''}
           </div>
           <div class="panel-body">
             ${top3.length === 0
@@ -10663,8 +10671,8 @@
 
         <div class="panel" style="margin:0">
           <div class="panel-header">
-            <h3 class="panel-title">توزيع الموظفين والمهام السريعة</h3>
-            <span class="badge badge-neutral tabular">المردودات المعلقة: ${fmtNum(pendRetCnt)}</span>
+            <h3 class="panel-title">توزيع الموظفين على الأقسام</h3>
+            <span class="badge badge-neutral tabular">الإجمالي: ${fmtNum(staffAll.length)}</span>
           </div>
           <div class="panel-body">
             <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">
@@ -10674,10 +10682,10 @@
               }).join('')}
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
-              <button type="button" class="btn btn-primary btn-sm" data-adm-jump="staff">إدارة بيانات الموظفين</button>
+              <button type="button" class="btn btn-primary btn-sm" data-adm-jump="staff">بيانات الموظفين</button>
               <button type="button" class="btn btn-orange btn-sm" data-adm-jump="org">الهيكل والوصف الوظيفي</button>
-              <button type="button" class="btn btn-success btn-sm" data-adm-jump="daily-coding">تشفير اليومية</button>
-              ${hasPerm('admin_messages') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="admin-messages">رسائل ومهام الإدارة</button>` : ''}
+              ${hasPerm('eval_supervise') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="eval-hub">11- تقييم الأداء</button>` : ''}
+              ${hasPerm('manage_users') ? `<button type="button" class="btn btn-outline btn-sm" data-adm-view="users-perms">4- المستخدمين والصلاحيات</button>` : ''}
             </div>
           </div>
         </div>
@@ -11178,7 +11186,29 @@
     };
   }
 
-  function renderAdminDailyCodingTab(body, hubMc) {
+  function renderDailyCodingScreen(mc) {
+    if (!hasPerm('daily_coding')) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى شاشة «14- تشفير اليومية».</div>`;
+      return;
+    }
+    ensureAdminSystemState();
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">14- تشفير اليومية</h3>
+            <div class="muted" style="font-size:12px">تسجيل ومتابعة إنجاز موظفي الأجر اليومي في تشفير البضائع</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="dc-home-btn">← الرئيسية</button>
+        </div>
+      </div>
+      <div id="dc-screen-body"></div>
+    `;
+    mc.querySelector('#dc-home-btn').onclick = () => go('home');
+    renderAdminDailyCodingTab(mc.querySelector('#dc-screen-body'), () => renderDailyCodingScreen(mc));
+  }
+
+  function renderAdminDailyCodingTab(body, rerender) {
     if (!dailyCodingDraft.supervisorName) dailyCodingDraft.supervisorName = currentUser?.name || '';
     if (!dailyCodingDraft.date) dailyCodingDraft.date = todayISO();
 
@@ -11357,7 +11387,7 @@
       `;
 
       host.querySelectorAll('[data-dc-edit]').forEach((b) => {
-        b.onclick = () => openDailyCodingEditModal(b.dataset.dcEdit, () => renderAdminSystem(hubMc));
+        b.onclick = () => openDailyCodingEditModal(b.dataset.dcEdit, () => rerender());
       });
       host.querySelectorAll('[data-dc-del]').forEach((b) => {
         b.onclick = async () => {
@@ -11369,7 +11399,7 @@
           queueOp(`حذف سجل تشفير يومية: ${rec.workerName} (${rec.qty})`);
           await persistState();
           toast('تم حذف السجل', 'warning');
-          renderAdminSystem(hubMc);
+          rerender();
         };
       });
     };
@@ -11410,7 +11440,7 @@
       queueOp(`تشفير يومية: ${worker} — ${item} (${qty} قطعة) / مشرف: ${sup}`);
       await persistState();
       toast(`تم حفظ إنجاز «${worker}» (${fmtNum(qty)} قطعة) ✓`, 'success');
-      renderAdminSystem(hubMc);
+      rerender();
       const nextItem = document.getElementById('dc-item');
       if (nextItem) nextItem.focus();
     };
@@ -11418,7 +11448,7 @@
     body.querySelectorAll('[data-dc-pre]').forEach((b) => {
       b.onclick = () => {
         applyDcPreset(b.dataset.dcPre);
-        renderAdminSystem(hubMc);
+        rerender();
       };
     });
     body.querySelector('#dc-from').onchange = (e) => { adminSysState.dcFrom = e.target.value; adminSysState.dcPreset = 'custom'; drawResults(); };
