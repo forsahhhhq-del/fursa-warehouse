@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 64;
+  const APP_VERSION = 65;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -43,6 +43,7 @@
     { key: 'daily_coding', label: '14- تشفير اليومية (موظفو الأجر اليومي)' },
     { key: 'tasks_monitor', label: '15- مهام ومتابعة الصالة (تقييم المهام اليومية)' },
     { key: 'damaged_items', label: '15- التوالف (تصوير وتسجيل الأصناف التالفة)' },
+    { key: 'maintenance_tools', label: '16- عدة الصيانة وعهدتها' },
     { key: 'admin_system', label: 'إدارة النظام (الشاشة الإدارية)' },
     { key: 'delete_records', label: 'حذف الفواتير والمردودات والسجلات', sensitive: true },
     { key: 'manage_users', label: 'إدارة المستخدمين' },
@@ -121,11 +122,15 @@
       dailyTaskLogs: [],
       damagedItems: [],
       suggestions: [],
+      maintenanceTools: [],
+      maintenanceLogs: [],
       deletedOrgPosIds: [],
       deletedDailyCodingIds: [],
       deletedDailyTaskLogIds: [],
       deletedDamagedIds: [],
       deletedSuggestionIds: [],
+      deletedMaintToolIds: [],
+      deletedMaintLogIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -570,6 +575,7 @@
     if (k === 'daily_coding') return perms.includes('daily_coding') || perms.includes('manage_users');
     if (k === 'tasks_monitor') return perms.includes('tasks_monitor') || perms.includes('manage_users');
     if (k === 'damaged_items') return perms.includes('damaged_items') || perms.includes('tasks_monitor') || perms.includes('manage_users');
+    if (k === 'maintenance_tools') return perms.includes('maintenance_tools') || perms.includes('tasks_monitor') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
   };
@@ -695,6 +701,8 @@
       deletedDailyTaskLogIds: state.deletedDailyTaskLogIds || [],
       deletedDamagedIds: state.deletedDamagedIds || [],
       deletedSuggestionIds: state.deletedSuggestionIds || [],
+      deletedMaintToolIds: state.deletedMaintToolIds || [],
+      deletedMaintLogIds: state.deletedMaintLogIds || [],
       cleanStartAt: state.cleanStartAt || '',
       forceUpdateAt: state.forceUpdateAt || '',
       forceUpdateNonce: state.forceUpdateNonce || '',
@@ -717,6 +725,8 @@
       dailyTaskLogs: state.dailyTaskLogs || [],
       damagedItems: state.damagedItems || [],
       suggestions: state.suggestions || [],
+      maintenanceTools: state.maintenanceTools || [],
+      maintenanceLogs: state.maintenanceLogs || [],
     };
   }
 
@@ -743,6 +753,8 @@
     const deletedDailyTaskLogIds = [...new Set([...(serverSnap.deletedDailyTaskLogIds || []), ...(localSnap.deletedDailyTaskLogIds || [])])];
     const deletedDamagedIds = [...new Set([...(serverSnap.deletedDamagedIds || []), ...(localSnap.deletedDamagedIds || [])])];
     const deletedSuggestionIds = [...new Set([...(serverSnap.deletedSuggestionIds || []), ...(localSnap.deletedSuggestionIds || [])])];
+    const deletedMaintToolIds = [...new Set([...(serverSnap.deletedMaintToolIds || []), ...(localSnap.deletedMaintToolIds || [])])];
+    const deletedMaintLogIds = [...new Set([...(serverSnap.deletedMaintLogIds || []), ...(localSnap.deletedMaintLogIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -782,6 +794,10 @@
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedSuggestions = mergeById(serverSnap.suggestions, localSnap.suggestions, deletedSuggestionIds)
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedMaintTools = mergeById(serverSnap.maintenanceTools, localSnap.maintenanceTools, deletedMaintToolIds)
+      .sort((x, y) => String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
+    const mergedMaintLogs = mergeById(serverSnap.maintenanceLogs, localSnap.maintenanceLogs, deletedMaintLogIds)
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
     const recTotals = new Map();
@@ -829,6 +845,8 @@
       deletedDailyTaskLogIds,
       deletedDamagedIds,
       deletedSuggestionIds,
+      deletedMaintToolIds,
+      deletedMaintLogIds,
       cleanStartAt,
       forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
       forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -851,6 +869,8 @@
       dailyTaskLogs: mergedDailyTaskLogs,
       damagedItems: mergedDamagedItems,
       suggestions: mergedSuggestions,
+      maintenanceTools: mergedMaintTools,
+      maintenanceLogs: mergedMaintLogs,
     };
   }
 
@@ -877,6 +897,8 @@
     if (Array.isArray(snap.deletedDailyTaskLogIds)) state.deletedDailyTaskLogIds = snap.deletedDailyTaskLogIds;
     if (Array.isArray(snap.deletedDamagedIds)) state.deletedDamagedIds = snap.deletedDamagedIds;
     if (Array.isArray(snap.deletedSuggestionIds)) state.deletedSuggestionIds = snap.deletedSuggestionIds;
+    if (Array.isArray(snap.deletedMaintToolIds)) state.deletedMaintToolIds = snap.deletedMaintToolIds;
+    if (Array.isArray(snap.deletedMaintLogIds)) state.deletedMaintLogIds = snap.deletedMaintLogIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (snap.forceUpdateAt && String(snap.forceUpdateAt) >= String(state.forceUpdateAt || '')) {
       state.forceUpdateAt = snap.forceUpdateAt;
@@ -901,6 +923,8 @@
     if (Array.isArray(snap.dailyTaskLogs)) state.dailyTaskLogs = snap.dailyTaskLogs;
     if (Array.isArray(snap.damagedItems)) state.damagedItems = snap.damagedItems;
     if (Array.isArray(snap.suggestions)) state.suggestions = snap.suggestions;
+    if (Array.isArray(snap.maintenanceTools)) state.maintenanceTools = snap.maintenanceTools;
+    if (Array.isArray(snap.maintenanceLogs)) state.maintenanceLogs = snap.maintenanceLogs;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -994,6 +1018,7 @@
     ['barcodeQueue', 'photo', 'barcodes'],
     ['offerTemplates', 'dataUrl', 'templates'],
     ['damagedItems', 'photo', 'damaged'],
+    ['maintenanceTools', 'photo', 'tools'],
   ];
   const uploadedMediaCache = new Map();
   const isDataImageUrl = (s) => typeof s === 'string' && /^data:image\//i.test(s);
@@ -1090,7 +1115,7 @@
   function isEditingForm() {
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
-    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'item-photography' || activeView === 'admin-system' || activeView === 'daily-coding' || activeView === 'hall-monitor' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
+    return activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'item-photography' || activeView === 'admin-system' || activeView === 'daily-coding' || activeView === 'hall-monitor' || activeView === 'maintenance-tools' || activeView === 'returns' || activeView === 'requested-items' || activeView === 'barcode-print' || activeView === 'offer-sheets';
   }
 
   let syncInFlight = false;
@@ -1157,7 +1182,7 @@
           const evSig = () => JSON.stringify({ c: state.evalConfig, s: (state.evalSupervisors || []).length, e: (state.evalEmployees || []).length, cr: (state.evalCriteria || []).map((x) => `${x.id}:${x.name}`).join('|'), ev: (state.evaluations || []).map((x) => `${x.id}:${x.totalScore}:${x.updatedAt || ''}`).join('|') });
           const bcSig = () => (state.barcodeQueue || []).map((x) => `${x.id}:${x.status || ''}:${x.copies || 1}:${x.barcode || ''}:${x.name || ''}:${x.price || ''}:${x.empFingerprint || ''}:${x.rejectNote || ''}:${x.printCount || 0}:${x.totalCopiesPrinted || 0}:${x.photo ? 1 : 0}:${x.updatedAt || ''}`).join('|');
           const otSig = () => (state.offerTemplates || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|');
-          const admSig = () => JSON.stringify({ op: (state.orgPositions || []).map((x) => `${x.id}:${(x.dailyTasks || []).length}:${x.updatedAt || ''}`).join('|'), dc: (state.dailyCodings || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), tl: (state.dailyTaskLogs || []).map((x) => `${x.id}:${x.pct}:${x.updatedAt || ''}`).join('|'), dm: (state.damagedItems || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), sg: (state.suggestions || []).map((x) => `${x.id}:${x.status}:${x.updatedAt || ''}`).join('|'), ee: (state.evalEmployees || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|') });
+          const admSig = () => JSON.stringify({ op: (state.orgPositions || []).map((x) => `${x.id}:${(x.dailyTasks || []).length}:${x.updatedAt || ''}`).join('|'), dc: (state.dailyCodings || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), tl: (state.dailyTaskLogs || []).map((x) => `${x.id}:${x.pct}:${x.updatedAt || ''}`).join('|'), dm: (state.damagedItems || []).map((x) => `${x.id}:${x.qty}:${x.updatedAt || ''}`).join('|'), sg: (state.suggestions || []).map((x) => `${x.id}:${x.status}:${x.updatedAt || ''}`).join('|'), mt: (state.maintenanceTools || []).map((x) => `${x.id}:${x.custodyState || ''}:${x.status || ''}:${x.updatedAt || ''}`).join('|'), ml: (state.maintenanceLogs || []).length, rl: (state.roles || []).map((x) => `${x.id}:${(x.dailyTasks || []).length}`).join('|'), ut: (state.users || []).map((x) => `${x.id}:${(x.dailyTasks || []).length}`).join('|'), ee: (state.evalEmployees || []).map((x) => `${x.id}:${x.updatedAt || ''}`).join('|') });
           const prevUnreadIds = currentUser ? new Set((state.adminMessages || []).filter((m) => isMessageForUser(m, currentUser) && !isMessageDoneForUser(m, currentUser)).map((m) => m.id)) : new Set();
           const beforeStr = JSON.stringify({ u: state.users, r: state.roles, iv: invSig(), it: state.items.length, rc: state.receipts.length, rt: retSig(), rq: reqSig(), bc: bcSig(), ot: otSig(), cg: cgSig(), mg: msgSig(), ev: evSig(), ad: admSig(), c: state.cleanStartAt || '' });
           const merged = mergeSnapshots(serverSnap, buildSnapshot());
@@ -1446,6 +1471,7 @@
     'admin-system': '13- إدارة النظام',
     'daily-coding': '14- تشفير اليومية',
     'hall-monitor': '15- متابعة الصالة والتوالف',
+    'maintenance-tools': '16- عدة الصيانة',
   };
 
   function detectDeviceLabel() {
@@ -1864,7 +1890,29 @@
     camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
     building: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="9" y1="6" x2="9" y2="6.01"/><line x1="15" y1="6" x2="15" y2="6.01"/><line x1="9" y1="10" x2="9" y2="10.01"/><line x1="15" y1="10" x2="15" y2="10.01"/><line x1="9" y1="14" x2="9" y2="14.01"/><line x1="15" y1="14" x2="15" y2="14.01"/><path d="M9 22v-4h6v4"/></svg>',
     checklist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/><line x1="7" y1="10" x2="8" y2="10"/><line x1="7" y1="15" x2="13" y2="15"/></svg>',
+    wrench: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
   };
+
+  const TOOL_STATUSES = [
+    { key: 'excellent', label: 'ممتازة / جاهزة', cls: 'badge-success' },
+    { key: 'good', label: 'جيدة', cls: 'badge-info' },
+    { key: 'needs_repair', label: 'تحتاج صيانة', cls: 'badge-warning' },
+    { key: 'broken', label: 'تالفة / خارج الخدمة', cls: 'badge-red' },
+  ];
+  const maintState = {
+    tab: 'tools', // tools | logs
+    filter: 'all', // all | available | out
+    logFilter: 'all', // all | open | returned
+    q: '',
+    logQ: '',
+  };
+  const maintToolDraft = {
+    name: '',
+    code: '',
+    status: 'excellent',
+    photo: '',
+  };
+  const hmCoachState = { idx: 0, expanded: false };
 
   const photoHubState = { tab: 'pending', q: '', openedId: null };
   const photoItemDraft = { itemNo: '1', name: '', qty: '', cost: '', groupId: '', photo: '' };
@@ -2041,6 +2089,10 @@
         ? (dmgCnt > 0 ? `15- متابعة الصالة (${fmtNum(dmgCnt)})` : '15- متابعة الصالة')
         : (dmgCnt > 0 ? `15- التوالف (${fmtNum(dmgCnt)})` : '15- التوالف');
       tabs.push({ id: 'hall-monitor', label: lbl, icon: OPS_ICONS.checklist, active: activeView === 'hall-monitor' });
+    }
+    if (hasPerm('maintenance_tools')) {
+      const outCnt = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out').length;
+      tabs.push({ id: 'maintenance-tools', label: outCnt > 0 ? `16- عدة الصيانة (${fmtNum(outCnt)})` : '16- عدة الصيانة', icon: OPS_ICONS.wrench, active: activeView === 'maintenance-tools' });
     }
 
     nav.classList.remove('hidden');
@@ -2643,6 +2695,7 @@
     if (activeView === 'admin-system') return renderAdminSystem(mc);
     if (activeView === 'daily-coding') return renderDailyCodingScreen(mc);
     if (activeView === 'hall-monitor') return renderHallMonitor(mc);
+    if (activeView === 'maintenance-tools') return renderMaintenanceTools(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -2685,6 +2738,9 @@
     }
     if (editingUser && (rawPerms.includes('manage_users') || rawPerms.includes('tasks_monitor')) && !activePerms.includes('damaged_items')) {
       activePerms.push('damaged_items');
+    }
+    if (editingUser && (rawPerms.includes('manage_users') || rawPerms.includes('tasks_monitor')) && !activePerms.includes('maintenance_tools')) {
+      activePerms.push('maintenance_tools');
     }
 
     mc.innerHTML = `
@@ -3593,6 +3649,19 @@
         danger: todayDmgPcs > 0,
       });
     }
+    if (hasPerm('maintenance_tools')) {
+      const outCnt = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out').length;
+      items.push({
+        num: '16',
+        id: 'maintenance-tools',
+        title: 'عدة الصيانة',
+        sub: 'أصناف العدة والحالة وعهدة الموظفين والمحلات',
+        icon: OPS_ICONS.wrench,
+        color: 'slate',
+        badge: outCnt > 0 ? outCnt : 0,
+        danger: outCnt > 0,
+      });
+    }
 
     if (!items.length) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
@@ -3601,6 +3670,7 @@
 
     const frontMsgsHTML = buildFrontMessagesHTML();
     const alertsHTML = buildAlertBannersHTML();
+    const coachHTML = hasPerm('tasks_monitor') ? buildHallCoachBannerHTML() : '';
     const raceCardHTML = buildHomeRaceCardHTML();
     const userGroups = getUserAllowedGroups();
     const grpInfo = userGroups ? ` · المجموعات: ${userGroups.map((g) => getGroupLabel(g)).join('، ')}` : '';
@@ -3618,6 +3688,7 @@
           ${hasPerm('view_invoices') ? `<button type="button" class="btn btn-outline btn-sm" id="home-quick-folders">فتح مجلدات الفواتير</button>` : ''}
         </div>
       </div>
+      ${coachHTML}
       ${frontMsgsHTML}
       ${raceCardHTML}
       ${alertsHTML}
@@ -3633,6 +3704,7 @@
       </div>
     `;
 
+    bindHallCoachBanner(mc, () => renderHome(mc));
     bindFrontMessages(mc, () => renderHome(mc));
     bindAlertBanners(mc);
     const sgBtn = mc.querySelector('#home-suggest-btn');
@@ -10657,11 +10729,15 @@
     if (!Array.isArray(state.dailyTaskLogs)) state.dailyTaskLogs = [];
     if (!Array.isArray(state.damagedItems)) state.damagedItems = [];
     if (!Array.isArray(state.suggestions)) state.suggestions = [];
+    if (!Array.isArray(state.maintenanceTools)) state.maintenanceTools = [];
+    if (!Array.isArray(state.maintenanceLogs)) state.maintenanceLogs = [];
     if (!Array.isArray(state.deletedOrgPosIds)) state.deletedOrgPosIds = [];
     if (!Array.isArray(state.deletedDailyCodingIds)) state.deletedDailyCodingIds = [];
     if (!Array.isArray(state.deletedDailyTaskLogIds)) state.deletedDailyTaskLogIds = [];
     if (!Array.isArray(state.deletedDamagedIds)) state.deletedDamagedIds = [];
     if (!Array.isArray(state.deletedSuggestionIds)) state.deletedSuggestionIds = [];
+    if (!Array.isArray(state.deletedMaintToolIds)) state.deletedMaintToolIds = [];
+    if (!Array.isArray(state.deletedMaintLogIds)) state.deletedMaintLogIds = [];
   }
 
   function parseOrgTasksText(txt) {
@@ -11190,7 +11266,78 @@
     walk('');
     for (const p of list) if (!visited.has(p.id)) orderedTree.push({ pos: p, depth: 0 });
 
+    const activeUsers = (state.users || []).filter((u) => u.active !== false);
+    const rolesList = (state.roles || []).slice();
+    const roleUsersHTML = rolesList.map((r) => {
+      const rUsers = activeUsers.filter((u) => u.roleId === r.id);
+      const rTasks = Array.isArray(r.dailyTasks) ? r.dailyTasks.filter(Boolean) : [];
+      return `
+        <div class="auto-role-card">
+          <div class="org-node-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="font-size:15px">${esc(r.name)}</strong>
+              <span class="badge badge-info tabular">${fmtNum(rUsers.length)} مستخدم</span>
+              <span class="badge ${rTasks.length ? 'badge-success' : 'badge-neutral'} tabular">${rTasks.length ? `${fmtNum(rTasks.length)} مهام يومية` : 'مهام افتراضية / غير محددة'}</span>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" data-auto-role-tasks="${esc(r.id)}">✎ مهام الوظيفة</button>
+          </div>
+          ${rUsers.length
+            ? `<div class="auto-user-chip-row">
+                ${rUsers.map((u) => {
+                  const grps = getUserAllowedGroups(u);
+                  const grpText = grps && grps.length ? grps.map((g) => getGroupLabel(g)).join('، ') : (u.section || 'كل الأقسام');
+                  const uTasks = Array.isArray(u.dailyTasks) ? u.dailyTasks.filter(Boolean) : [];
+                  return `
+                    <div class="auto-user-chip">
+                      <strong>${esc(u.name)}</strong>
+                      <span class="muted tabular">(${esc(u.userNo || '')})</span>
+                      <span class="group-badge">${esc(grpText)}</span>
+                      <button type="button" class="btn btn-outline btn-xs" data-auto-user-tasks="${esc(u.id)}">✎ مهامه${uTasks.length ? ` (${fmtNum(uTasks.length)})` : ''}</button>
+                    </div>`;
+                }).join('')}
+              </div>`
+            : `<div class="muted" style="font-size:12px;margin-top:6px">لا يوجد مستخدمون مرتبطون بهذه الوظيفة بعد — اربط مستخدماً من الأعلى.</div>`}
+        </div>`;
+    }).join('');
+
     body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">الهيكل التلقائي حسب وظائف وصلاحيات المستخدمين</h3>
+            <div class="muted" style="font-size:12px">المشرفون ومشرف الصالة والمخازن يظهرون تلقائياً من حسابات التطبيق مع مهام كل مستخدم</div>
+          </div>
+          <button type="button" class="btn btn-success btn-sm" id="auto-open-hm">فتح 15- متابعة الصالة ←</button>
+        </div>
+        <div class="panel-body">
+          <div class="adm-two-col" style="margin-bottom:12px">
+            <form id="auto-add-role-form" class="adm-sub-box" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">
+              <div class="input-group" style="flex:1;min-width:160px">
+                <label for="auto-role-name">إضافة وظيفة جديدة (مثال: مشتريات)</label>
+                <input id="auto-role-name" class="form-control" placeholder="اكتب اسم الوظيفة الجديدة..." required />
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm" style="height:40px">+ إضافة الوظيفة</button>
+            </form>
+            <form id="auto-link-user-form" class="adm-sub-box" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">
+              <div class="input-group" style="flex:1;min-width:140px">
+                <label for="auto-link-user">ربط مستخدم بوظيفة</label>
+                <select id="auto-link-user" class="form-control">
+                  ${activeUsers.map((u) => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.userNo || '')})</option>`).join('')}
+                </select>
+              </div>
+              <div class="input-group" style="flex:1;min-width:130px">
+                <label for="auto-link-role">الوظيفة</label>
+                <select id="auto-link-role" class="form-control">
+                  ${rolesList.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}
+                </select>
+              </div>
+              <button type="submit" class="btn btn-orange btn-sm" style="height:40px">ربط ✓</button>
+            </form>
+          </div>
+          ${roleUsersHTML}
+        </div>
+      </div>
+
       <div class="panel">
         <div class="panel-header">
           <h3 class="panel-title">+ إضافة منصب ووصف وظيفي</h3>
@@ -11256,6 +11403,80 @@
         </div>
       </div>
     `;
+
+    const autoHmBtn = body.querySelector('#auto-open-hm');
+    if (autoHmBtn) autoHmBtn.onclick = () => { hallMonitorState.tab = 'tasks'; go('hall-monitor'); };
+
+    const addRoleForm = body.querySelector('#auto-add-role-form');
+    if (addRoleForm) addRoleForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const name = body.querySelector('#auto-role-name').value.trim();
+      if (!name) return toast('أدخل اسم الوظيفة الجديدة', 'warning');
+      if (state.roles.some((r) => String(r.name || '').trim() === name)) {
+        return toast(`الوظيفة «${name}» موجودة بالفعل`, 'warning');
+      }
+      const now = new Date().toISOString();
+      state.roles.push({ id: uid('r'), name, permissions: ['report_stock'], dailyTasks: [], updatedAt: now });
+      queueOp(`إضافة وظيفة جديدة: ${name}`);
+      await persistState();
+      toast(`تمت إضافة وظيفة «${name}» ✓ — يمكنك تعديل صلاحياتها من 4- المستخدمين والصلاحيات`, 'success');
+      renderAdminSystem(hubMc);
+    };
+
+    const linkUserForm = body.querySelector('#auto-link-user-form');
+    if (linkUserForm) linkUserForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const uidVal = body.querySelector('#auto-link-user').value;
+      const ridVal = body.querySelector('#auto-link-role').value;
+      const u = state.users.find((x) => x.id === uidVal);
+      const r = state.roles.find((x) => x.id === ridVal);
+      if (!u || !r) return;
+      u.roleId = r.id;
+      u.updatedAt = new Date().toISOString();
+      queueOp(`ربط المستخدم ${u.name} بوظيفة ${r.name}`);
+      await persistState();
+      toast(`تم ربط «${u.name}» بوظيفة «${r.name}» ✓`, 'success');
+      renderAdminSystem(hubMc);
+    };
+
+    body.querySelectorAll('[data-auto-role-tasks]').forEach((b) => {
+      b.onclick = () => {
+        const r = state.roles.find((x) => x.id === b.dataset.autoRoleTasks);
+        if (!r) return;
+        const rTasks = Array.isArray(r.dailyTasks) && r.dailyTasks.length ? r.dailyTasks : getDefaultTasksForOrgTitle(r.name);
+        openDailyTasksEditorModal({
+          key: `role_${safeKey(r.id)}`,
+          roleId: r.id,
+          roleTitle: r.name,
+          assigneeName: '',
+          groupName: '',
+          tasks: rTasks,
+          isRoleOnly: true,
+        }, todayISO(), () => renderAdminSystem(hubMc));
+      };
+    });
+
+    body.querySelectorAll('[data-auto-user-tasks]').forEach((b) => {
+      b.onclick = () => {
+        const u = state.users.find((x) => x.id === b.dataset.autoUserTasks);
+        if (!u) return;
+        const r = getRole(u.roleId);
+        const grps = getUserAllowedGroups(u);
+        const grpText = grps && grps.length ? grps.map((g) => getGroupLabel(g)).join('، ') : (u.section || '');
+        const uTasks = Array.isArray(u.dailyTasks) && u.dailyTasks.length
+          ? u.dailyTasks
+          : (Array.isArray(r?.dailyTasks) && r.dailyTasks.length ? r.dailyTasks : getDefaultTasksForOrgTitle(r?.name || ''));
+        openDailyTasksEditorModal({
+          key: `usr_${safeKey(u.id)}`,
+          userId: u.id,
+          roleId: r?.id || '',
+          roleTitle: r?.name || 'موظف',
+          assigneeName: u.name,
+          groupName: grpText,
+          tasks: uTasks,
+        }, todayISO(), () => renderAdminSystem(hubMc));
+      };
+    });
 
     const seedBtn = body.querySelector('#org-seed-btn');
     if (seedBtn) seedBtn.onclick = async () => {
@@ -11777,45 +11998,102 @@
     const positions = (state.orgPositions || []).slice()
       .sort((a, b) => (Number(a.order || 0) - Number(b.order || 0)) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
     const deptPos = positions.find((p) => String(p.title || '').includes('مشرف قسم')) || null;
+    const findPosByRole = (rName) => {
+      const n = String(rName || '').trim();
+      if (!n) return null;
+      return positions.find((p) => String(p.title || '').trim() === n)
+        || (n.includes('مشرف قسم') ? deptPos : null)
+        || (n.includes('مخزن') ? positions.find((p) => String(p.title || '').includes('مخزن')) : null)
+        || (n.includes('صال') || n.includes('مشرف عام') ? positions.find((p) => String(p.title || '').includes('صال') || String(p.title || '').includes('مشرف عام')) : null)
+        || (n.includes('تشفير') ? positions.find((p) => String(p.title || '').includes('تشفير')) : null)
+        || null;
+    };
+
+    const targets = [];
+    const seenUserIds = new Set();
+    const seenSupIds = new Set();
+    const seenPosIds = new Set();
+    const activeSups = (state.evalSupervisors || []).filter((s) => s.active !== false);
+    const activeUsers = (state.users || []).filter((u) => u.active !== false);
+
+    // 1. Auto-pull from App Users according to their role & permissions
+    for (const u of activeUsers) {
+      const r = getRole(u.roleId);
+      const rName = r?.name || 'موظف';
+      const perms = getUserPerms(u);
+      const isPureAdmin = (u.roleId === 'r_admin' || perms.includes('manage_users')) && !(Array.isArray(u.dailyTasks) && u.dailyTasks.length);
+      if (isPureAdmin) continue;
+      const uCustom = Array.isArray(u.dailyTasks) ? u.dailyTasks.filter(Boolean) : [];
+      const rCustom = Array.isArray(r?.dailyTasks) ? r.dailyTasks.filter(Boolean) : [];
+      const linkedSup = activeSups.find((s) => s.userId === u.id) || null;
+      const supCustom = (linkedSup && Array.isArray(linkedSup.dailyTasks)) ? linkedSup.dailyTasks.filter(Boolean) : [];
+      const isCustomRole = !['r_admin', 'r_aud'].includes(u.roleId);
+      const isOperational = perms.includes('section_receive') || perms.includes('keeper_receive') || perms.includes('tasks_monitor') || perms.includes('daily_coding') || perms.includes('item_photography') || uCustom.length > 0 || rCustom.length > 0 || Boolean(linkedSup) || (isCustomRole && rName !== 'مراجع');
+      if (!isOperational) continue;
+
+      const pos = findPosByRole(rName);
+      const posTasks = (pos && Array.isArray(pos.dailyTasks)) ? pos.dailyTasks.filter(Boolean) : [];
+      const tasks = uCustom.length ? uCustom
+        : (supCustom.length ? supCustom
+          : (rCustom.length ? rCustom
+            : (posTasks.length ? posTasks : getDefaultTasksForOrgTitle(rName))));
+
+      const grps = getUserAllowedGroups(u);
+      const grpLabel = grps && grps.length ? grps.map((g) => getGroupLabel(g)).join('، ') : (linkedSup?.groupName || u.section || '');
+      const displayTitle = (rName === 'مشرف قسم' || rName.includes('مشرف قسم')) && grps && grps.length
+        ? `مشرف قسم ${grps.map((g) => getGroupById(g)?.name || '').filter(Boolean).join('، ')}`
+        : rName;
+
+      seenUserIds.add(u.id);
+      if (linkedSup) seenSupIds.add(linkedSup.id);
+      if (pos) seenPosIds.add(pos.id);
+
+      targets.push({
+        key: `usr_${safeKey(u.id)}`,
+        userId: u.id,
+        roleId: r?.id || '',
+        supId: linkedSup?.id || '',
+        orgPosId: pos?.id || '',
+        roleTitle: displayTitle,
+        baseRoleName: rName,
+        assigneeName: u.name || displayTitle,
+        assigneeUserId: u.id,
+        groupId: (grps && grps[0]) || linkedSup?.groupId || '',
+        groupName: grpLabel,
+        tasks,
+        hasCustomTasks: uCustom.length > 0 || supCustom.length > 0,
+        isSupervisor: rName.includes('مشرف') || perms.includes('section_receive'),
+      });
+    }
+
+    // 2. Include any evalSupervisors not yet linked to an active app user
     const deptTasks = (deptPos && Array.isArray(deptPos.dailyTasks) && deptPos.dailyTasks.length)
       ? deptPos.dailyTasks.filter(Boolean)
       : getDefaultTasksForOrgTitle('مشرف قسم');
-
-    const targets = [];
-    const activeSups = (state.evalSupervisors || []).filter((s) => s.active !== false);
-    if (activeSups.length) {
-      for (const s of activeSups) {
-        const customTasks = Array.isArray(s.dailyTasks) ? s.dailyTasks.filter(Boolean) : [];
-        targets.push({
-          key: `sup_${safeKey(s.id)}`,
-          supId: s.id,
-          orgPosId: deptPos ? deptPos.id : '',
-          roleTitle: deptPos ? deptPos.title : 'مشرف قسم',
-          assigneeName: s.name || 'مشرف قسم',
-          assigneeUserId: s.userId || s.id || '',
-          groupId: s.groupId || '',
-          groupName: s.groupName || 'صالة البيع',
-          tasks: customTasks.length ? customTasks : deptTasks,
-          hasCustomTasks: customTasks.length > 0,
-          isSupervisor: true,
-        });
-      }
-    } else if (deptPos) {
+    for (const s of activeSups) {
+      if (seenSupIds.has(s.id) || (s.userId && seenUserIds.has(s.userId))) continue;
+      const customTasks = Array.isArray(s.dailyTasks) ? s.dailyTasks.filter(Boolean) : [];
+      const grpLabel = s.groupName || 'صالة البيع';
       targets.push({
-        key: `pos_${safeKey(deptPos.id)}`,
-        orgPosId: deptPos.id,
-        roleTitle: deptPos.title,
-        assigneeName: '',
-        assigneeUserId: '',
-        groupId: deptPos.groupId || '',
-        groupName: deptPos.groupName || 'صالة البيع',
-        tasks: deptTasks,
+        key: `sup_${safeKey(s.id)}`,
+        supId: s.id,
+        orgPosId: deptPos ? deptPos.id : '',
+        roleTitle: s.groupName ? `مشرف قسم ${s.groupName}` : 'مشرف قسم',
+        baseRoleName: 'مشرف قسم',
+        assigneeName: s.name || 'مشرف قسم',
+        assigneeUserId: s.userId || s.id || '',
+        groupId: s.groupId || '',
+        groupName: grpLabel,
+        tasks: customTasks.length ? customTasks : deptTasks,
+        hasCustomTasks: customTasks.length > 0,
         isSupervisor: true,
       });
     }
 
+    // 3. Include remaining orgPositions with tasks (or key operational titles) not yet covered
     for (const p of positions) {
-      if (deptPos && p.id === deptPos.id) continue;
+      if (seenPosIds.has(p.id)) continue;
+      if (deptPos && p.id === deptPos.id && targets.some((x) => x.baseRoleName === 'مشرف قسم')) continue;
       const tasks = Array.isArray(p.dailyTasks) ? p.dailyTasks.filter(Boolean) : [];
       const isTopMgr = !p.parentId && String(p.title || '').includes('مدير') && !tasks.length;
       if (isTopMgr) continue;
@@ -11826,6 +12104,7 @@
         key: `pos_${safeKey(p.id)}`,
         orgPosId: p.id,
         roleTitle: p.title,
+        baseRoleName: p.title,
         assigneeName: lastRec ? lastRec.assigneeName : '',
         assigneeUserId: '',
         groupId: p.groupId || '',
@@ -11835,12 +12114,13 @@
       });
     }
 
-    if (!positions.length && !activeSups.length) {
+    if (!targets.length) {
       for (const fallbackTitle of ['مشرف الصالة', 'مشرف قسم', 'أمين المخازن', 'عمل التشفير اليومي']) {
         targets.push({
           key: `def_${safeKey(fallbackTitle)}`,
           orgPosId: '',
           roleTitle: fallbackTitle,
+          baseRoleName: fallbackTitle,
           assigneeName: '',
           assigneeUserId: '',
           groupId: '',
@@ -11985,6 +12265,7 @@
 
     body.innerHTML = `
       <datalist id="hm-user-list">${userSuggestions.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+      ${buildHallCoachBannerHTML()}
 
       <div class="panel" style="margin-bottom:12px">
         <div class="panel-body" style="padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
@@ -12029,7 +12310,7 @@
           const pct = allMarked ? calcChecksPct(dr.checks) : (dr.savedAt ? calcChecksPct(dr.checks) : null);
           const cardCls = pct === null ? '' : (pct >= 85 ? 'is-good' : (pct >= 60 ? 'is-warn' : 'is-bad'));
           return `
-            <div class="hm-card ${cardCls}" data-hm-card="${ti}">
+            <div class="hm-card ${cardCls}" data-hm-card="${ti}" data-hm-key="${esc(t.key)}">
               <div class="hm-card-head">
                 <div style="flex:1;min-width:200px">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -12112,6 +12393,7 @@
       </div>
     `;
 
+    bindHallCoachBanner(body, rerender);
     body.querySelector('#hm-date').onchange = (e) => {
       hallMonitorState.date = e.target.value || todayISO();
       rerender();
@@ -12589,14 +12871,22 @@
     if (!target) return;
     const root = document.getElementById('modal-root');
     if (!root) return;
+    const userObj = target.userId ? (state.users || []).find((u) => u.id === target.userId) : null;
+    const roleObj = target.roleId ? (state.roles || []).find((r) => r.id === target.roleId) : null;
     const supObj = target.supId ? (state.evalSupervisors || []).find((s) => s.id === target.supId) : null;
-    const canScope = Boolean(supObj);
-    let scope = (supObj && Array.isArray(supObj.dailyTasks) && supObj.dailyTasks.length) ? 'sup' : 'role';
+    const hasPersonalEntity = Boolean(userObj || supObj);
+    const canScope = hasPersonalEntity && !target.isRoleOnly;
+    const hasPersonalCustom = Boolean(
+      (userObj && Array.isArray(userObj.dailyTasks) && userObj.dailyTasks.length)
+      || (supObj && Array.isArray(supObj.dailyTasks) && supObj.dailyTasks.length)
+    );
+    let scope = target.isRoleOnly ? 'role' : (hasPersonalEntity ? (hasPersonalCustom ? 'person' : 'role') : 'role');
     let list = (target.tasks || []).slice();
     const close = () => { root.innerHTML = ''; };
 
     const draw = () => {
-      const supLabel = supObj ? (supObj.name || 'المشرف') : '';
+      const personLabel = userObj?.name || supObj?.name || target.assigneeName || 'المستخدم';
+      const roleLabel = roleObj?.name || target.baseRoleName || target.roleTitle || 'الوظيفة';
       root.innerHTML = `
         <div class="modal-backdrop" id="tm-bg">
           <div class="modal dm-modal-box" style="max-width:560px;width:100%">
@@ -12610,8 +12900,8 @@
             <div class="modal-body">
               ${canScope ? `
                 <div class="tm-scope-bar">
-                  <button type="button" class="btn btn-sm ${scope === 'role' ? 'btn-primary' : 'btn-outline'}" id="tm-scope-role">لكل مشرفي الأقسام</button>
-                  <button type="button" class="btn btn-sm ${scope === 'sup' ? 'btn-primary' : 'btn-outline'}" id="tm-scope-sup">لـ «${esc(supLabel)}» فقط</button>
+                  <button type="button" class="btn btn-sm ${scope === 'role' ? 'btn-primary' : 'btn-outline'}" id="tm-scope-role">لكل أصحاب وظيفة «${esc(roleLabel)}»</button>
+                  <button type="button" class="btn btn-sm ${scope === 'person' ? 'btn-primary' : 'btn-outline'}" id="tm-scope-person">لـ «${esc(personLabel)}» فقط</button>
                 </div>` : ''}
               <div class="tm-list" id="tm-list">
                 ${list.length === 0
@@ -12629,8 +12919,8 @@
                 <input type="text" id="tm-new-inp" class="form-control" placeholder="اكتب مهمة جديدة ثم اضغط + إضافة..." />
                 <button type="button" class="btn btn-success btn-sm" id="tm-add-btn">+ إضافة</button>
               </div>
-              ${canScope && scope === 'sup' && supObj && Array.isArray(supObj.dailyTasks) && supObj.dailyTasks.length
-                ? `<div style="margin-top:8px"><button type="button" class="btn btn-outline btn-xs" id="tm-reset-shared">↩ الرجوع إلى المهام المشتركة لكل مشرفي الأقسام</button></div>`
+              ${canScope && scope === 'person' && hasPersonalCustom
+                ? `<div style="margin-top:8px"><button type="button" class="btn btn-outline btn-xs" id="tm-reset-shared">↩ الرجوع إلى المهام المشتركة للوظيفة</button></div>`
                 : ''}
             </div>
             <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
@@ -12645,9 +12935,9 @@
       root.querySelector('#tm-cancel').onclick = close;
 
       const sRole = root.querySelector('#tm-scope-role');
-      const sSup = root.querySelector('#tm-scope-sup');
+      const sPer = root.querySelector('#tm-scope-person');
       if (sRole) sRole.onclick = () => { scope = 'role'; draw(); };
-      if (sSup) sSup.onclick = () => { scope = 'sup'; draw(); };
+      if (sPer) sPer.onclick = () => { scope = 'person'; draw(); };
 
       root.querySelectorAll('[data-tm-inp]').forEach((inp) => {
         inp.oninput = () => { list[Number(inp.dataset.tmInp)] = inp.value; };
@@ -12690,14 +12980,15 @@
       };
 
       const resetBtn = root.querySelector('#tm-reset-shared');
-      if (resetBtn && supObj) resetBtn.onclick = async () => {
-        supObj.dailyTasks = [];
-        supObj.updatedAt = new Date().toISOString();
+      if (resetBtn) resetBtn.onclick = async () => {
+        const now = new Date().toISOString();
+        if (userObj) { userObj.dailyTasks = []; userObj.updatedAt = now; }
+        if (supObj) { supObj.dailyTasks = []; supObj.updatedAt = now; }
         delete hmCardDrafts[`${selDate}__${target.key}`];
-        queueOp(`إرجاع مهام المشرف إلى المشتركة: ${supObj.name}`);
+        queueOp(`إرجاع مهام ${personLabel} إلى المهام المشتركة`);
         await persistState();
         close();
-        toast(`تم إرجاع مهام «${supObj.name}» إلى المهام المشتركة ✓`, 'success');
+        toast(`تم إرجاع مهام «${personLabel}» إلى المهام المشتركة ✓`, 'success');
         if (typeof onDone === 'function') onDone();
       };
 
@@ -12708,37 +12999,44 @@
         if (!cleaned.length) return toast('أضف مهمة واحدة على الأقل قبل الحفظ', 'warning');
         const now = new Date().toISOString();
 
-        if (canScope && scope === 'sup' && supObj) {
-          supObj.dailyTasks = cleaned;
-          supObj.updatedAt = now;
+        if (canScope && scope === 'person') {
+          if (userObj) { userObj.dailyTasks = cleaned; userObj.updatedAt = now; }
+          if (supObj) { supObj.dailyTasks = cleaned; supObj.updatedAt = now; }
           delete hmCardDrafts[`${selDate}__${target.key}`];
-          queueOp(`تحديث مهام المشرف الخاصة: ${supObj.name} (${cleaned.length})`);
+          queueOp(`تحديث مهام ${personLabel} الخاصة (${cleaned.length})`);
         } else {
-          let pos = target.orgPosId ? state.orgPositions.find((p) => p.id === target.orgPosId) : null;
-          if (!pos) pos = state.orgPositions.find((p) => String(p.title || '').trim() === String(target.roleTitle || '').trim());
-          if (pos) {
-            pos.dailyTasks = cleaned;
-            pos.updatedAt = now;
-          } else {
-            state.orgPositions.push({
-              id: uid('org'),
-              title: target.roleTitle || 'مشرف قسم',
-              groupId: target.groupId || '',
-              groupName: target.groupName || 'صالة البيع',
-              parentId: '',
-              headcount: 1,
-              description: `المهام اليومية لمنصب ${target.roleTitle || 'مشرف قسم'}`,
-              dailyTasks: cleaned,
-              order: state.orgPositions.length + 1,
-              createdAt: now,
-              updatedAt: now,
-            });
+          if (roleObj) {
+            roleObj.dailyTasks = cleaned;
+            roleObj.updatedAt = now;
           }
-          // Refresh cached drafts for all cards sharing this role on selected date
+          if (target.orgPosId) {
+            const pos = state.orgPositions.find((p) => p.id === target.orgPosId);
+            if (pos) { pos.dailyTasks = cleaned; pos.updatedAt = now; }
+          } else if (!roleObj) {
+            let pos = state.orgPositions.find((p) => String(p.title || '').trim() === String(roleLabel).trim());
+            if (pos) {
+              pos.dailyTasks = cleaned;
+              pos.updatedAt = now;
+            } else {
+              state.orgPositions.push({
+                id: uid('org'),
+                title: roleLabel,
+                groupId: target.groupId || '',
+                groupName: target.groupName || 'صالة البيع',
+                parentId: '',
+                headcount: 1,
+                description: `المهام اليومية لمنصب ${roleLabel}`,
+                dailyTasks: cleaned,
+                order: state.orgPositions.length + 1,
+                createdAt: now,
+                updatedAt: now,
+              });
+            }
+          }
           Object.keys(hmCardDrafts).forEach((k) => {
             if (k.startsWith(`${selDate}__`)) delete hmCardDrafts[k];
           });
-          queueOp(`تحديث المهام اليومية لمنصب: ${target.roleTitle} (${cleaned.length})`);
+          queueOp(`تحديث المهام اليومية لوظيفة: ${roleLabel} (${cleaned.length})`);
         }
         await persistState();
         close();
@@ -13104,6 +13402,763 @@
           <thead><tr><th>#</th><th>التاريخ</th><th>الاسم</th><th>القسم</th><th>التصنيف</th><th>الاقتراح</th><th>الحالة</th><th>رد الإدارة</th></tr></thead>
           <tbody>${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.date || '')}</td><td><strong>${esc(r.senderName || '')}</strong></td><td>${esc(r.groupName || '')}</td><td>${esc(r.type || '')}</td><td style="text-align:right">${esc(r.text || '')}</td><td>${esc(getSugStatusMeta(r.status).label)}</td><td style="text-align:right">${esc(r.adminReply || '—')}</td></tr>`).join('')}</tbody>
         </table>`, `اقتراحات الموظفين - ${todayISO()}`);
+    };
+  }
+
+  /* ==========================================================================
+     v65: التنبيهات الواضحة والمحفزة لمشرف الصالة + 16- عدة الصيانة وعهدتها
+     ========================================================================== */
+  function getTimeCheerText() {
+    const h = new Date().getHours();
+    if (h < 12) return 'صباح الإنجاز والتميّز 💪 بداية منظمة تصنع يوماً ناجحاً للمركز بالكامل!';
+    if (h < 17) return 'واصل المتابعة القوية 🚀 خطوة بسيطة منك الآن تمنع الأخطاء والتالف قبل حدوثها!';
+    return 'أحسنت في متابعة اليوم ⭐ لقطة سريعة قبل الإغلاق تضمن تسليماً مثالياً!';
+  }
+
+  function buildHallCoachReminders() {
+    const today = todayISO();
+    const targets = buildHallMonitorTargets();
+    const todayLogs = (state.dailyTaskLogs || []).filter((x) => String(x.date || '').slice(0, 10) === today);
+    const evaluatedKeys = new Set(todayLogs.map((x) => x.targetKey || x.id));
+    const list = [];
+
+    // 1. Un-evaluated departments / supervisors today
+    for (const t of targets) {
+      const done = evaluatedKeys.has(t.key) || todayLogs.some((x) => x.id === `dtl_${today}_${safeKey(t.key)}`);
+      if (!done) {
+        const who = t.assigneeName ? ` — ${t.assigneeName}` : '';
+        list.push({
+          id: `pend_${t.key}`,
+          msg: `هل تابعت ${t.roleTitle}${who} اليوم؟`,
+          cta: 'تقييم ومتابعة الآن ←',
+          view: 'hall-monitor',
+          hmTab: 'tasks',
+          focusKey: t.key,
+        });
+      }
+    }
+
+    // 2. Partial or missed tasks today
+    for (const lg of todayLogs) {
+      for (const ch of (lg.checks || [])) {
+        if (ch.status === 'missed' || ch.status === 'partial') {
+          const stLbl = ch.status === 'missed' ? 'لم تتم' : 'جزئية';
+          list.push({
+            id: `iss_${lg.id}_${safeKey(ch.task)}`,
+            msg: `هل تابعت مهمة «${ch.task}» في ${lg.roleTitle || 'القسم'} (${stLbl})؟`,
+            cta: 'مراجعة السبب ←',
+            view: 'hall-monitor',
+            hmTab: 'tasks',
+            focusKey: lg.targetKey || '',
+          });
+        }
+      }
+    }
+
+    // 3. Employees daily evaluations (11- تقييم الأداء)
+    const activeEmps = (state.evalEmployees || []).filter((e) => e.active !== false && getStaffStatusMeta(e).key === 'active');
+    if (activeEmps.length > 0 && hasPerm('eval_supervise')) {
+      const evaledToday = new Set((state.evaluations || []).filter((ev) => String(ev.date || '').slice(0, 10) === today).map((ev) => ev.employeeId));
+      const rem = activeEmps.filter((e) => !evaledToday.has(e.id)).length;
+      if (rem > 0) {
+        list.push({
+          id: 'eval_rem',
+          msg: `هل أنجز الموظفون مهامهم اليوم؟ تبقّى تقييم ${fmtNum(rem)} من أصل ${fmtNum(activeEmps.length)} موظف!`,
+          cta: 'فتح 11- تقييم الأداء ←',
+          view: 'eval-hub',
+        });
+      }
+    }
+
+    // 4. Daily coding check
+    const dcToday = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === today);
+    if (!dcToday.length && hasPerm('daily_coding')) {
+      list.push({
+        id: 'dc_rem',
+        msg: 'هل تم تسجيل إنجاز «14- تشفير اليومية» لهذا اليوم؟',
+        cta: 'متابعة التشفير ←',
+        view: 'daily-coding',
+      });
+    }
+
+    // 5. Today's damaged goods
+    const dmgToday = (state.damagedItems || []).filter((x) => String(x.date || '').slice(0, 10) === today);
+    if (dmgToday.length > 0 && hasPerm('damaged_items')) {
+      const pcs = dmgToday.reduce((s, x) => s + Number(x.qty || 0), 0);
+      list.push({
+        id: 'dmg_rem',
+        msg: `تم تسجيل ${fmtNum(pcs)} قطعة تالفة اليوم — هل راجعت الصور والأسباب؟`,
+        cta: 'مراجعة التوالف ←',
+        view: 'hall-monitor',
+        hmTab: 'damages',
+      });
+    }
+
+    // 6. Maintenance tools currently checked out
+    const outTools = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out');
+    if (outTools.length > 0 && hasPerm('maintenance_tools')) {
+      list.push({
+        id: 'tools_out',
+        msg: `يوجد ${fmtNum(outTools.length)} من عُدد الصيانة خارج المخزن (عهدة) — هل تم إرجاعها؟`,
+        cta: 'متابعة عدة الصيانة ←',
+        view: 'maintenance-tools',
+      });
+    }
+
+    // 7. New suggestions
+    const newSug = (state.suggestions || []).filter((x) => (x.status || 'new') === 'new').length;
+    if (newSug > 0) {
+      list.push({
+        id: 'sug_new',
+        msg: `يوجد ${fmtNum(newSug)} اقتراح جديد من الموظفين والمشرفين — هل راجعتها؟`,
+        cta: 'عرض الاقتراحات ←',
+        view: 'hall-monitor',
+        hmTab: 'suggestions',
+      });
+    }
+
+    return list;
+  }
+
+  function buildHallCoachBannerHTML() {
+    if (!hasPerm('tasks_monitor')) return '';
+    const list = buildHallCoachReminders();
+    if (!list.length) {
+      return `
+        <div class="hm-coach-banner is-done">
+          <div class="hm-coach-top">
+            <span class="hm-coach-kicker">🏆 إنجاز ممتاز اليوم</span>
+            <span class="badge badge-success">كل المتابعات مكتملة ✓</span>
+          </div>
+          <div class="hm-coach-msg">عمل رائع يا بطل! تمت متابعة جميع الأقسام والمهام اليوم بنجاح — واصل هذا التميّز!</div>
+          <div class="hm-coach-cheer">${esc(getTimeCheerText())}</div>
+        </div>`;
+    }
+    const idx = Math.abs(hmCoachState.idx || 0) % list.length;
+    const cur = list[idx];
+    return `
+      <div class="hm-coach-banner" id="hm-coach-banner">
+        <div class="hm-coach-top">
+          <span class="hm-coach-kicker">🔔 تذكير لمشرف الصالة (${fmtNum(idx + 1)} من ${fmtNum(list.length)})</span>
+          <span class="badge badge-warning">متابعة نشطة</span>
+        </div>
+        <div class="hm-coach-msg">${esc(cur.msg)}</div>
+        <div class="hm-coach-cheer">${esc(getTimeCheerText())}</div>
+        <div class="hm-coach-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-coach-go="${idx}">${esc(cur.cta)}</button>
+          ${list.length > 1 ? `
+            <button type="button" class="btn btn-outline btn-xs" id="hm-coach-next">التالي ‹</button>
+            <button type="button" class="btn btn-outline btn-xs" id="hm-coach-toggle">${hmCoachState.expanded ? 'إخفاء القائمة' : `عرض الكل (${fmtNum(list.length)})`}</button>` : ''}
+        </div>
+        ${hmCoachState.expanded && list.length > 1 ? `
+          <div class="hm-coach-all">
+            ${list.map((it, i) => `
+              <div class="hm-coach-all-row">
+                <span style="flex:1;min-width:180px">${i + 1}. ${esc(it.msg)}</span>
+                <button type="button" class="btn btn-outline btn-xs" data-coach-go="${i}">${esc(it.cta)}</button>
+              </div>`).join('')}
+          </div>` : ''}
+      </div>`;
+  }
+
+  function bindHallCoachBanner(root, onRerender) {
+    const banner = root.querySelector('#hm-coach-banner');
+    if (!banner) return;
+    const list = buildHallCoachReminders();
+    const nxt = banner.querySelector('#hm-coach-next');
+    if (nxt) nxt.onclick = () => {
+      hmCoachState.idx = ((hmCoachState.idx || 0) + 1) % Math.max(1, list.length);
+      if (typeof onRerender === 'function') onRerender();
+    };
+    const tog = banner.querySelector('#hm-coach-toggle');
+    if (tog) tog.onclick = () => {
+      hmCoachState.expanded = !hmCoachState.expanded;
+      if (typeof onRerender === 'function') onRerender();
+    };
+    banner.querySelectorAll('[data-coach-go]').forEach((b) => {
+      b.onclick = () => {
+        const it = list[Number(b.dataset.coachGo)];
+        if (!it) return;
+        if (it.hmTab) hallMonitorState.tab = it.hmTab;
+        if (activeView !== it.view) {
+          go(it.view);
+        } else if (typeof onRerender === 'function') {
+          onRerender();
+        }
+        if (it.focusKey) {
+          setTimeout(() => {
+            const el = document.querySelector(`[data-hm-key="${it.focusKey}"]`);
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 120);
+        }
+      };
+    });
+  }
+
+  /* ---------- 16- عدة الصيانة وعهدتها ---------- */
+  function getToolStatusMeta(key) {
+    return TOOL_STATUSES.find((s) => s.key === key) || TOOL_STATUSES[0];
+  }
+
+  function openMaintToolEditModal(toolId, onDone) {
+    const tool = state.maintenanceTools.find((x) => x.id === toolId);
+    if (!tool) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    let draftPhoto = tool.photo || '';
+    const close = () => { root.innerHTML = ''; };
+    root.innerHTML = `
+      <div class="modal-backdrop" id="mte-bg">
+        <div class="modal dm-modal-box" style="max-width:480px;width:100%">
+          <div class="modal-header">
+            <h3 class="modal-title">✎ تعديل صنف عدة الصيانة</h3>
+            <button type="button" class="btn btn-outline btn-xs" id="mte-close">إغلاق</button>
+          </div>
+          <form id="mte-form">
+            <div class="modal-body">
+              <div class="form-grid-2">
+                <div class="input-group form-full"><label>اسم قطعة/صنف العدة *</label><input id="mte-name" class="form-control" value="${esc(tool.name || '')}" required /></div>
+                <div class="input-group"><label>الرمز / الرقم (اختياري)</label><input id="mte-code" class="form-control tabular" value="${esc(tool.code || '')}" /></div>
+                <div class="input-group"><label>الحالة الحالية *</label><select id="mte-status" class="form-control">${TOOL_STATUSES.map((s) => `<option value="${esc(s.key)}" ${tool.status === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></div>
+                <div class="input-group form-full">
+                  <label>صورة الصنف *</label>
+                  <input type="file" id="mte-file" accept="image/*" capture="environment" class="form-control" />
+                  ${draftPhoto ? `<div class="dmg-preview-box" style="margin-top:6px"><img src="${esc(draftPhoto)}" alt="صورة العدة" /><span class="muted" style="font-size:12px">الصورة مرفقة ✓</span></div>` : ''}
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn btn-outline" id="mte-cancel">إلغاء</button>
+              <button type="submit" class="btn btn-primary">حفظ التعديل</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    root.querySelector('#mte-bg').onclick = (e) => { if (e.target.id === 'mte-bg') close(); };
+    root.querySelector('#mte-close').onclick = close;
+    root.querySelector('#mte-cancel').onclick = close;
+    root.querySelector('#mte-file').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        draftPhoto = await compressImg(f, 700, 0.72);
+        const img = root.querySelector('.dmg-preview-box img');
+        if (img) img.src = draftPhoto;
+      } catch { toast('تعذر قراءة الصورة', 'danger'); }
+    };
+    root.querySelector('#mte-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = root.querySelector('#mte-name').value.trim();
+      if (!name) return toast('أدخل اسم صنف العدة', 'warning');
+      if (!draftPhoto) return toast('صورة الصنف إجبارية', 'warning');
+      tool.name = name;
+      tool.code = root.querySelector('#mte-code').value.trim();
+      tool.status = root.querySelector('#mte-status').value;
+      tool.photo = draftPhoto;
+      tool.updatedAt = new Date().toISOString();
+      queueOp(`تعديل صنف عدة صيانة: ${name}`);
+      await persistState();
+      close();
+      toast('تم تعديل الصنف بنجاح ✓', 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function openMaintCheckoutModal(toolId, onDone) {
+    const tool = state.maintenanceTools.find((x) => x.id === toolId);
+    if (!tool) return;
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const suggestions = [...new Set([
+      ...(state.users || []).filter((u) => u.active !== false).map((u) => u.name),
+      ...(state.evalEmployees || []).map((e) => e.name),
+      ...(state.maintenanceLogs || []).map((l) => l.borrowerName),
+    ].map((x) => String(x || '').trim()).filter(Boolean))];
+    const close = () => { root.innerHTML = ''; };
+    root.innerHTML = `
+      <div class="modal-backdrop" id="mco-bg">
+        <div class="modal dm-modal-box" style="max-width:480px;width:100%">
+          <div class="modal-header">
+            <div>
+              <h3 class="modal-title">📤 تسليم عهدة عدة الصيانة</h3>
+              <div class="muted" style="font-size:12px">${esc(tool.name)}${tool.code ? ` (${esc(tool.code)})` : ''}</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" id="mco-close">إغلاق</button>
+          </div>
+          <form id="mco-form">
+            <div class="modal-body">
+              <div class="form-grid-2">
+                <div class="input-group form-full">
+                  <label for="mco-borrower">اسم المستلم (موظف أو محل) *</label>
+                  <input id="mco-borrower" list="mco-blist" class="form-control" placeholder="اكتب اسم الموظف أو المحل..." required />
+                  <datalist id="mco-blist">${suggestions.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>
+                </div>
+                <div class="input-group">
+                  <label for="mco-btype">نوع المستلم</label>
+                  <select id="mco-btype" class="form-control">
+                    <option value="employee">موظف</option>
+                    <option value="shop">محل / خارجي</option>
+                  </select>
+                </div>
+                <div class="input-group">
+                  <label for="mco-date">تاريخ التسليم *</label>
+                  <input id="mco-date" type="date" class="form-control tabular" value="${esc(todayISO())}" required />
+                </div>
+                <div class="input-group form-full">
+                  <label for="mco-cond">حالة القطعة عند التسليم</label>
+                  <select id="mco-cond" class="form-control">
+                    ${TOOL_STATUSES.map((s) => `<option value="${esc(s.key)}" ${tool.status === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="input-group form-full">
+                  <label for="mco-note">ملاحظة / غرض الاستخدام (اختياري)</label>
+                  <input id="mco-note" class="form-control" placeholder="مثال: إصلاح باب المخزن..." />
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn btn-outline" id="mco-cancel">إلغاء</button>
+              <button type="submit" class="btn btn-primary">تأكيد تسليم العهدة</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    root.querySelector('#mco-bg').onclick = (e) => { if (e.target.id === 'mco-bg') close(); };
+    root.querySelector('#mco-close').onclick = close;
+    root.querySelector('#mco-cancel').onclick = close;
+    root.querySelector('#mco-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const borrower = root.querySelector('#mco-borrower').value.trim();
+      if (!borrower) return toast('أدخل اسم الموظف أو المحل المستلم', 'warning');
+      const now = new Date().toISOString();
+      const logId = uid('mlg');
+      const condOut = root.querySelector('#mco-cond').value;
+      const bType = root.querySelector('#mco-btype').value;
+      const outDate = root.querySelector('#mco-date').value || todayISO();
+      const note = root.querySelector('#mco-note').value.trim();
+      state.maintenanceLogs.unshift({
+        id: logId,
+        toolId: tool.id,
+        toolName: tool.name,
+        toolCode: tool.code || '',
+        borrowerName: borrower,
+        borrowerType: bType,
+        outDate,
+        condOut,
+        noteOut: note,
+        issuedByName: currentUser?.name || '',
+        status: 'open',
+        returnDate: '',
+        condIn: '',
+        noteIn: '',
+        returnedByName: '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      tool.custodyState = 'out';
+      tool.activeLogId = logId;
+      tool.currentHolder = borrower;
+      tool.currentHolderType = bType;
+      tool.outDate = outDate;
+      tool.status = condOut;
+      tool.updatedAt = now;
+      queueOp(`تسليم عهدة صيانة: ${tool.name} إلى ${borrower}`);
+      await persistState();
+      close();
+      toast(`تم قيد «${tool.name}» عهدة على «${borrower}» ✓`, 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function openMaintReturnModal(toolId, onDone) {
+    const tool = state.maintenanceTools.find((x) => x.id === toolId);
+    if (!tool) return;
+    const log = state.maintenanceLogs.find((l) => l.id === tool.activeLogId)
+      || state.maintenanceLogs.find((l) => l.toolId === tool.id && l.status === 'open');
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    const close = () => { root.innerHTML = ''; };
+    root.innerHTML = `
+      <div class="modal-backdrop" id="mrt-bg">
+        <div class="modal dm-modal-box" style="max-width:480px;width:100%">
+          <div class="modal-header">
+            <div>
+              <h3 class="modal-title">📥 اعتماد تم إرجاع العهدة</h3>
+              <div class="muted" style="font-size:12px">${esc(tool.name)} · عند: <strong>${esc(tool.currentHolder || log?.borrowerName || '—')}</strong></div>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" id="mrt-close">إغلاق</button>
+          </div>
+          <form id="mrt-form">
+            <div class="modal-body">
+              <div class="form-grid-2">
+                <div class="input-group">
+                  <label for="mrt-date">تاريخ الإرجاع *</label>
+                  <input id="mrt-date" type="date" class="form-control tabular" value="${esc(todayISO())}" required />
+                </div>
+                <div class="input-group">
+                  <label for="mrt-cond">حالة القطعة عند الإرجاع *</label>
+                  <select id="mrt-cond" class="form-control">
+                    ${TOOL_STATUSES.map((s) => `<option value="${esc(s.key)}" ${tool.status === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="input-group form-full">
+                  <label for="mrt-note">ملاحظة عند الاستلام (اختياري)</label>
+                  <input id="mrt-note" class="form-control" placeholder="مثال: سليمة وكاملة، أو تحتاج شحن/قطعة..." />
+                </div>
+              </div>
+            </div>
+            <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn btn-outline" id="mrt-cancel">إلغاء</button>
+              <button type="submit" class="btn btn-success">✓ اعتماد تم إرجاع العهدة</button>
+            </div>
+          </form>
+        </div>
+      </div>`;
+    root.querySelector('#mrt-bg').onclick = (e) => { if (e.target.id === 'mrt-bg') close(); };
+    root.querySelector('#mrt-close').onclick = close;
+    root.querySelector('#mrt-cancel').onclick = close;
+    root.querySelector('#mrt-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const now = new Date().toISOString();
+      const retDate = root.querySelector('#mrt-date').value || todayISO();
+      const condIn = root.querySelector('#mrt-cond').value;
+      const noteIn = root.querySelector('#mrt-note').value.trim();
+      if (log) {
+        log.status = 'returned';
+        log.returnDate = retDate;
+        log.condIn = condIn;
+        log.noteIn = noteIn;
+        log.returnedByName = currentUser?.name || '';
+        log.updatedAt = now;
+      }
+      tool.custodyState = 'available';
+      tool.activeLogId = '';
+      tool.currentHolder = '';
+      tool.currentHolderType = '';
+      tool.outDate = '';
+      tool.status = condIn;
+      tool.updatedAt = now;
+      queueOp(`اعتماد إرجاع عهدة صيانة: ${tool.name}`);
+      await persistState();
+      close();
+      toast(`تم اعتماد إرجاع «${tool.name}» بنجاح ✓`, 'success');
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function renderMaintenanceTools(mc) {
+    if (!hasPerm('maintenance_tools')) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى شاشة «16- عدة الصيانة».</div>`;
+      return;
+    }
+    ensureAdminSystemState();
+    const outCnt = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out').length;
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">16- عدة الصيانة وعهدتها</h3>
+            <div class="muted" style="font-size:12px">تسجيل أصناف العدة بصورها وحالتها · قيد العهدة على الموظف أو المحل · اعتماد إرجاع العهدة</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="mt-home-btn">← الرئيسية</button>
+        </div>
+        <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
+          <div class="sub-tabs" style="margin:0">
+            <button type="button" class="sub-tab-btn ${maintState.tab === 'tools' ? 'active' : ''}" data-mt-tab="tools">أصناف العدة والحالة (${fmtNum(state.maintenanceTools.length)})</button>
+            <button type="button" class="sub-tab-btn ${maintState.tab === 'logs' ? 'active' : ''}" data-mt-tab="logs">سجل العهد والإرجاع${outCnt ? ` (${fmtNum(outCnt)} مفتوحة)` : ''}</button>
+          </div>
+        </div>
+      </div>
+      <div id="mt-body"></div>
+    `;
+    mc.querySelector('#mt-home-btn').onclick = () => go('home');
+    mc.querySelectorAll('[data-mt-tab]').forEach((b) => {
+      b.onclick = () => { maintState.tab = b.dataset.mtTab; renderMaintenanceTools(mc); };
+    });
+    const body = mc.querySelector('#mt-body');
+    const rerender = () => renderMaintenanceTools(mc);
+    if (maintState.tab === 'logs') return renderMaintLogsTab(body, rerender);
+    return renderMaintToolsListTab(body, rerender);
+  }
+
+  function renderMaintToolsListTab(body, rerender) {
+    const tools = (state.maintenanceTools || []).slice();
+    const outCnt = tools.filter((t) => t.custodyState === 'out').length;
+    const availCnt = tools.length - outCnt;
+    const repairCnt = tools.filter((t) => t.status === 'needs_repair' || t.status === 'broken').length;
+
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">+ إضافة صنف عدة صيانة جديد</h3>
+          <span class="badge badge-info">مع صورة وحالة الصنف</span>
+        </div>
+        <div class="panel-body">
+          <form id="mt-add-form">
+            <div class="form-grid-3">
+              <div class="input-group">
+                <label for="mt-name">اسم قطعة / صنف العدة *</label>
+                <input id="mt-name" class="form-control" placeholder="مثال: دريل كهربائي / سلم / مفكات" value="${esc(maintToolDraft.name)}" required />
+              </div>
+              <div class="input-group">
+                <label for="mt-code">الرمز / الرقم (اختياري)</label>
+                <input id="mt-code" class="form-control tabular" placeholder="مثال: T-01" value="${esc(maintToolDraft.code)}" />
+              </div>
+              <div class="input-group">
+                <label for="mt-status">الحالة الحالية *</label>
+                <select id="mt-status" class="form-control">
+                  ${TOOL_STATUSES.map((s) => `<option value="${esc(s.key)}" ${maintToolDraft.status === s.key ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="input-group form-full">
+                <label for="mt-photo">صورة الصنف (إجبارية) *</label>
+                <input id="mt-photo" type="file" accept="image/*" capture="environment" class="form-control" />
+                <div id="mt-preview-host" style="margin-top:6px">
+                  ${maintToolDraft.photo ? `<div class="dmg-preview-box"><img src="${esc(maintToolDraft.photo)}" alt="معاينة العدة" /><div style="flex:1"><strong style="font-size:12.5px;color:#047857">تم إرفاق صورة العدة ✓</strong></div><button type="button" class="btn btn-danger-outline btn-xs" id="mt-rm-photo">حذف</button></div>` : `<div class="muted" style="font-size:12px">التقط صورة واضحة لقطعة العدة لتمييزها عند التسليم والاستلام.</div>`}
+                </div>
+              </div>
+              <div class="input-group">
+                <button type="submit" class="btn btn-primary" style="height:44px">+ حفظ الصنف</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="adm-kpi-grid">
+        <div class="adm-kpi-card info" style="cursor:default"><small>إجمالي أصناف العدة</small><strong class="tabular">${fmtNum(tools.length)}</strong><span>مسجلة بالصور</span></div>
+        <div class="adm-kpi-card good" style="cursor:default"><small>متوفرة بالمخزن</small><strong class="tabular">${fmtNum(availCnt)}</strong><span>جاهزة للتسليم</span></div>
+        <div class="adm-kpi-card ${outCnt ? 'warn' : ''}" style="cursor:default"><small>خارجية / عهدة حالياً</small><strong class="tabular">${fmtNum(outCnt)}</strong><span>عند موظفين أو محلات</span></div>
+        <div class="adm-kpi-card ${repairCnt ? 'warn' : ''}" style="cursor:default"><small>تحتاج صيانة / تالفة</small><strong class="tabular">${fmtNum(repairCnt)}</strong><span>متابعة الحالة</span></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">قائمة العُدد وحالتها الحالية</h3>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <div class="inv-view-toggle">
+              <button type="button" class="${maintState.filter === 'all' ? 'active' : ''}" data-mt-flt="all">الكل</button>
+              <button type="button" class="${maintState.filter === 'available' ? 'active' : ''}" data-mt-flt="available">متوفرة</button>
+              <button type="button" class="${maintState.filter === 'out' ? 'active' : ''}" data-mt-flt="out">عهدة الآن</button>
+            </div>
+          </div>
+        </div>
+        <div class="panel-body">
+          <input id="mt-search" class="form-control" style="margin-bottom:12px" placeholder="بحث باسم العدة أو الرمز أو اسم المستلم..." value="${esc(maintState.q)}" />
+          <div id="mt-grid-host"></div>
+        </div>
+      </div>
+    `;
+
+    const drawGrid = () => {
+      const host = body.querySelector('#mt-grid-host');
+      const q = (maintState.q || '').trim().toLowerCase();
+      const rows = tools.filter((t) => {
+        if (maintState.filter === 'available' && t.custodyState === 'out') return false;
+        if (maintState.filter === 'out' && t.custodyState !== 'out') return false;
+        if (q) {
+          const hay = `${t.name || ''} ${t.code || ''} ${t.currentHolder || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      const gallery = rows.map((t) => ({ src: t.photo, cap: `${t.name}${t.code ? ` (${t.code})` : ''} — ${getToolStatusMeta(t.status).label}` })).filter((g) => g.src);
+      host.innerHTML = !rows.length
+        ? `<div class="empty-state">لا توجد أصناف عدة مطابقة حالياً.</div>`
+        : `<div class="tool-grid">
+            ${rows.map((t) => {
+              const sm = getToolStatusMeta(t.status);
+              const isOut = t.custodyState === 'out';
+              return `
+                <div class="tool-card ${isOut ? 'is-out' : ''}">
+                  <div class="dmg-photo-wrap" data-mt-zoom="${esc(t.id)}">
+                    ${t.photo ? `<img src="${esc(t.photo)}" alt="${esc(t.name)}" loading="lazy" />` : ''}
+                    <span class="dmg-qty-pill" style="background:${isOut ? 'rgba(217,119,6,0.95)' : 'rgba(5,150,105,0.92)'}">${isOut ? 'عهدة خارجية' : 'متوفرة ✓'}</span>
+                  </div>
+                  <div class="dmg-body">
+                    <div class="dmg-meta">
+                      <strong style="font-size:15px">${esc(t.name)}</strong>
+                      ${t.code ? `<span class="badge badge-neutral tabular">${esc(t.code)}</span>` : ''}
+                    </div>
+                    <div><span class="badge ${sm.cls}">${esc(sm.label)}</span></div>
+                    <div class="tool-custody-bar ${isOut ? 'out' : ''}">
+                      ${isOut
+                        ? `عند ${t.currentHolderType === 'shop' ? 'محل' : 'الموظف'}: <strong>${esc(t.currentHolder || '—')}</strong><div style="font-size:11px;margin-top:2px">تاريخ التسليم: ${esc(t.outDate || '—')}</div>`
+                        : 'موجودة داخل المخزن وجاهزة للاستخدام ✓'}
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:6px">
+                      ${isOut
+                        ? `<button type="button" class="btn btn-success btn-sm" style="flex:1" data-mt-return="${esc(t.id)}">📥 اعتماد إرجاع العهدة</button>`
+                        : `<button type="button" class="btn btn-primary btn-sm" style="flex:1" data-mt-out="${esc(t.id)}">📤 تسليم عهدة</button>`}
+                      <button type="button" class="btn btn-outline btn-xs" data-mt-edit="${esc(t.id)}">✎</button>
+                      <button type="button" class="btn btn-danger-outline btn-xs" data-mt-del="${esc(t.id)}">🗑</button>
+                    </div>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>`;
+
+      host.querySelectorAll('[data-mt-zoom]').forEach((el) => {
+        el.onclick = () => {
+          const rec = rows.find((x) => x.id === el.dataset.mtZoom);
+          if (!rec || !rec.photo) return;
+          const idx = gallery.findIndex((g) => g.src === rec.photo);
+          zoom(rec.photo, `${rec.name} — ${getToolStatusMeta(rec.status).label}`, gallery, Math.max(0, idx));
+        };
+      });
+      host.querySelectorAll('[data-mt-out]').forEach((b) => { b.onclick = () => openMaintCheckoutModal(b.dataset.mtOut, rerender); });
+      host.querySelectorAll('[data-mt-return]').forEach((b) => { b.onclick = () => openMaintReturnModal(b.dataset.mtReturn, rerender); });
+      host.querySelectorAll('[data-mt-edit]').forEach((b) => { b.onclick = () => openMaintToolEditModal(b.dataset.mtEdit, rerender); });
+      host.querySelectorAll('[data-mt-del]').forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.mtDel;
+          const rec = state.maintenanceTools.find((x) => x.id === id);
+          if (!rec || !confirm(`هل تريد حذف صنف العدة «${rec.name}»؟`)) return;
+          if (!state.deletedMaintToolIds.includes(id)) state.deletedMaintToolIds.push(id);
+          state.maintenanceTools = state.maintenanceTools.filter((x) => x.id !== id);
+          queueOp(`حذف صنف عدة صيانة: ${rec.name}`);
+          await persistState();
+          toast('تم حذف الصنف', 'warning');
+          rerender();
+        };
+      });
+    };
+
+    drawGrid();
+    body.querySelector('#mt-name').oninput = (e) => { maintToolDraft.name = e.target.value; };
+    body.querySelector('#mt-code').oninput = (e) => { maintToolDraft.code = e.target.value; };
+    body.querySelector('#mt-status').onchange = (e) => { maintToolDraft.status = e.target.value; };
+    body.querySelector('#mt-search').oninput = (e) => { maintState.q = e.target.value; drawGrid(); };
+    body.querySelectorAll('[data-mt-flt]').forEach((b) => {
+      b.onclick = () => { maintState.filter = b.dataset.mtFlt; rerender(); };
+    });
+
+    const bindRm = () => {
+      const rm = body.querySelector('#mt-rm-photo');
+      if (rm) rm.onclick = () => {
+        maintToolDraft.photo = '';
+        body.querySelector('#mt-photo').value = '';
+        body.querySelector('#mt-preview-host').innerHTML = `<div class="muted" style="font-size:12px">التقط صورة واضحة لقطعة العدة لتمييزها عند التسليم والاستلام.</div>`;
+      };
+    };
+    bindRm();
+
+    body.querySelector('#mt-photo').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        maintToolDraft.photo = await compressImg(f, 700, 0.72);
+        body.querySelector('#mt-preview-host').innerHTML = `<div class="dmg-preview-box"><img src="${esc(maintToolDraft.photo)}" alt="معاينة العدة" /><div style="flex:1"><strong style="font-size:12.5px;color:#047857">تم إرفاق صورة العدة ✓</strong></div><button type="button" class="btn btn-danger-outline btn-xs" id="mt-rm-photo">حذف</button></div>`;
+        bindRm();
+      } catch { toast('تعذر قراءة الصورة', 'danger'); }
+    };
+
+    body.querySelector('#mt-add-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const name = (maintToolDraft.name || '').trim();
+      if (!name) { toast('أدخل اسم قطعة العدة', 'warning'); return body.querySelector('#mt-name').focus(); }
+      if (!maintToolDraft.photo) { toast('صورة الصنف إجبارية قبل الحفظ', 'warning'); return body.querySelector('#mt-photo').focus(); }
+      const now = new Date().toISOString();
+      state.maintenanceTools.unshift({
+        id: uid('tl'),
+        name,
+        code: (maintToolDraft.code || '').trim(),
+        status: maintToolDraft.status || 'excellent',
+        photo: maintToolDraft.photo,
+        custodyState: 'available',
+        activeLogId: '',
+        currentHolder: '',
+        currentHolderType: '',
+        outDate: '',
+        createdAt: now,
+        updatedAt: now,
+      });
+      maintToolDraft.name = '';
+      maintToolDraft.code = '';
+      maintToolDraft.status = 'excellent';
+      maintToolDraft.photo = '';
+      queueOp(`إضافة صنف عدة صيانة: ${name}`);
+      await persistState();
+      toast(`تمت إضافة «${name}» إلى عدة الصيانة ✓`, 'success');
+      rerender();
+    };
+  }
+
+  function renderMaintLogsTab(body, rerender) {
+    const logs = (state.maintenanceLogs || []).slice()
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    body.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title">سجل تسليم وإرجاع عهدة الصيانة</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="ml-print-btn">🖨 طباعة / PDF سجل العهد</button>
+        </div>
+        <div class="panel-body">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px">
+            <div class="inv-view-toggle">
+              <button type="button" class="${maintState.logFilter === 'all' ? 'active' : ''}" data-ml-flt="all">الكل</button>
+              <button type="button" class="${maintState.logFilter === 'open' ? 'active' : ''}" data-ml-flt="open">عهد مفتوحة</button>
+              <button type="button" class="${maintState.logFilter === 'returned' ? 'active' : ''}" data-ml-flt="returned">تم إرجاعها</button>
+            </div>
+            <input id="ml-search" class="form-control" style="flex:1;min-width:170px;height:36px" placeholder="بحث باسم العدة أو المستلم أو المحل..." value="${esc(maintState.logQ)}" />
+          </div>
+          <div id="ml-table-host"></div>
+        </div>
+      </div>
+    `;
+
+    const getFiltered = () => {
+      const q = (maintState.logQ || '').trim().toLowerCase();
+      return logs.filter((l) => {
+        if (maintState.logFilter === 'open' && l.status !== 'open') return false;
+        if (maintState.logFilter === 'returned' && l.status !== 'returned') return false;
+        if (q) {
+          const hay = `${l.toolName || ''} ${l.toolCode || ''} ${l.borrowerName || ''} ${l.noteOut || ''} ${l.noteIn || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    };
+
+    const drawTable = () => {
+      const host = body.querySelector('#ml-table-host');
+      const rows = getFiltered();
+      host.innerHTML = !rows.length
+        ? `<div class="empty-state">لا توجد حركات عهدة مطابقة حالياً.</div>`
+        : `<div class="table-wrap"><table>
+            <thead><tr><th>العدة</th><th>المستلم</th><th>تسليم</th><th>حالة التسليم</th><th>إرجاع</th><th>حالة الإرجاع</th><th>الحالة</th><th>إجراء</th></tr></thead>
+            <tbody>
+              ${rows.map((l) => `<tr>
+                <td><strong>${esc(l.toolName)}</strong>${l.toolCode ? `<div class="muted tabular" style="font-size:11px">${esc(l.toolCode)}</div>` : ''}</td>
+                <td><strong>${esc(l.borrowerName)}</strong><div class="muted" style="font-size:11px">${l.borrowerType === 'shop' ? 'محل / خارجي' : 'موظف'}</div></td>
+                <td class="tabular">${esc(l.outDate || '—')}<div class="muted" style="font-size:10.5px">${esc(l.issuedByName || '')}</div></td>
+                <td><span class="badge ${getToolStatusMeta(l.condOut).cls}">${esc(getToolStatusMeta(l.condOut).label)}</span></td>
+                <td class="tabular">${esc(l.returnDate || '—')}${l.returnedByName ? `<div class="muted" style="font-size:10.5px">اعتماد: ${esc(l.returnedByName)}</div>` : ''}</td>
+                <td>${l.condIn ? `<span class="badge ${getToolStatusMeta(l.condIn).cls}">${esc(getToolStatusMeta(l.condIn).label)}</span>` : '—'}</td>
+                <td><span class="badge ${l.status === 'returned' ? 'badge-success' : 'badge-warning'}">${l.status === 'returned' ? 'تم الإرجاع ✓' : 'عهدة مفتوحة'}</span></td>
+                <td>${l.status === 'open' ? `<button type="button" class="btn btn-success btn-xs" data-ml-ret="${esc(l.toolId)}">اعتماد إرجاع</button>` : '—'}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table></div>`;
+      host.querySelectorAll('[data-ml-ret]').forEach((b) => {
+        b.onclick = () => openMaintReturnModal(b.dataset.mlRet, rerender);
+      });
+    };
+
+    drawTable();
+    body.querySelectorAll('[data-ml-flt]').forEach((b) => {
+      b.onclick = () => { maintState.logFilter = b.dataset.mlFlt; rerender(); };
+    });
+    body.querySelector('#ml-search').oninput = (e) => { maintState.logQ = e.target.value; drawTable(); };
+    body.querySelector('#ml-print-btn').onclick = () => {
+      const rows = getFiltered();
+      if (!rows.length) return toast('لا توجد سجلات للطباعة', 'warning');
+      printHTML(`
+        ${pdfHead('سجل عهد وإرجاع عدة الصيانة')}
+        <table class="pdf-tbl">
+          <thead><tr><th>#</th><th>العدة</th><th>المستلم</th><th>النوع</th><th>تاريخ التسليم</th><th>حالة التسليم</th><th>تاريخ الإرجاع</th><th>حالة الإرجاع</th><th>معتمد الإرجاع</th><th>الحالة</th></tr></thead>
+          <tbody>${rows.map((l, i) => `<tr><td>${i + 1}</td><td><strong>${esc(l.toolName)}</strong></td><td>${esc(l.borrowerName)}</td><td>${l.borrowerType === 'shop' ? 'محل' : 'موظف'}</td><td>${esc(l.outDate || '')}</td><td>${esc(getToolStatusMeta(l.condOut).label)}</td><td>${esc(l.returnDate || '—')}</td><td>${l.condIn ? esc(getToolStatusMeta(l.condIn).label) : '—'}</td><td>${esc(l.returnedByName || '—')}</td><td>${l.status === 'returned' ? 'تم الإرجاع' : 'عهدة مفتوحة'}</td></tr>`).join('')}</tbody>
+        </table>`, `سجل عدة الصيانة - ${todayISO()}`);
     };
   }
 

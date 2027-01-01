@@ -148,6 +148,8 @@ function mergeSnapshots(serverSnap, localSnap) {
   const deletedDailyTaskLogIds = unionIds('deletedDailyTaskLogIds');
   const deletedDamagedIds = unionIds('deletedDamagedIds');
   const deletedSuggestionIds = unionIds('deletedSuggestionIds');
+  const deletedMaintToolIds = unionIds('deletedMaintToolIds');
+  const deletedMaintLogIds = unionIds('deletedMaintLogIds');
 
   const sClean = String(serverSnap.cleanStartAt || '');
   const lClean = String(localSnap.cleanStartAt || '');
@@ -188,6 +190,10 @@ function mergeSnapshots(serverSnap, localSnap) {
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
   const mergedSuggestions = mergeById(serverSnap.suggestions, localSnap.suggestions, deletedSuggestionIds)
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  const mergedMaintTools = mergeById(serverSnap.maintenanceTools, localSnap.maintenanceTools, deletedMaintToolIds)
+    .sort((x, y) => String(y.updatedAt || '').localeCompare(String(x.updatedAt || '')));
+  const mergedMaintLogs = mergeById(serverSnap.maintenanceLogs, localSnap.maintenanceLogs, deletedMaintLogIds)
+    .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
   const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
   const recTotals = new Map();
@@ -235,6 +241,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     deletedDailyTaskLogIds,
     deletedDamagedIds,
     deletedSuggestionIds,
+    deletedMaintToolIds,
+    deletedMaintLogIds,
     cleanStartAt,
     forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
     forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -257,6 +265,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     dailyTaskLogs: mergedDailyTaskLogs,
     damagedItems: mergedDamagedItems,
     suggestions: mergedSuggestions,
+    maintenanceTools: mergedMaintTools,
+    maintenanceLogs: mergedMaintLogs,
   };
 }
 
