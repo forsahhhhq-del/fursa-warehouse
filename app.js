@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 66;
+  const APP_VERSION = 67;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -547,22 +547,16 @@
   const getRole = (id) => state.roles.find((r) => r.id === id) || { id: '', name: 'غير محدد', permissions: [] };
   const getUserPerms = (u) => Array.isArray(u?.permissions) ? u.permissions : getRole(u?.roleId).permissions;
   const userHasViewInvoices = (u, perms) => {
-    if (perms.includes('view_invoices')) return true;
-    if (u && u.viewInvoicesExplicit) return false;
-    return perms.includes('manage_users') || perms.includes('add_invoice') || perms.includes('invoice_photo');
+    return perms.includes('view_invoices') || perms.includes('manage_users');
   };
   const userHasEvalSupervise = (u, perms) => {
-    if (perms.includes('eval_supervise') || perms.includes('eval_admin') || perms.includes('manage_users')) return true;
-    if (u && u.evalPermExplicit) return false;
-    if (u && (u.roleId === 'r_sup' || u.roleId === 'r_gen')) return true;
-    if (u && Array.isArray(state?.evalSupervisors) && state.evalSupervisors.some((s) => s.active !== false && s.userId === u.id)) return true;
-    return false;
+    return perms.includes('eval_supervise') || perms.includes('eval_admin') || perms.includes('manage_users');
   };
   const hasPerm = (k) => {
     if (!currentUser) return false;
     const perms = getUserPerms(currentUser);
     if (k === 'view_invoices') return userHasViewInvoices(currentUser, perms);
-    if (k === 'report_receipts') return perms.includes('report_stock') || perms.includes('report_receipts');
+    if (k === 'report_receipts') return perms.includes('report_stock') || perms.includes('report_receipts') || perms.includes('manage_users');
     if (k === 'data_entry') return perms.includes('data_entry') || perms.includes('manage_users');
     if (k === 'item_photography') return perms.includes('item_photography') || perms.includes('manage_users');
     if (k === 'requested_items') return perms.includes('requested_items') || perms.includes('manage_users');
@@ -576,14 +570,14 @@
     if (k === 'daily_coding') return perms.includes('daily_coding') || perms.includes('manage_users');
     if (k === 'tasks_monitor') return perms.includes('tasks_monitor') || perms.includes('manage_users');
     if (k === 'manage_tasks') return perms.includes('manage_tasks') || perms.includes('manage_users');
-    if (k === 'damaged_items') return perms.includes('damaged_items') || perms.includes('tasks_monitor') || perms.includes('manage_users');
-    if (k === 'maintenance_tools') return perms.includes('maintenance_tools') || perms.includes('tasks_monitor') || perms.includes('manage_users');
+    if (k === 'damaged_items') return perms.includes('damaged_items') || perms.includes('manage_users');
+    if (k === 'maintenance_tools') return perms.includes('maintenance_tools') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
   };
   const canDeleteRecords = () => hasPerm('delete_records');
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
-  const canViewReports = () => hasPerm('report_stock') || hasPerm('export_pdf') || hasPerm('invoice_photo') || hasPerm('add_invoice') || hasPerm('add_return');
+  const canViewReports = () => hasPerm('report_stock') || hasPerm('export_pdf') || hasPerm('manage_users');
   const getDefaultLandingView = () => 'home';
 
   function getSuppliers() {
@@ -1474,6 +1468,10 @@
     'daily-coding': '14- تشفير اليومية',
     'hall-monitor': '15- متابعة الصالة والتوالف',
     'maintenance-tools': '16- عدة الصيانة',
+    'hub-warehouse': 'المخازن والفواتير',
+    'hub-floor': 'تشغيل الصالة',
+    'hub-monitor': 'المتابعة والتقييم',
+    'hub-admin': 'الإدارة والتقارير',
   };
 
   function detectDeviceLabel() {
@@ -2043,10 +2041,7 @@
 
   /* ---------- Top Bar Navigation (hidden on home numbered menu; slim single-row strip on sub-screens) ---------- */
   function renderTopNav() {
-    const hasOps = hasPerm('add_invoice') || hasPerm('add_return') || hasPerm('view_invoices') || hasPerm('keeper_receive');
     const opsActive = activeView === 'ops' || activeView === 'add-invoice' || activeView === 'receive-invoice' || activeView === 'returns' || activeView === 'today-invoices';
-    const pqPendingCnt = (state.barcodeQueue || []).filter((x) => x.status !== 'printed' && x.status !== 'rejected').length;
-    const entryPendingCnt = state.invoices.filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending').length;
 
     const nav = document.getElementById('top-nav-tabs');
     const sub = document.getElementById('ops-submenu');
@@ -2058,48 +2053,39 @@
       return;
     }
 
+    const { hubs, flatItems } = buildHubsData();
     const tabs = [
-      { id: 'home', label: 'القائمة الرئيسية', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>', active: false },
+      { id: 'home', label: 'الرئيسية', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>', active: false },
     ];
-    if (hasOps) tabs.push({ id: 'ops', label: '1- العمليات', icon: OPS_ICONS.invoice, active: opsActive });
-    if (hasPerm('section_receive')) tabs.push({ id: 'receive', label: '2- استلام المشرفين', icon: OPS_ICONS.receive, active: activeView === 'receive' });
-    if (hasPerm('data_entry')) tabs.push({ id: 'data-entry', label: entryPendingCnt > 0 ? `3- الإدخال (${entryPendingCnt})` : '3- الإدخال', icon: OPS_ICONS.entry, active: activeView === 'data-entry' });
-    if (hasPerm('manage_users')) tabs.push({ id: 'users-perms', label: '4- المستخدمين والصلاحيات', icon: OPS_ICONS.users, active: activeView === 'users-perms' });
-    if (canViewReports()) tabs.push({ id: 'reports', label: '5- التقارير', icon: OPS_ICONS.reports, active: activeView === 'reports' });
-    if (hasPerm('requested_items')) tabs.push({ id: 'requested-items', label: '6- الأصناف المطلوبة', icon: OPS_ICONS.requested, active: activeView === 'requested-items' });
-    if (hasPerm('barcode_print')) tabs.push({ id: 'barcode-print', label: '7- طباعة الباركود', icon: OPS_ICONS.barcode, active: activeView === 'barcode-print' });
-    if (hasPerm('print_approval')) tabs.push({ id: 'print-queue', label: pqPendingCnt > 0 ? `8- الطباعة (${pqPendingCnt})` : '8- الطباعة', icon: OPS_ICONS.printer, active: activeView === 'print-queue' });
-    if (hasPerm('offer_sheets')) tabs.push({ id: 'offer-sheets', label: '9- أوراق العرض', icon: OPS_ICONS.offer, active: activeView === 'offer-sheets' });
-    if (hasPerm('admin_messages')) tabs.push({ id: 'admin-messages', label: '10- رسائل الإدارة', icon: OPS_ICONS.msg, active: activeView === 'admin-messages' });
-    if (hasPerm('eval_supervise')) tabs.push({ id: 'eval-hub', label: '11- تقييم الأداء', icon: OPS_ICONS.trophy, active: activeView === 'eval-hub' });
-    if (hasPerm('item_photography')) {
-      const photoPendCnt = countPendingPhotoInvoices();
-      tabs.push({ id: 'item-photography', label: photoPendCnt > 0 ? `12- تصوير الأصناف (${photoPendCnt})` : '12- تصوير الأصناف', icon: OPS_ICONS.camera, active: activeView === 'item-photography' });
-    }
-    if (hasPerm('admin_system')) {
-      tabs.push({ id: 'admin-system', label: '13- إدارة النظام', icon: OPS_ICONS.building, active: activeView === 'admin-system' });
-    }
-    if (hasPerm('daily_coding')) {
-      const todayIso = todayISO();
-      const todayPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso).reduce((s, x) => s + Number(x.qty || 0), 0);
-      tabs.push({ id: 'daily-coding', label: todayPcs > 0 ? `14- تشفير اليومية (${fmtNum(todayPcs)})` : '14- تشفير اليومية', icon: OPS_ICONS.barcode, active: activeView === 'daily-coding' });
-    }
-    if (hasPerm('tasks_monitor') || hasPerm('damaged_items')) {
-      const todayIso = todayISO();
-      const dmgCnt = (state.damagedItems || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso && (hasPerm('tasks_monitor') || canAccessGroup(x))).length;
-      const lbl = hasPerm('tasks_monitor')
-        ? (dmgCnt > 0 ? `15- متابعة الصالة (${fmtNum(dmgCnt)})` : '15- متابعة الصالة')
-        : (dmgCnt > 0 ? `15- التوالف (${fmtNum(dmgCnt)})` : '15- التوالف');
-      tabs.push({ id: 'hall-monitor', label: lbl, icon: OPS_ICONS.checklist, active: activeView === 'hall-monitor' });
-    }
-    if (hasPerm('maintenance_tools')) {
-      const outCnt = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out').length;
-      tabs.push({ id: 'maintenance-tools', label: outCnt > 0 ? `16- عدة الصيانة (${fmtNum(outCnt)})` : '16- عدة الصيانة', icon: OPS_ICONS.wrench, active: activeView === 'maintenance-tools' });
+    if (flatItems.length <= 3) {
+      for (const it of flatItems) {
+        const isAct = it.id === 'ops'
+          ? opsActive
+          : (it.hmTab ? (activeView === it.id && hallMonitorState.tab === it.hmTab) : activeView === it.id);
+        tabs.push({
+          id: it.id,
+          hmTab: it.hmTab || '',
+          label: it.badge > 0 ? `${it.title} (${fmtNum(it.badge)})` : it.title,
+          icon: it.icon,
+          active: isAct,
+        });
+      }
+    } else {
+      for (const h of hubs) {
+        const isAct = activeView === h.id || h.items.some((x) => x.id === activeView || (x.id === 'ops' && opsActive));
+        tabs.push({
+          id: h.id,
+          hmTab: '',
+          label: h.badge > 0 ? `${h.title} (${fmtNum(h.badge)})` : h.title,
+          icon: h.icon,
+          active: isAct,
+        });
+      }
     }
 
     nav.classList.remove('hidden');
     nav.innerHTML = tabs.map((t) => `
-      <button type="button" class="top-nav-btn ${t.active ? 'active' : ''}" data-tview="${t.id}">
+      <button type="button" class="top-nav-btn ${t.active ? 'active' : ''}" data-tview="${t.id}"${t.hmTab ? ` data-hmtab="${t.hmTab}"` : ''}>
         ${t.icon}
         <span>${esc(t.label)}</span>
       </button>`).join('');
@@ -2107,6 +2093,7 @@
     nav.querySelectorAll('[data-tview]').forEach((b) => {
       b.onclick = () => {
         opsMenuOpen = false;
+        if (b.dataset.hmtab) hallMonitorState.tab = b.dataset.hmtab;
         go(b.dataset.tview);
       };
     });
@@ -2696,6 +2683,7 @@
     if (activeView === 'item-photography') return renderItemPhotography(mc);
     if (activeView === 'admin-system') return renderAdminSystem(mc);
     if (activeView === 'daily-coding') return renderDailyCodingScreen(mc);
+    if (activeView === 'hub-warehouse' || activeView === 'hub-floor' || activeView === 'hub-monitor' || activeView === 'hub-admin') return renderHubView(mc, activeView);
     if (activeView === 'hall-monitor') return renderHallMonitor(mc);
     if (activeView === 'maintenance-tools') return renderMaintenanceTools(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
@@ -2741,10 +2729,10 @@
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('manage_tasks')) {
       activePerms.push('manage_tasks');
     }
-    if (editingUser && (rawPerms.includes('manage_users') || rawPerms.includes('tasks_monitor')) && !activePerms.includes('damaged_items')) {
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('damaged_items')) {
       activePerms.push('damaged_items');
     }
-    if (editingUser && (rawPerms.includes('manage_users') || rawPerms.includes('tasks_monitor')) && !activePerms.includes('maintenance_tools')) {
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('maintenance_tools')) {
       activePerms.push('maintenance_tools');
     }
 
@@ -3578,113 +3566,137 @@
     setTimeout(() => { try { oldInp.focus(); } catch {} }, 60);
   }
 
-  /* ---------- FIRST SCREEN AFTER LOGIN: Clean Numbered 1–10 Menu + Pinned Manager Messages ---------- */
-  function renderHome(mc) {
-    mainFoldersState.openedId = null;
-    const role = getRole(currentUser?.roleId);
+  /* ---------- 4 CLEAN HUBS (Single Source of Truth for Home & Top Nav) ---------- */
+  function buildHubsData() {
     const pendingInvCount = state.invoices.filter((i) => invStatus(i) === 'pending').length;
-    const receivedInvCount = state.invoices.length - pendingInvCount;
     const entryPendingCount = state.invoices.filter((i) => invStatus(i) === 'received' && invEntryStatus(i) === 'pending').length;
     const pendRetCount = getPendingReturns().length;
     const overdueRetCount = getOverdueReturns().length;
     const pqPendingCnt = (state.barcodeQueue || []).filter((x) => x.status !== 'printed' && x.status !== 'rejected').length;
     const reqPendingCnt = (state.requestedItems || []).filter((x) => canAccessGroup(x) && x.status !== 'done' && x.status !== 'unavailable').length;
     const activeMsgsCnt = (state.adminMessages || []).filter((m) => isMessageActive(m)).length;
+    const photoPendCnt = hasPerm('item_photography') ? countPendingPhotoInvoices() : 0;
+    const todayIso = todayISO();
+    const todayDmgPcs = (state.damagedItems || [])
+      .filter((x) => String(x.date || '').slice(0, 10) === todayIso && (hasPerm('tasks_monitor') || canAccessGroup(x)))
+      .reduce((s, x) => s + Number(x.qty || 0), 0);
+    const todayDcPcs = (state.dailyCodings || [])
+      .filter((x) => String(x.date || '').slice(0, 10) === todayIso)
+      .reduce((s, x) => s + Number(x.qty || 0), 0);
+    const outToolsCnt = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out').length;
+    const activeStaffCnt = (state.evalEmployees || []).filter((e) => getStaffStatusMeta(e).key === 'active').length;
 
     const hasOps = hasPerm('add_invoice') || hasPerm('add_return') || hasPerm('view_invoices') || hasPerm('keeper_receive');
-    const opsBadge = pendingInvCount + pendRetCount;
-    const items = [];
-    if (hasOps) items.push({ num: '1', id: 'ops', title: 'العمليات', sub: 'إضافة فاتورة · إضافة مردود · الفواتير', icon: OPS_ICONS.invoice, color: '', badge: opsBadge > 0 ? opsBadge : 0, danger: overdueRetCount > 0 });
+
+    const warehouseItems = [];
+    if (hasOps) warehouseItems.push({ key: 'ops', id: 'ops', title: 'العمليات', sub: 'إضافة فاتورة · مردود · الفواتير', icon: OPS_ICONS.invoice, color: '', badge: pendingInvCount + pendRetCount, danger: overdueRetCount > 0 });
     if (hasPerm('section_receive')) {
       const visItems = state.items.filter((it) => canAccessGroup(it) && Number(it.remainingQty || 0) > 0).length;
-      items.push({ num: '2', id: 'receive', title: 'استلام المشرفين', sub: 'استلام الأصناف حسب المجموعة', icon: OPS_ICONS.receive, color: 'emerald', badge: visItems > 0 ? visItems : 0 });
+      warehouseItems.push({ key: 'receive', id: 'receive', title: 'استلام المشرفين', sub: 'استلام الأصناف حسب المجموعة', icon: OPS_ICONS.receive, color: 'emerald', badge: visItems });
     }
-    if (hasPerm('data_entry')) items.push({ num: '3', id: 'data-entry', title: 'الإدخال', sub: 'فواتير غير مشتغلة ومشتغلة', icon: OPS_ICONS.entry, color: 'orange', badge: entryPendingCount > 0 ? entryPendingCount : 0, danger: entryPendingCount > 0 });
-    if (hasPerm('manage_users')) items.push({ num: '4', id: 'users-perms', title: 'المستخدمين والصلاحيات', sub: 'إدارة الحسابات والمجموعات', icon: OPS_ICONS.users, color: 'slate', badge: 0 });
-    if (canViewReports()) items.push({ num: '5', id: 'reports', title: 'التقارير', sub: 'المخزون · المردودات · الفواتير', icon: OPS_ICONS.reports, color: 'amber', badge: 0 });
-    if (hasPerm('requested_items')) items.push({ num: '6', id: 'requested-items', title: 'الأصناف المطلوبة', sub: 'حسب رقم المجموعة والحالة', icon: OPS_ICONS.requested, color: 'orange', badge: reqPendingCnt > 0 ? reqPendingCnt : 0 });
-    if (hasPerm('barcode_print')) items.push({ num: '7', id: 'barcode-print', title: 'طباعة الباركود', sub: 'قراءة وحفظ وإرسال للطباعة', icon: OPS_ICONS.barcode, color: 'purple', badge: 0 });
-    if (hasPerm('print_approval')) items.push({ num: '8', id: 'print-queue', title: 'الطباعة', sub: 'مراجعة المحاسب وطباعة الملصقات', icon: OPS_ICONS.printer, color: '', badge: pqPendingCnt > 0 ? pqPendingCnt : 0 });
-    if (hasPerm('offer_sheets')) items.push({ num: '9', id: 'offer-sheets', title: 'أوراق العرض', sub: 'طباعة عروض A4 ونصف A4', icon: OPS_ICONS.offer, color: 'emerald', badge: 0 });
-    if (hasPerm('admin_messages')) items.push({ num: '10', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال مهام وطلبات وتحفيز', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt > 0 ? activeMsgsCnt : 0 });
-    if (hasPerm('eval_supervise')) items.push({ num: '11', id: 'eval-hub', title: 'تقييم الأداء', sub: 'لوحة التحكم وشاشة متميزين فرصة', icon: OPS_ICONS.trophy, color: '', badge: 0 });
-    if (hasPerm('item_photography')) {
-      const photoPendCnt = countPendingPhotoInvoices();
-      items.push({ num: '12', id: 'item-photography', title: 'تصوير الأصناف', sub: 'استلام الفواتير وتصوير أصنافها', icon: OPS_ICONS.camera, color: 'purple', badge: photoPendCnt > 0 ? photoPendCnt : 0, danger: photoPendCnt > 0 });
-    }
-    if (hasPerm('admin_system')) {
-      const activeStaffCnt = (state.evalEmployees || []).filter((e) => getStaffStatusMeta(e).key === 'active').length;
-      items.push({
-        num: '13',
-        id: 'admin-system',
-        title: 'إدارة النظام',
-        sub: 'لوحة الإدارة · الموظفون · الهيكل والوصف',
-        icon: OPS_ICONS.building,
-        color: 'slate',
-        badge: activeStaffCnt > 0 ? activeStaffCnt : 0,
-      });
-    }
-    if (hasPerm('daily_coding')) {
-      const todayIso = todayISO();
-      const todayPcs = (state.dailyCodings || []).filter((x) => String(x.date || '').slice(0, 10) === todayIso).reduce((s, x) => s + Number(x.qty || 0), 0);
-      items.push({
-        num: '14',
-        id: 'daily-coding',
-        title: 'تشفير اليومية',
-        sub: 'تسجيل ومتابعة إنجاز عمّال اليومية',
-        icon: OPS_ICONS.barcode,
-        color: 'emerald',
-        badge: todayPcs > 0 ? todayPcs : 0,
-      });
-    }
-    if (hasPerm('tasks_monitor') || hasPerm('damaged_items')) {
-      const todayIso = todayISO();
-      const canTasks = hasPerm('tasks_monitor');
-      const todayDmgPcs = (state.damagedItems || [])
-        .filter((x) => String(x.date || '').slice(0, 10) === todayIso && (canTasks || canAccessGroup(x)))
-        .reduce((s, x) => s + Number(x.qty || 0), 0);
-      items.push({
-        num: '15',
-        id: 'hall-monitor',
-        title: canTasks ? 'متابعة الصالة والتوالف' : 'سجل التوالف',
-        sub: canTasks ? 'تقييم مهام المشرفين والمخزن والتشفير + التوالف' : 'تصوير وتسجيل الأصناف التالفة بالعدد والسبب',
-        icon: OPS_ICONS.checklist,
-        color: 'orange',
-        badge: todayDmgPcs > 0 ? todayDmgPcs : 0,
-        danger: todayDmgPcs > 0,
-      });
-    }
-    if (hasPerm('maintenance_tools')) {
-      const outCnt = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out').length;
-      items.push({
-        num: '16',
-        id: 'maintenance-tools',
-        title: 'عدة الصيانة',
-        sub: 'أصناف العدة والحالة وعهدة الموظفين والمحلات',
-        icon: OPS_ICONS.wrench,
-        color: 'slate',
-        badge: outCnt > 0 ? outCnt : 0,
-        danger: outCnt > 0,
-      });
-    }
+    if (hasPerm('item_photography')) warehouseItems.push({ key: 'item-photography', id: 'item-photography', title: 'تصوير الأصناف', sub: 'استلام الفواتير وتصوير أصنافها', icon: OPS_ICONS.camera, color: 'purple', badge: photoPendCnt, danger: photoPendCnt > 0 });
+    if (hasPerm('data_entry')) warehouseItems.push({ key: 'data-entry', id: 'data-entry', title: 'الإدخال', sub: 'فواتير غير مشتغلة ومشتغلة', icon: OPS_ICONS.entry, color: 'orange', badge: entryPendingCount, danger: entryPendingCount > 0 });
+    if (hasPerm('maintenance_tools')) warehouseItems.push({ key: 'maintenance-tools', id: 'maintenance-tools', title: 'عدة الصيانة', sub: 'أصناف العدة وحالتها وعهدتها', icon: OPS_ICONS.wrench, color: 'slate', badge: outToolsCnt, danger: outToolsCnt > 0 });
 
-    if (!items.length) {
+    const floorItems = [];
+    if (hasPerm('requested_items')) floorItems.push({ key: 'requested-items', id: 'requested-items', title: 'الأصناف المطلوبة', sub: 'حسب رقم المجموعة والحالة', icon: OPS_ICONS.requested, color: 'orange', badge: reqPendingCnt });
+    if (hasPerm('barcode_print')) floorItems.push({ key: 'barcode-print', id: 'barcode-print', title: 'طلب باركود', sub: 'قراءة وحفظ وإرسال للطباعة', icon: OPS_ICONS.barcode, color: 'purple', badge: 0 });
+    if (hasPerm('print_approval')) floorItems.push({ key: 'print-queue', id: 'print-queue', title: 'الطباعة (المحاسب)', sub: 'مراجعة وطباعة الملصقات وأونكس', icon: OPS_ICONS.printer, color: '', badge: pqPendingCnt });
+    if (hasPerm('offer_sheets')) floorItems.push({ key: 'offer-sheets', id: 'offer-sheets', title: 'أوراق العرض', sub: 'طباعة عروض A4 ونصف A4', icon: OPS_ICONS.offer, color: 'emerald', badge: 0 });
+
+    const monitorItems = [];
+    if (hasPerm('tasks_monitor')) monitorItems.push({ key: 'hall-tasks', id: 'hall-monitor', hmTab: 'tasks', title: 'متابعة الصالة', sub: 'مهام مشرفي الأقسام يومياً', icon: OPS_ICONS.checklist, color: 'orange', badge: 0 });
+    if (hasPerm('damaged_items')) monitorItems.push({ key: 'hall-damages', id: 'hall-monitor', hmTab: 'damages', title: 'سجل التوالف', sub: 'تصوير وتسجيل الأصناف التالفة', icon: OPS_ICONS.camera, color: '', badge: todayDmgPcs, danger: todayDmgPcs > 0 });
+    if (hasPerm('eval_supervise')) monitorItems.push({ key: 'eval-hub', id: 'eval-hub', title: 'تقييم الأداء', sub: 'لوحة التحكم ومتميزين فرصة', icon: OPS_ICONS.trophy, color: 'amber', badge: 0 });
+    if (hasPerm('daily_coding')) monitorItems.push({ key: 'daily-coding', id: 'daily-coding', title: 'تشفير اليومية', sub: 'متابعة إنجاز عمّال اليومية', icon: OPS_ICONS.barcode, color: 'emerald', badge: todayDcPcs });
+
+    const adminItems = [];
+    if (hasPerm('admin_system')) adminItems.push({ key: 'admin-system', id: 'admin-system', title: 'إدارة النظام', sub: 'لوحة الإدارة · الموظفون · الهيكل والمهام', icon: OPS_ICONS.building, color: 'slate', badge: activeStaffCnt });
+    if (hasPerm('manage_users')) adminItems.push({ key: 'users-perms', id: 'users-perms', title: 'المستخدمين والصلاحيات', sub: 'إدارة الحسابات والوظائف', icon: OPS_ICONS.users, color: '', badge: 0 });
+    if (hasPerm('admin_messages')) adminItems.push({ key: 'admin-messages', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال مهام وطلبات وتحفيز', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt });
+    if (canViewReports()) adminItems.push({ key: 'reports', id: 'reports', title: 'التقارير', sub: 'المخزون · المردودات · الفواتير', icon: OPS_ICONS.reports, color: 'emerald', badge: 0 });
+
+    const defs = [
+      { id: 'hub-warehouse', title: 'المخازن والفواتير', icon: OPS_ICONS.receive, color: 'emerald', items: warehouseItems },
+      { id: 'hub-floor', title: 'تشغيل الصالة', icon: OPS_ICONS.offer, color: 'orange', items: floorItems },
+      { id: 'hub-monitor', title: 'المتابعة والتقييم', icon: OPS_ICONS.checklist, color: 'purple', items: monitorItems },
+      { id: 'hub-admin', title: 'الإدارة والتقارير', icon: OPS_ICONS.building, color: 'slate', items: adminItems },
+    ];
+    const hubs = defs.filter((h) => h.items.length > 0).map((h) => ({
+      ...h,
+      sub: h.items.map((x) => x.title).join(' · '),
+      badge: h.items.reduce((s, x) => s + Number(x.badge || 0), 0),
+      danger: h.items.some((x) => x.danger),
+    }));
+    const flatItems = hubs.flatMap((h) => h.items);
+    return { hubs, flatItems, hasOps, pendingInvCount };
+  }
+
+  function renderHubView(mc, hubId) {
+    const { hubs } = buildHubsData();
+    const hub = hubs.find((h) => h.id === hubId);
+    if (!hub) {
+      mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات متاحة داخل هذا القسم حسب صلاحياتك الحالية.</div></div>`;
+      return;
+    }
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">${esc(hub.title)}</h3>
+            <div class="muted" style="font-size:12px">${esc(hub.sub)}</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="hub-back-home">← الرئيسية</button>
+        </div>
+      </div>
+      <div class="home-menu-grid">
+        ${hub.items.map((it, idx) => `
+          <button type="button" class="home-menu-card" data-hub-item="${idx}">
+            ${it.badge > 0 ? `<span class="hm-badge ${it.danger ? 'danger' : ''}">${fmtNum(it.badge)}</span>` : ''}
+            <span class="hm-icon ${it.color}">${it.icon}</span>
+            <span class="hm-title">${esc(it.title)}</span>
+            <span class="hm-sub">${esc(it.sub)}</span>
+          </button>`).join('')}
+      </div>
+    `;
+    mc.querySelector('#hub-back-home').onclick = () => go('home');
+    mc.querySelectorAll('[data-hub-item]').forEach((b) => {
+      b.onclick = () => {
+        const it = hub.items[Number(b.dataset.hubItem)];
+        if (!it) return;
+        if (it.hmTab) hallMonitorState.tab = it.hmTab;
+        go(it.id);
+      };
+    });
+  }
+
+  /* ---------- FIRST SCREEN AFTER LOGIN: 4 Clean Hubs (or Direct 1-3 Buttons) ---------- */
+  function renderHome(mc) {
+    mainFoldersState.openedId = null;
+    const role = getRole(currentUser?.roleId);
+    const { hubs, flatItems, hasOps, pendingInvCount } = buildHubsData();
+    const receivedInvCount = state.invoices.length - pendingInvCount;
+
+    if (!flatItems.length) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
       return;
     }
 
     const frontMsgsHTML = buildFrontMessagesHTML();
-    const alertsHTML = buildAlertBannersHTML();
+    const alertsHTML = hasOps ? buildAlertBannersHTML() : '';
     const coachHTML = hasPerm('tasks_monitor') ? buildHallCoachBannerHTML() : '';
-    const raceCardHTML = buildHomeRaceCardHTML();
+    const raceCardHTML = hasPerm('eval_supervise') ? buildHomeRaceCardHTML() : '';
     const userGroups = getUserAllowedGroups();
     const grpInfo = userGroups ? ` · المجموعات: ${userGroups.map((g) => getGroupLabel(g)).join('، ')}` : '';
+    const invSummary = hasOps ? ` · غير مستلمة: ${fmtNum(pendingInvCount)} · مستلمة: ${fmtNum(receivedInvCount)}` : '';
+
+    const useDirect = flatItems.length <= 3;
 
     mc.innerHTML = `
       <div class="home-welcome-bar">
         <div>
           <div class="home-welcome-title">أهلاً يا ${esc(currentUser?.name || '')} 👋</div>
-          <div class="home-welcome-sub">${esc(role.name)}${esc(grpInfo)} · غير مستلمة: ${fmtNum(pendingInvCount)} · مستلمة: ${fmtNum(receivedInvCount)}</div>
+          <div class="home-welcome-sub">${esc(role.name)}${esc(grpInfo)}${esc(invSummary)}</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button type="button" class="btn btn-outline btn-sm" id="home-suggest-btn">💡 اقتراح</button>
@@ -3697,21 +3709,31 @@
       ${frontMsgsHTML}
       ${raceCardHTML}
       ${alertsHTML}
-      <div class="home-menu-grid">
-        ${items.map((it) => `
-          <button type="button" class="home-menu-card" data-hm-go="${it.id}">
-            <span class="hm-num">${esc(it.num)}</span>
-            ${it.badge > 0 ? `<span class="hm-badge ${it.danger ? 'danger' : ''}">${fmtNum(it.badge)}</span>` : ''}
-            <span class="hm-icon ${it.color}">${it.icon}</span>
-            <span class="hm-title">${esc(it.title)}</span>
-            <span class="hm-sub">${esc(it.sub)}</span>
-          </button>`).join('')}
-      </div>
+      ${useDirect
+        ? `<div class="home-menu-grid">
+            ${flatItems.map((it, idx) => `
+              <button type="button" class="home-menu-card" data-home-direct="${idx}">
+                ${it.badge > 0 ? `<span class="hm-badge ${it.danger ? 'danger' : ''}">${fmtNum(it.badge)}</span>` : ''}
+                <span class="hm-icon ${it.color}">${it.icon}</span>
+                <span class="hm-title">${esc(it.title)}</span>
+                <span class="hm-sub">${esc(it.sub)}</span>
+              </button>`).join('')}
+          </div>`
+        : `<div class="hub-grid">
+            ${hubs.map((h) => `
+              <button type="button" class="hub-card" data-hm-go="${h.id}">
+                ${h.badge > 0 ? `<span class="hm-badge ${h.danger ? 'danger' : ''}">${fmtNum(h.badge)}</span>` : ''}
+                <span class="hm-icon ${h.color}">${h.icon}</span>
+                <span class="hub-card-title">${esc(h.title)}</span>
+                <span class="hub-card-sub">${esc(h.sub)}</span>
+                <span class="hub-count-pill tabular">${fmtNum(h.items.length)} أقسام</span>
+              </button>`).join('')}
+          </div>`}
     `;
 
     bindHallCoachBanner(mc, () => renderHome(mc));
     bindFrontMessages(mc, () => renderHome(mc));
-    bindAlertBanners(mc);
+    if (hasOps) bindAlertBanners(mc);
     const sgBtn = mc.querySelector('#home-suggest-btn');
     if (sgBtn) sgBtn.onclick = () => openQuickSuggestionModal(() => renderHome(mc));
     const cpBtn = mc.querySelector('#home-change-pin-btn');
@@ -3724,6 +3746,14 @@
     if (qf) qf.onclick = () => { mainFoldersState.openedId = null; go('today-invoices'); };
     mc.querySelectorAll('[data-hm-go]').forEach((b) => {
       b.onclick = () => go(b.dataset.hmGo);
+    });
+    mc.querySelectorAll('[data-home-direct]').forEach((b) => {
+      b.onclick = () => {
+        const it = flatItems[Number(b.dataset.homeDirect)];
+        if (!it) return;
+        if (it.hmTab) hallMonitorState.tab = it.hmTab;
+        go(it.id);
+      };
     });
   }
 
@@ -9067,11 +9097,25 @@
 
     mc.querySelector('#save-role-perms-btn').onclick = async () => {
       const checked = [...mc.querySelectorAll('[data-toggle-perm]:checked')].map((c) => c.dataset.togglePerm);
+      const now = new Date().toISOString();
       role.permissions = checked;
-      queueOp(`تحديث صلاحيات: ${role.name}`);
+      role.updatedAt = now;
+      const roleUsers = state.users.filter((u) => u.roleId === role.id);
+      let appliedCnt = 0;
+      if (roleUsers.length && confirm(`هل تريد تطبيق هذه الصلاحيات الجديدة فوراً على جميع المستخدمين الحاليين ضمن «${role.name}» (${fmtNum(roleUsers.length)} مستخدم)؟`)) {
+        for (const u of roleUsers) {
+          u.permissions = [...checked];
+          u.viewInvoicesExplicit = true;
+          u.evalPermExplicit = true;
+          u.updatedAt = now;
+          if (currentUser && currentUser.id === u.id) currentUser = u;
+          appliedCnt += 1;
+        }
+      }
+      queueOp(`تحديث صلاحيات: ${role.name}${appliedCnt ? ` (${appliedCnt} مستخدم)` : ''}`);
       await persistState();
       renderTopNav();
-      toast(`تم حفظ صلاحيات «${role.name}» بنجاح`, 'success');
+      toast(appliedCnt ? `تم حفظ صلاحيات «${role.name}» وتطبيقها على ${fmtNum(appliedCnt)} مستخدم ✓` : `تم حفظ صلاحيات «${role.name}» بنجاح`, 'success');
       renderPermissions(mc);
     };
 
@@ -12055,20 +12099,25 @@
     const activeSups = (state.evalSupervisors || []).filter((s) => s.active !== false);
     const activeUsers = (state.users || []).filter((u) => u.active !== false);
 
-    // 1. Auto-pull from App Users according to their role & permissions
+    const isWarehouseOrOfficeRole = (roleTitleStr) => {
+      const n = String(roleTitleStr || '').trim();
+      return n.includes('مخزن') || n.includes('مخازن') || n.includes('تصوير') || n.includes('محاسب') || n.includes('مدخل') || n.includes('مراجع') || n.includes('مشتريات');
+    };
+
+    // 1. Auto-pull floor/department supervisors from App Users (NO warehouse/back-office!)
     for (const u of activeUsers) {
       const r = getRole(u.roleId);
       const rName = r?.name || 'موظف';
       const perms = getUserPerms(u);
       const isPureAdmin = (u.roleId === 'r_admin' || perms.includes('manage_users')) && !(Array.isArray(u.dailyTasks) && u.dailyTasks.length);
       if (isPureAdmin) continue;
+      if (isWarehouseOrOfficeRole(rName) && !perms.includes('section_receive')) continue;
       const uCustom = Array.isArray(u.dailyTasks) ? u.dailyTasks.filter(Boolean) : [];
       const rCustom = Array.isArray(r?.dailyTasks) ? r.dailyTasks.filter(Boolean) : [];
       const linkedSup = activeSups.find((s) => s.userId === u.id) || null;
       const supCustom = (linkedSup && Array.isArray(linkedSup.dailyTasks)) ? linkedSup.dailyTasks.filter(Boolean) : [];
-      const isCustomRole = !['r_admin', 'r_aud'].includes(u.roleId);
-      const isOperational = perms.includes('section_receive') || perms.includes('keeper_receive') || perms.includes('tasks_monitor') || perms.includes('daily_coding') || perms.includes('item_photography') || uCustom.length > 0 || rCustom.length > 0 || Boolean(linkedSup) || (isCustomRole && rName !== 'مراجع');
-      if (!isOperational) continue;
+      const isFloorTarget = perms.includes('section_receive') || rName.includes('مشرف قسم') || Boolean(linkedSup) || (uCustom.length > 0 && !isWarehouseOrOfficeRole(rName));
+      if (!isFloorTarget) continue;
 
       const pos = findPosByRole(rName);
       const posTasks = (pos && Array.isArray(pos.dailyTasks)) ? pos.dailyTasks.filter(Boolean) : [];
@@ -12101,7 +12150,7 @@
         groupName: grpLabel,
         tasks,
         hasCustomTasks: uCustom.length > 0 || supCustom.length > 0,
-        isSupervisor: rName.includes('مشرف') || perms.includes('section_receive'),
+        isSupervisor: true,
       });
     }
 
@@ -12129,15 +12178,16 @@
       });
     }
 
-    // 3. Include remaining orgPositions with tasks (or key operational titles) not yet covered
+    // 3. Include remaining floor-supervisor orgPositions only (NO warehouse/admin!)
     for (const p of positions) {
       if (seenPosIds.has(p.id)) continue;
+      if (isWarehouseOrOfficeRole(p.title)) continue;
       if (deptPos && p.id === deptPos.id && targets.some((x) => x.baseRoleName === 'مشرف قسم')) continue;
+      if (!String(p.title || '').includes('مشرف')) continue;
+      if (String(p.title || '').includes('مدير')) continue;
+      if (String(p.title || '').includes('الصالة') || String(p.title || '').includes('صالة')) continue;
       const tasks = Array.isArray(p.dailyTasks) ? p.dailyTasks.filter(Boolean) : [];
-      const isTopMgr = !p.parentId && String(p.title || '').includes('مدير') && !tasks.length;
-      if (isTopMgr) continue;
       const fallbackTasks = tasks.length ? tasks : getDefaultTasksForOrgTitle(p.title);
-      if (!fallbackTasks.length && !String(p.title || '').includes('مشرف') && !String(p.title || '').includes('مخزن') && !String(p.title || '').includes('تشفير')) continue;
       const lastRec = (state.dailyTaskLogs || []).find((x) => x.orgPosId === p.id && x.assigneeName);
       targets.push({
         key: `pos_${safeKey(p.id)}`,
@@ -12149,25 +12199,23 @@
         groupId: p.groupId || '',
         groupName: p.groupName || '',
         tasks: fallbackTasks,
-        isSupervisor: String(p.title || '').includes('مشرف الصال'),
+        isSupervisor: true,
       });
     }
 
     if (!targets.length) {
-      for (const fallbackTitle of ['مشرف الصالة', 'مشرف قسم', 'أمين المخازن', 'عمل التشفير اليومي']) {
-        targets.push({
-          key: `def_${safeKey(fallbackTitle)}`,
-          orgPosId: '',
-          roleTitle: fallbackTitle,
-          baseRoleName: fallbackTitle,
-          assigneeName: '',
-          assigneeUserId: '',
-          groupId: '',
-          groupName: '',
-          tasks: getDefaultTasksForOrgTitle(fallbackTitle),
-          isSupervisor: fallbackTitle.includes('مشرف'),
-        });
-      }
+      targets.push({
+        key: `def_${safeKey('مشرف قسم')}`,
+        orgPosId: '',
+        roleTitle: 'مشرف قسم',
+        baseRoleName: 'مشرف قسم',
+        assigneeName: '',
+        assigneeUserId: '',
+        groupId: '',
+        groupName: 'صالة البيع',
+        tasks: getDefaultTasksForOrgTitle('مشرف قسم'),
+        isSupervisor: true,
+      });
     }
     return targets;
   }
@@ -12206,7 +12254,7 @@
         <div class="panel-header">
           <div>
             <h3 class="panel-title">${canTasks ? '15- متابعة الصالة والتوالف' : '15- سجل التوالف والاقتراحات'}</h3>
-            <div class="muted" style="font-size:12px">${canTasks ? 'متابعة مهام المشرفين والمخزن والتشفير · التوالف · اقتراحات الموظفين' : 'تصوير التوالف وإرسال اقتراحات الموظفين والمشرفين'}</div>
+            <div class="muted" style="font-size:12px">${canTasks ? 'متابعة مهام مشرفي أقسام الصالة · التوالف · اقتراحات الموظفين' : 'تصوير التوالف وإرسال اقتراحات الموظفين والمشرفين'}</div>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="hm-home-btn">← الرئيسية</button>
         </div>
@@ -12238,7 +12286,6 @@
 
   function renderHallTasksTab(body, rerender) {
     const selDate = hallMonitorState.date || todayISO();
-    const canEditTasks = hasPerm('manage_tasks');
     const targets = buildHallMonitorTargets();
     const allLogs = state.dailyTaskLogs || [];
     const logsOnDate = allLogs.filter((x) => String(x.date || '').slice(0, 10) === selDate);
@@ -12313,7 +12360,6 @@
             <input type="date" id="hm-date" class="form-control tabular" style="width:auto;height:38px" value="${esc(selDate)}" />
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${canEditTasks && hasPerm('admin_system') ? `<button type="button" class="btn btn-orange btn-sm" id="hm-edit-org-btn">✎ تعديل المهام في الهيكل</button>` : ''}
             <button type="button" class="btn btn-outline btn-sm" id="hm-print-btn">🖨 طباعة / PDF تقرير الإنجاز</button>
           </div>
         </div>
@@ -12323,23 +12369,25 @@
         <div class="adm-kpi-card info" style="cursor:default">
           <small>المقيّمون في هذا اليوم</small>
           <strong class="tabular">${fmtNum(logsOnDate.length)} / ${fmtNum(targets.length)}</strong>
-          <span>مشرفون · مخازن · تشفير</span>
+          <span>مشرفو أقسام الصالة</span>
         </div>
         <div class="adm-kpi-card ${logsOnDate.length && avgPct < 80 ? 'warn' : 'good'}" style="cursor:default">
           <small>متوسط إنجاز المهام</small>
           <strong class="tabular">${logsOnDate.length ? `${avgPct}%` : '—'}</strong>
           <span>جزئي أو لم يتم: ${fmtNum(issueCnt)}</span>
         </div>
-        <div class="adm-kpi-card good" id="hm-go-dc">
-          <small>إنجاز تشفير اليومية</small>
-          <strong class="tabular">${fmtNum(dcPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong>
-          <span>عمال: ${fmtNum(dcWorkers)} · سجلات: ${fmtNum(dcOnDate.length)}</span>
-        </div>
-        <div class="adm-kpi-card ${dmgPcs > 0 ? 'warn' : ''}" id="hm-go-dmg">
-          <small>توالف هذا اليوم</small>
-          <strong class="tabular">${fmtNum(dmgPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong>
-          <span>حالات مصوّرة: ${fmtNum(dmgOnDate.length)}</span>
-        </div>
+        ${hasPerm('daily_coding') ? `
+          <div class="adm-kpi-card good" id="hm-go-dc">
+            <small>إنجاز تشفير اليومية</small>
+            <strong class="tabular">${fmtNum(dcPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong>
+            <span>عمال: ${fmtNum(dcWorkers)} · سجلات: ${fmtNum(dcOnDate.length)}</span>
+          </div>` : ''}
+        ${hasPerm('damaged_items') ? `
+          <div class="adm-kpi-card ${dmgPcs > 0 ? 'warn' : ''}" id="hm-go-dmg">
+            <small>توالف هذا اليوم</small>
+            <strong class="tabular">${fmtNum(dmgPcs)} <em style="font-size:12px;font-style:normal">قطعة</em></strong>
+            <span>حالات مصوّرة: ${fmtNum(dmgOnDate.length)}</span>
+          </div>` : ''}
       </div>
 
       <div id="hm-cards-host">
@@ -12355,7 +12403,6 @@
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                     <strong style="font-size:15px">${esc(t.roleTitle)}</strong>
                     ${t.groupName ? `<span class="group-badge">${esc(t.groupName)}</span>` : ''}
-                    ${t.hasCustomTasks ? `<span class="badge badge-info">مهام خاصة</span>` : ''}
                     ${dr.savedAt ? `<span class="badge badge-success">محفوظ ✓</span>` : `<span class="badge badge-neutral">بانتظار التقييم</span>`}
                   </div>
                   <div style="margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -12363,17 +12410,14 @@
                     <input type="text" list="hm-user-list" class="form-control hm-assignee-input" data-hm-name="${ti}" style="max-width:230px;height:32px;font-size:13px;padding:3px 8px" placeholder="اكتب اسم الموظف..." value="${esc(dr.assigneeName)}" />
                   </div>
                 </div>
-                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-                  ${canEditTasks ? `<button type="button" class="btn btn-outline btn-xs" data-hm-edit-tasks="${ti}">✎ إضافة / تعديل المهام</button>` : ''}
-                  <div style="text-align:left">
-                    <div class="tabular" style="font-size:22px;font-weight:800;color:${pct === null ? 'var(--text-muted)' : (pct >= 85 ? '#047857' : (pct >= 60 ? '#b45309' : '#b91c1c'))}" data-hm-pct="${ti}">${pct === null ? '—' : `${pct}%`}</div>
-                    <div class="muted" style="font-size:11px">نسبة إنجاز اليوم</div>
-                  </div>
+                <div style="text-align:left">
+                  <div class="tabular" style="font-size:22px;font-weight:800;color:${pct === null ? 'var(--text-muted)' : (pct >= 85 ? '#047857' : (pct >= 60 ? '#b45309' : '#b91c1c'))}" data-hm-pct="${ti}">${pct === null ? '—' : `${pct}%`}</div>
+                  <div class="muted" style="font-size:11px">نسبة إنجاز اليوم</div>
                 </div>
               </div>
 
               ${!dr.checks.length
-                ? `<div class="empty-state" style="padding:12px">لا توجد مهام يومية معرّفة لهذا المنصب — أضفها من <strong>13- إدارة النظام ← الهيكل والوصف الوظيفي</strong>.</div>`
+                ? `<div class="empty-state" style="padding:12px">لا توجد مهام يومية معرّفة لهذا المشرف — تُضاف وتُعدّل من <strong>إدارة النظام</strong> (الإدارة العليا).</div>`
                 : `<div>
                     ${dr.checks.map((ch, ci) => {
                       const needReason = ch.status === 'partial' || ch.status === 'missed';
@@ -12391,8 +12435,7 @@
                             <input type="text" class="hm-reason-input" data-hm-reason="${ti}-${ci}" placeholder="${ch.status === 'partial' ? 'اكتب سبب الإنجاز الجزئي (إجباري) *' : 'اكتب سبب عدم الإنجاز (إجباري) *'}" value="${esc(ch.reason || '')}" />` : ''}
                         </div>`;
                     }).join('')}
-                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px">
-                      ${canEditTasks ? `<button type="button" class="btn btn-outline btn-sm" data-hm-edit-tasks="${ti}">✎ إضافة / تعديل المهام</button>` : '<span></span>'}
+                    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
                       <button type="button" class="btn btn-primary btn-sm" data-hm-save="${ti}">💾 حفظ تقييم ${esc(t.roleTitle)}</button>
                     </div>
                   </div>`}
@@ -12437,11 +12480,6 @@
       hallMonitorState.date = e.target.value || todayISO();
       rerender();
     };
-    const editOrgBtn = body.querySelector('#hm-edit-org-btn');
-    if (editOrgBtn) editOrgBtn.onclick = () => { adminSysState.tab = 'org'; go('admin-system'); };
-    body.querySelectorAll('[data-hm-edit-tasks]').forEach((b) => {
-      b.onclick = () => openDailyTasksEditorModal(targets[Number(b.dataset.hmEditTasks)], selDate, rerender);
-    });
     const goDc = body.querySelector('#hm-go-dc');
     if (goDc && hasPerm('daily_coding')) goDc.onclick = () => go('daily-coding');
     const goDmg = body.querySelector('#hm-go-dmg');
