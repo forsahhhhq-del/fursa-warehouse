@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 71;
+  const APP_VERSION = 72;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -4150,6 +4150,9 @@
               <span class="badge ${invStatus(inv) === 'received' ? 'badge-success' : 'badge-warning'}">${invStatus(inv) === 'received' ? 'مستلمة في المخازن' : 'غير مستلمة'}</span>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
+              ${invStatus(inv) === 'received' && canPhoto
+                ? `<button type="button" class="btn btn-success btn-sm" id="inv-det-prep-lines">✨ تجهيز بنود الفاتورة للمشرفين</button>`
+                : ''}
               ${invStatus(inv) === 'received' && (hasPerm('dispatch_request') || hasPerm('dispatch_approve'))
                 ? `<button type="button" class="btn btn-orange btn-sm" id="inv-det-dispatch">📋 طلب تشفير / إنزال أصناف</button>`
                 : ''}
@@ -4171,6 +4174,8 @@
 
       host.querySelector('#back-to-folders').onclick = () => { stateObj.openedId = null; setDocTitleForInvoice(null); rerender(); };
       host.querySelector('#inv-det-pdf').onclick = () => printInvoicePDF(inv.id);
+      const prepBtn = host.querySelector('#inv-det-prep-lines');
+      if (prepBtn) prepBtn.onclick = () => openPrepareDispatchLinesModal(inv, () => rerender());
       const dispBtn = host.querySelector('#inv-det-dispatch');
       if (dispBtn) dispBtn.onclick = () => openInvoiceDispatchOrderModal(inv, rows, () => rerender());
       const edBtn = host.querySelector('#inv-det-edit');
@@ -15900,9 +15905,137 @@
     renderCards(shown, body.querySelector('#ft-list-host'));
   }
 
-  /* ---------- v71: أوامر التشفير والإنزال المعتمدة (من فواتير الموردين أو بضاعة قديمة بدون فاتورة) ---------- */
-  const dispatchOrderState = { tab: 'pending', q: '' };
+  /* ---------- v71/v72: أوامر التشفير والإنزال المعتمدة (حجب كامل لصورة الفاتورة والأسعار والكميات) ---------- */
+  const dispatchOrderState = { tab: 'invoices', openedInvId: '', q: '' };
   const manualOrderDraft = { itemName: '', qty: '1', path: 'both', groupId: '', invoiceNo: '', supplierName: '', urgent: false, note: '', photo: '' };
+
+  function getInvoicePlainDispatchLines(inv) {
+    const seen = new Set();
+    const out = [];
+    const add = (id, name, groupId = '', groupName = '') => {
+      const clean = String(name || '').trim();
+      if (!clean) return;
+      const k = clean.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ id: id || uid('ln'), name: clean, groupId: groupId || inv.groupId || '', groupName: groupName || inv.groupName || '' });
+    };
+    if (Array.isArray(inv.dispatchLines)) {
+      for (const ln of inv.dispatchLines) {
+        if (typeof ln === 'string') add('', ln);
+        else if (ln && ln.name) add(ln.id, ln.name, ln.groupId, ln.groupName);
+      }
+    }
+    const items = (state.items || []).filter((it) => it.invoiceId === inv.id);
+    for (const it of items) {
+      add(it.id, it.name || `صنف #${it.itemNo}`, it.groupId, it.groupName);
+    }
+    return out;
+  }
+
+  function openPrepareDispatchLinesModal(inv, onDone) {
+    if (!hasPerm('invoice_photo')) {
+      toast('ليس لديك صلاحية الاطلاع على صورة الفاتورة لتجهيز البنود.', 'warning');
+      return;
+    }
+    const existingNames = getInvoicePlainDispatchLines(inv).map((x) => x.name);
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal" style="max-width:660px">
+      <div class="modal-header">
+        <div>
+          <h3>✨ تجهيز بنود الفاتورة للمشرفين</h3>
+          <div class="muted" style="font-size:12px">فاتورة ${esc(inv.invoiceNo)} — ${esc(inv.supplierName)} (أسماء فقط — بدون أسعار أو كميات)</div>
+        </div>
+        <button type="button" class="btn btn-outline btn-xs" id="pdl-x">✕</button>
+      </div>
+      <div class="modal-body" style="max-height:70vh;overflow-y:auto">
+        <div class="notice-box" style="margin-bottom:10px;background:#ecfdf5;border-color:#a7f3d0;color:#065f46;font-size:12px">
+          🔒 <strong>حماية الخصوصية:</strong> لن تظهر صورة الفاتورة أو الأسعار أو الكميات للمشرفين — ستظهر لهم <strong>أسماء البنود فقط</strong> كأزرار قابلة للضغط.
+        </div>
+        ${inv.photo ? `
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:8px;border:1px solid var(--border);border-radius:12px;background:#fafafa">
+            <img src="${esc(inv.photo)}" data-zoom="${esc(inv.photo)}" data-cap="فاتورة ${esc(inv.invoiceNo)}" style="width:74px;height:74px;object-fit:cover;border-radius:10px;cursor:zoom-in;border:1px solid var(--border)" />
+            <div style="flex:1;min-width:170px">
+              <button type="button" class="btn btn-orange btn-sm" id="pdl-ai-btn" style="width:100%">✨ استخراج أسماء البنود بالذكاء الاصطناعي</button>
+              <div class="muted" style="font-size:11px;margin-top:4px" id="pdl-ai-status">يقرأ الأسماء فقط من الصورة ثم يمكنك تعديل أي حرف قبل الحفظ</div>
+            </div>
+          </div>` : `<div class="notice-box" style="margin-bottom:10px">لا توجد صورة مرفقة لهذه الفاتورة — اكتب أسماء البنود بالأسفل يدوياً.</div>`}
+        <div class="input-group">
+          <label for="pdl-txt">أسماء البنود (صنف واحد في كل سطر — بدون كميات أو أسعار) *</label>
+          <textarea id="pdl-txt" class="form-control" rows="7" placeholder="مثال:&#10;فستان ناعم طويل&#10;قميص ولادي قطن&#10;بنطلون جينز شبابي">${esc(existingNames.join('\n'))}</textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="pdl-cancel">إلغاء</button>
+        <button type="button" class="btn btn-primary" id="pdl-save">💾 حفظ البنود وإظهارها للمشرفين</button>
+      </div>
+    </div></div>`;
+
+    bindZoom(root);
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#pdl-x').onclick = close;
+    root.querySelector('#pdl-cancel').onclick = close;
+
+    const aiBtn = root.querySelector('#pdl-ai-btn');
+    if (aiBtn && inv.photo) {
+      aiBtn.onclick = async () => {
+        const stEl = root.querySelector('#pdl-ai-status');
+        const txtEl = root.querySelector('#pdl-txt');
+        aiBtn.disabled = true;
+        aiBtn.textContent = 'جاري قراءة صورة الفاتورة...';
+        if (stEl) stEl.textContent = 'يرجى الانتظار بضع ثوانٍ...';
+        try {
+          const resp = await fetch('/api/extract-invoice-lines', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: inv.photo }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            const msg = data.error || 'تعذر الاتصال بخدمة القراءة الذكية.';
+            if (stEl) stEl.textContent = msg;
+            toast(msg, 'warning');
+          } else if (Array.isArray(data.lines) && data.lines.length) {
+            const prev = txtEl.value.split('\n').map((s) => s.trim()).filter(Boolean);
+            const merged = [...new Set([...prev, ...data.lines])];
+            txtEl.value = merged.join('\n');
+            if (stEl) stEl.textContent = `✓ تم استخراج ${fmtNum(data.lines.length)} بند — راجع الأسماء ثم اضغط حفظ.`;
+            toast(`تم استخراج ${fmtNum(data.lines.length)} بند ✓`, 'success');
+          } else {
+            if (stEl) stEl.textContent = 'لم يتم العثور على أسطر واضحة — يمكنك كتابتها يدوياً بالأسفل.';
+            toast('لم تُستخرج أسطر واضحة من الصورة', 'warning');
+          }
+        } catch {
+          if (stEl) stEl.textContent = 'تعذر الاتصال بالخدمة حالياً — اكتب الأسماء يدوياً بالأسفل.';
+          toast('تعذر الاتصال بخدمة القراءة الذكية', 'warning');
+        } finally {
+          aiBtn.disabled = false;
+          aiBtn.textContent = '✨ استخراج أسماء البنود بالذكاء الاصطناعي';
+        }
+      };
+    }
+
+    root.querySelector('#pdl-save').onclick = async () => {
+      const raw = (root.querySelector('#pdl-txt').value || '').split('\n');
+      const seen = new Set();
+      const lines = [];
+      for (const r of raw) {
+        const clean = r.replace(/^\s*[\d٠-٩]+[\s\-.)،:]+/, '').trim();
+        if (clean && !seen.has(clean.toLowerCase())) {
+          seen.add(clean.toLowerCase());
+          lines.push({ id: uid('ln'), name: clean });
+        }
+      }
+      if (!lines.length) { toast('اكتب بنداً واحداً على الأقل قبل الحفظ', 'warning'); return; }
+      inv.dispatchLines = lines;
+      inv.updatedAt = new Date().toISOString();
+      queueOp(`تجهيز ${lines.length} بند للفاتورة ${inv.invoiceNo} للمشرفين`);
+      await persistState();
+      close();
+      toast(`تم حفظ ${fmtNum(lines.length)} بند — أصبحت ظاهرة للمشرفين بدون صورة أو أسعار ✓`, 'success');
+      if (onDone) onDone();
+    };
+  }
 
   const DISPATCH_PATH_META = {
     coding: { label: 'تشفير فقط', cls: 'badge-info' },
@@ -15938,23 +16071,24 @@
 
   function openInvoiceDispatchOrderModal(inv, rows, onDone) {
     const canApprove = hasPerm('dispatch_approve');
-    if (!rows || !rows.length) {
-      toast('لا توجد أصناف مسجلة داخل هذه الفاتورة بعد — استخدم «+ صنف قديم / بدون فاتورة» من شاشة أوامر التشفير والإنزال.', 'warning');
+    const plainLines = getInvoicePlainDispatchLines(inv);
+    if (!plainLines.length) {
+      toast('لم تُجهّز أسماء البنود لهذه الفاتورة بعد — استخدم «تجهيز بنود الفاتورة للمشرفين» أو أضفها يدوياً.', 'warning');
       return;
     }
     const root = document.getElementById('modal-root');
     root.innerHTML = `<div class="modal-backdrop"><div class="modal" style="max-width:680px">
       <div class="modal-header">
         <div>
-          <h3>📋 طلب تشفير / إنزال أصناف</h3>
-          <div class="muted" style="font-size:12px">فاتورة ${esc(inv.invoiceNo)} — ${esc(inv.supplierName)}</div>
+          <h3>📋 اختيار بنود الفاتورة</h3>
+          <div class="muted" style="font-size:12px">${esc(inv.supplierName)} · فاتورة ${esc(inv.invoiceNo)}</div>
         </div>
         <button type="button" class="btn btn-outline btn-xs" id="ido-x">✕</button>
       </div>
       <div class="modal-body" style="max-height:68vh;overflow-y:auto">
         <div class="form-grid-2" style="margin-bottom:12px">
           <div class="input-group">
-            <label for="ido-path">مسار التنفيذ للأصناف المحددة</label>
+            <label for="ido-path">مسار التنفيذ للبنود المختارة</label>
             <select id="ido-path" class="form-control">
               <option value="both">تشفير أولاً ← ثم إنزال للصالة</option>
               <option value="floor">إنزال للصالة فقط (مشفّر مسبقاً)</option>
@@ -15968,32 +16102,16 @@
             </label>
           </div>
         </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;flex-wrap:wrap">
-          <strong style="font-size:13px">اختر الأصناف والكميات المطلوبة (يمكن اختيار جزء فقط):</strong>
-          <div style="display:flex;gap:6px">
-            <button type="button" class="btn btn-outline btn-xs" id="ido-all">تحديد الكل</button>
-            <button type="button" class="btn btn-outline btn-xs" id="ido-none">إلغاء الكل</button>
-          </div>
-        </div>
+        <div class="muted" style="font-size:12px;margin-bottom:8px">اضغط على أي بند لتحديده، ثم اكتب <strong>الكمية المطلوبة يدوياً</strong>:</div>
         <div style="display:flex;flex-direction:column;gap:8px">
-          ${rows.map((it, idx) => {
-            const defQty = Number(it.remainingQty || it.initialQty || 1);
-            return `
-            <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:12px;background:#fff">
+          ${plainLines.map((ln, idx) => `
+            <div class="do-line-row" data-ido-row="${idx}">
               <input type="checkbox" class="ido-chk" data-ido-i="${idx}" style="width:19px;height:19px;accent-color:var(--brand-red);flex-shrink:0" />
-              ${it.photo ? `<img src="${esc(it.photo)}" style="width:42px;height:42px;border-radius:8px;object-fit:cover;flex-shrink:0" />` : `<div class="item-thumb-ph" style="width:42px;height:42px;font-size:10px;flex-shrink:0">بدون</div>`}
-              <div style="flex:1;min-width:0">
-                <div style="font-weight:800;font-size:13.5px">${esc(it.name || `صنف #${it.itemNo}`)}</div>
-                <div class="muted" style="font-size:11.5px">${it.groupName ? `${esc(it.groupName)} · ` : ''}الكمية في الفاتورة: ${fmtNum(it.initialQty)}</div>
-              </div>
-              <div style="width:92px;flex-shrink:0">
-                <label style="font-size:10.5px;color:var(--text-muted);display:block">الكمية المطلوبة</label>
-                <input type="number" min="1" step="1" class="form-control tabular ido-qty" data-ido-q="${idx}" value="${esc(String(Math.max(1, defQty)))}" style="height:34px;padding:4px 6px;font-weight:800" />
-              </div>
-            </div>`;
-          }).join('')}
+              <div class="do-line-name">${esc(ln.name)}</div>
+              <input type="number" min="1" step="1" inputmode="numeric" placeholder="الكمية" class="form-control tabular ido-qty" data-ido-q="${idx}" style="width:86px;height:36px;padding:4px 6px;font-weight:800;flex-shrink:0" />
+            </div>`).join('')}
         </div>
-        ${canApprove ? `<div class="notice-box" style="margin-top:12px;background:#ecfdf5;border-color:#a7f3d0;color:#065f46">لديك صلاحية الاعتماد — سيتم اعتماد وترتيب الأصناف المختارة فوراً وإرسالها لعمال التشفير / المخزن.</div>` : `<div class="notice-box" style="margin-top:12px">ستُرسل الأصناف المختارة بحالة <strong>«بانتظار الاعتماد»</strong> حتى يعتمدها مشرف الصالة أو الإدارة.</div>`}
+        ${canApprove ? `<div class="notice-box" style="margin-top:12px;background:#ecfdf5;border-color:#a7f3d0;color:#065f46">لديك صلاحية الاعتماد — سيتم اعتماد وترتيب البنود المختارة فوراً وإرسالها لعمال التشفير / المخزن.</div>` : `<div class="notice-box" style="margin-top:12px">ستُرسل البنود المختارة بحالة <strong>«بانتظار الاعتماد»</strong> حتى يعتمدها مشرف الصالة أو الإدارة.</div>`}
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline" id="ido-cancel">إلغاء</button>
@@ -16004,35 +16122,59 @@
     const close = () => { root.innerHTML = ''; };
     root.querySelector('#ido-x').onclick = close;
     root.querySelector('#ido-cancel').onclick = close;
-    root.querySelector('#ido-all').onclick = () => root.querySelectorAll('.ido-chk').forEach((c) => { c.checked = true; });
-    root.querySelector('#ido-none').onclick = () => root.querySelectorAll('.ido-chk').forEach((c) => { c.checked = false; });
+    root.querySelectorAll('[data-ido-row]').forEach((rowEl) => {
+      const idx = rowEl.dataset.idoRow;
+      const chk = rowEl.querySelector('.ido-chk');
+      const qtyInp = rowEl.querySelector('.ido-qty');
+      rowEl.onclick = (e) => {
+        if (e.target === qtyInp || e.target === chk) return;
+        chk.checked = !chk.checked;
+        rowEl.classList.toggle('selected', chk.checked);
+        if (chk.checked) qtyInp.focus();
+      };
+      chk.onchange = () => rowEl.classList.toggle('selected', chk.checked);
+      qtyInp.oninput = () => {
+        if (Number(qtyInp.value) > 0 && !chk.checked) {
+          chk.checked = true;
+          rowEl.classList.add('selected');
+        }
+      };
+    });
+
     root.querySelector('#ido-save').onclick = async () => {
       const checked = [...root.querySelectorAll('.ido-chk:checked')];
-      if (!checked.length) { toast('اختر صنفاً واحداً على الأقل', 'warning'); return; }
+      if (!checked.length) { toast('اختر بنداً واحداً على الأقل', 'warning'); return; }
+      const itemsToAdd = [];
+      for (const ch of checked) {
+        const idx = Number(ch.dataset.idoI);
+        const ln = plainLines[idx];
+        const qInp = root.querySelector(`[data-ido-q="${idx}"]`);
+        const tQty = Math.floor(Number(qInp?.value || 0));
+        if (!tQty || tQty <= 0) {
+          toast(`اكتب الكمية المطلوبة يدوياً للبند «${ln.name}»`, 'warning');
+          if (qInp) qInp.focus();
+          return;
+        }
+        itemsToAdd.push({ ln, tQty });
+      }
       const path = root.querySelector('#ido-path').value || 'both';
       const urgent = Boolean(root.querySelector('#ido-urgent').checked);
       const now = new Date().toISOString();
       if (!Array.isArray(state.dispatchOrders)) state.dispatchOrders = [];
       let prio = nextDispatchPriority();
       const targetStatus = canApprove ? (path === 'floor' ? 'approved_floor' : 'approved_coding') : 'pending_approval';
-      let added = 0;
-      for (const ch of checked) {
-        const idx = Number(ch.dataset.idoI);
-        const it = rows[idx];
-        if (!it) continue;
-        const qInp = root.querySelector(`[data-ido-q="${idx}"]`);
-        const tQty = Math.max(1, Math.floor(Number(qInp?.value || it.initialQty || 1)));
+      for (const { ln, tQty } of itemsToAdd) {
         state.dispatchOrders.push({
           id: uid('ord'),
           source: 'invoice',
           invoiceId: inv.id,
           invoiceNo: inv.invoiceNo || '',
           supplierName: inv.supplierName || '',
-          itemId: it.id,
-          itemName: it.name || `صنف #${it.itemNo}`,
-          groupId: it.groupId || inv.groupId || '',
-          groupName: it.groupName || inv.groupName || '',
-          photo: it.photo || '',
+          itemId: ln.id || '',
+          itemName: ln.name,
+          groupId: ln.groupId || inv.groupId || '',
+          groupName: ln.groupName || inv.groupName || '',
+          photo: '',
           targetQty: tQty,
           codedQty: 0,
           dispatchedQty: 0,
@@ -16049,12 +16191,11 @@
           createdAt: now,
           updatedAt: now,
         });
-        added += 1;
       }
-      queueOp(`أمر تشفير/إنزال (${added} صنف) من فاتورة ${inv.invoiceNo}`);
+      queueOp(`أمر تشفير/إنزال (${itemsToAdd.length} بند) من فاتورة ${inv.invoiceNo}`);
       await persistState();
       close();
-      toast(canApprove ? `تم اعتماد وإرسال ${fmtNum(added)} أصناف للتنفيذ ✓` : `تم رفع طلب ${fmtNum(added)} أصناف بانتظار الاعتماد`, 'success');
+      toast(canApprove ? `تم اعتماد وإرسال ${fmtNum(itemsToAdd.length)} بنود للتنفيذ ✓` : `تم رفع طلب ${fmtNum(itemsToAdd.length)} بنود بانتظار الاعتماد`, 'success');
       if (onDone) onDone();
     };
   }
@@ -16068,19 +16209,21 @@
     }
     if (!Array.isArray(state.dispatchOrders)) state.dispatchOrders = [];
     const all = sortDispatchOrders(state.dispatchOrders);
+    const recInvs = sortInvoicesNewestFirst((state.invoices || []).filter((i) => invStatus(i) === 'received'));
     const pendApp = all.filter((x) => x.status === 'pending_approval');
     const appCoding = all.filter((x) => x.status === 'approved_coding');
     const appFloor = all.filter((x) => x.status === 'approved_floor');
     const doneList = all.filter((x) => x.status === 'done' || x.status === 'rejected');
 
     const tabs = [
+      { id: 'invoices', label: `الفواتير المستلمة (${fmtNum(recInvs.length)})` },
       { id: 'pending', label: `بانتظار الاعتماد (${fmtNum(pendApp.length)})` },
       { id: 'coding', label: `أولوية التشفير (${fmtNum(appCoding.length)})` },
       { id: 'floor', label: `أولوية الإنزال (${fmtNum(appFloor.length)})` },
       { id: 'done', label: `مكتملة / مرفوضة (${fmtNum(doneList.length)})` },
       { id: 'manual', label: '+ صنف قديم / يدوي' },
     ];
-    if (!tabs.some((t) => t.id === dispatchOrderState.tab)) dispatchOrderState.tab = canApprove && pendApp.length ? 'pending' : (appCoding.length ? 'coding' : (appFloor.length ? 'floor' : 'manual'));
+    if (!tabs.some((t) => t.id === dispatchOrderState.tab)) dispatchOrderState.tab = 'invoices';
 
     const exceptionsToday = [
       ...(state.dailyCodings || []).filter((x) => x.outsidePlanReason && String(x.date || '').slice(0, 10) === todayISO()).map((x) => ({ kind: 'تشفير خارج الخطة', name: x.itemName, by: x.supervisorName, reason: x.outsidePlanReason, at: x.createdAt })),
@@ -16088,18 +16231,18 @@
     ];
 
     mc.innerHTML = `
-      <div class="panel" style="margin-bottom:14px">
-        <div class="panel-header">
-          <div>
+      <div class="panel" style="margin-bottom:12px">
+        <div class="panel-header" style="flex-wrap:wrap;gap:8px">
+          <div style="flex:1;min-width:190px">
             <h3 class="panel-title">📋 أوامر التشفير والإنزال المعتمدة</h3>
-            <div class="muted" style="font-size:12px">تحديد أولويات الأصناف والكميات (من فواتير الموردين أو بضاعة قديمة بدون فاتورة) قبل التشفير والإنزال</div>
+            <div class="muted" style="font-size:12px">اختر الفاتورة المستلمة ← اضغط على أسماء البنود (بدون صورة أو أسعار) ← اكتب الكمية يدوياً</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="btn btn-outline btn-sm" id="do-print-btn">🖨 طباعة / PDF</button>
+            <button type="button" class="btn btn-outline btn-sm" id="do-print-btn">🖨 PDF</button>
             <button type="button" class="btn btn-outline btn-sm" id="do-home-btn">← الرئيسية</button>
           </div>
         </div>
-        <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
+        <div class="panel-body" style="padding:10px 12px">
           <div class="sub-tabs" style="margin:0">
             ${tabs.map((t) => `<button type="button" class="sub-tab-btn ${dispatchOrderState.tab === t.id ? 'active' : ''}" data-do-tab="${t.id}">${esc(t.label)}</button>`).join('')}
           </div>
@@ -16107,7 +16250,7 @@
       </div>
 
       ${exceptionsToday.length ? `
-        <div class="notice-box" style="margin-bottom:14px;background:#fef2f2;border-color:#fecaca;color:#991b1b">
+        <div class="notice-box" style="margin-bottom:12px;background:#fef2f2;border-color:#fecaca;color:#991b1b">
           <strong>⚠ استثناءات اليوم خارج الخطة المعتمدة (${fmtNum(exceptionsToday.length)}):</strong>
           <div style="margin-top:4px;font-size:12px">
             ${exceptionsToday.slice(0, 5).map((ex) => `<div>• <strong>${esc(ex.kind)}:</strong> ${esc(ex.name)} — ${esc(ex.by)} (السبب: ${esc(ex.reason)})</div>`).join('')}
@@ -16119,7 +16262,11 @@
 
     mc.querySelector('#do-home-btn').onclick = () => go('home');
     mc.querySelectorAll('[data-do-tab]').forEach((b) => {
-      b.onclick = () => { dispatchOrderState.tab = b.dataset.doTab; renderDispatchOrdersScreen(mc); };
+      b.onclick = () => {
+        dispatchOrderState.tab = b.dataset.doTab;
+        if (b.dataset.doTab !== 'invoices') dispatchOrderState.openedInvId = '';
+        renderDispatchOrdersScreen(mc);
+      };
     });
     mc.querySelector('#do-print-btn').onclick = () => {
       const sheet = document.getElementById('print-sheet');
@@ -16145,6 +16292,162 @@
 
     const body = mc.querySelector('#do-body');
     const allGroups = getGroups();
+
+    if (dispatchOrderState.tab === 'invoices') {
+      if (dispatchOrderState.openedInvId) {
+        const inv = recInvs.find((i) => i.id === dispatchOrderState.openedInvId);
+        if (!inv) { dispatchOrderState.openedInvId = ''; return renderDispatchOrdersScreen(mc); }
+        const plainLines = getInvoicePlainDispatchLines(inv);
+        const canPrep = hasPerm('invoice_photo');
+        body.innerHTML = `
+          <div class="panel">
+            <div class="panel-header" style="flex-wrap:wrap;gap:8px">
+              <div>
+                <h3 class="panel-title">📁 ${esc(inv.supplierName)}</h3>
+                <div class="muted" style="font-size:12px">فاتورة ${esc(inv.invoiceNo)} · ${esc(inv.date || '')} · <strong>${fmtNum(plainLines.length)}</strong> بند جاهز</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${canPrep ? `<button type="button" class="btn btn-success btn-sm" id="doi-prep">✨ تجهيز / تعديل البنود</button>` : ''}
+                <button type="button" class="btn btn-outline btn-sm" id="doi-back">← كل الفواتير</button>
+              </div>
+            </div>
+            <div class="panel-body">
+              ${!plainLines.length
+                ? `<div class="empty-state" style="padding:18px">لم تُجهّز أسماء البنود لهذه الفاتورة بعد.<div class="muted" style="font-size:12px;margin-top:6px">حرصاً على سرية الفاتورة لا تظهر صورتها هنا — يجهّز أمين المخزن/المصوّر أسماء البنود فقط من داخل الفاتورة لتظهر هنا كأزرار قابلة للضغط.</div></div>`
+                : `
+                  <div class="form-grid-2" style="margin-bottom:12px">
+                    <div class="input-group">
+                      <label for="doi-path">المسار</label>
+                      <select id="doi-path" class="form-control">
+                        <option value="both">تشفير أولاً ← ثم إنزال للصالة</option>
+                        <option value="floor">إنزال للصالة فقط</option>
+                        <option value="coding">تشفير فقط</option>
+                      </select>
+                    </div>
+                    <div class="input-group" style="justify-content:center">
+                      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:18px">
+                        <input type="checkbox" id="doi-urgent" style="width:18px;height:18px;accent-color:var(--brand-red)" />
+                        <span style="font-weight:800;color:#b91c1c">🔥 أولوية عاجلة</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="muted" style="font-size:12px;margin-bottom:8px">اضغط على البند المطلوب واكتب <strong>الكمية يدوياً</strong> (بدون إظهار أي صورة أو سعر):</div>
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    ${plainLines.map((ln, idx) => `
+                      <div class="do-line-row" data-doi-row="${idx}">
+                        <input type="checkbox" class="doi-chk" data-doi-i="${idx}" style="width:19px;height:19px;accent-color:var(--brand-red);flex-shrink:0" />
+                        <div class="do-line-name">${esc(ln.name)}</div>
+                        <input type="number" min="1" step="1" inputmode="numeric" placeholder="الكمية" class="form-control tabular doi-qty" data-doi-q="${idx}" style="width:86px;height:36px;padding:4px 6px;font-weight:800;flex-shrink:0" />
+                      </div>`).join('')}
+                  </div>
+                  <button type="button" class="btn btn-primary btn-lg" id="doi-submit" style="width:100%;margin-top:14px">${canApprove ? '✓ اعتماد وإرسال البنود المختارة' : 'رفع البنود المختارة للاعتماد'}</button>
+                `}
+            </div>
+          </div>`;
+
+        body.querySelector('#doi-back').onclick = () => { dispatchOrderState.openedInvId = ''; renderDispatchOrdersScreen(mc); };
+        const pBtn = body.querySelector('#doi-prep');
+        if (pBtn) pBtn.onclick = () => openPrepareDispatchLinesModal(inv, () => renderDispatchOrdersScreen(mc));
+        body.querySelectorAll('[data-doi-row]').forEach((rowEl) => {
+          const chk = rowEl.querySelector('.doi-chk');
+          const qtyInp = rowEl.querySelector('.doi-qty');
+          rowEl.onclick = (e) => {
+            if (e.target === qtyInp || e.target === chk) return;
+            chk.checked = !chk.checked;
+            rowEl.classList.toggle('selected', chk.checked);
+            if (chk.checked) qtyInp.focus();
+          };
+          chk.onchange = () => rowEl.classList.toggle('selected', chk.checked);
+          qtyInp.oninput = () => {
+            if (Number(qtyInp.value) > 0 && !chk.checked) {
+              chk.checked = true;
+              rowEl.classList.add('selected');
+            }
+          };
+        });
+        const subBtn = body.querySelector('#doi-submit');
+        if (subBtn) subBtn.onclick = async () => {
+          const checked = [...body.querySelectorAll('.doi-chk:checked')];
+          if (!checked.length) { toast('اضغط على بند واحد على الأقل لاختياره', 'warning'); return; }
+          const picked = [];
+          for (const ch of checked) {
+            const idx = Number(ch.dataset.doiI);
+            const ln = plainLines[idx];
+            const qInp = body.querySelector(`[data-doi-q="${idx}"]`);
+            const tQty = Math.floor(Number(qInp?.value || 0));
+            if (!tQty || tQty <= 0) {
+              toast(`اكتب الكمية يدوياً للبند «${ln.name}»`, 'warning');
+              if (qInp) qInp.focus();
+              return;
+            }
+            picked.push({ ln, tQty });
+          }
+          const path = body.querySelector('#doi-path').value || 'both';
+          const urgent = Boolean(body.querySelector('#doi-urgent').checked);
+          const now = new Date().toISOString();
+          let prio = nextDispatchPriority();
+          const st = canApprove ? (path === 'floor' ? 'approved_floor' : 'approved_coding') : 'pending_approval';
+          for (const { ln, tQty } of picked) {
+            state.dispatchOrders.push({
+              id: uid('ord'),
+              source: 'invoice',
+              invoiceId: inv.id,
+              invoiceNo: inv.invoiceNo || '',
+              supplierName: inv.supplierName || '',
+              itemId: ln.id || '',
+              itemName: ln.name,
+              groupId: ln.groupId || inv.groupId || '',
+              groupName: ln.groupName || inv.groupName || '',
+              photo: '',
+              targetQty: tQty,
+              codedQty: 0,
+              dispatchedQty: 0,
+              path,
+              urgent,
+              priorityOrder: prio++,
+              status: st,
+              note: '',
+              requestedById: currentUser?.id || '',
+              requestedByName: currentUser?.name || '',
+              approvedById: canApprove ? (currentUser?.id || '') : '',
+              approvedByName: canApprove ? (currentUser?.name || '') : '',
+              approvedAt: canApprove ? now : '',
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+          queueOp(`أمر تشفير/إنزال (${picked.length} بند) من فاتورة ${inv.invoiceNo}`);
+          await persistState();
+          dispatchOrderState.openedInvId = '';
+          dispatchOrderState.tab = canApprove ? (path === 'floor' ? 'floor' : 'coding') : 'pending';
+          toast(canApprove ? `تم اعتماد وإرسال ${fmtNum(picked.length)} بنود للتنفيذ ✓` : `تم رفع طلب ${fmtNum(picked.length)} بنود بانتظار الاعتماد`, 'success');
+          renderDispatchOrdersScreen(mc);
+        };
+        return;
+      }
+
+      if (!recInvs.length) {
+        body.innerHTML = `<div class="panel"><div class="empty-state">لا توجد فواتير مستلمة في المخازن حالياً.</div></div>`;
+        return;
+      }
+      body.innerHTML = `
+        <div class="do-folders-grid">
+          ${recInvs.map((inv) => {
+            const cnt = getInvoicePlainDispatchLines(inv).length;
+            return `<button type="button" class="do-folder-card" data-do-openinv="${esc(inv.id)}">
+              <span class="hm-icon ${cnt ? 'emerald' : 'slate'}" style="width:44px;height:44px;border-radius:14px">${OPS_ICONS.receive}</span>
+              <span class="do-folder-sup">${esc(inv.supplierName)}</span>
+              <span class="badge badge-neutral tabular">${esc(inv.invoiceNo)}</span>
+              <span class="muted tabular" style="font-size:11px">${esc(inv.date || '')}</span>
+              <span class="badge ${cnt ? 'badge-success' : 'badge-warning'}">${cnt ? `${fmtNum(cnt)} بند جاهز` : 'بانتظار تجهيز البنود'}</span>
+            </button>`;
+          }).join('')}
+        </div>`;
+      body.querySelectorAll('[data-do-openinv]').forEach((b) => {
+        b.onclick = () => { dispatchOrderState.openedInvId = b.dataset.doOpeninv; renderDispatchOrdersScreen(mc); };
+      });
+      return;
+    }
 
     if (dispatchOrderState.tab === 'manual') {
       const invOpts = (state.invoices || []).filter((i) => invStatus(i) === 'received').slice(0, 60);
