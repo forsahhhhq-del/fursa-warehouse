@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 73;
+  const APP_VERSION = 74;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -1566,6 +1566,7 @@
     'hub-barcode': '4- طباعة الباركود',
     'hub-hall-monitor': '7- متابعة الصالة',
     'hub-admin': '8- إدارة النظام والتقارير',
+    'hub-my-work': 'مهامي وصلاحياتي',
     'violations': '3- سجل المخالفات والتنبيهات',
     'staff-rewards': '8- الترقيات والحوافز والتدريب',
     'floor-transfers': 'نزول البضاعة للصالة',
@@ -2151,9 +2152,14 @@
       return;
     }
 
-    const { hubs, flatItems } = buildHubsData();
+    const { hubs, flatItems, myWorkHub } = buildHubsData();
+    const isAdminUser = hasPerm('manage_users');
+    const backIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
+    const homeIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>';
+
     const tabs = [
-      { id: 'home', label: 'الرئيسية', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>', active: false },
+      { id: '__back__', label: 'رجوع', icon: backIcon, active: false, isBack: true },
+      { id: 'home', label: 'الرئيسية', icon: homeIcon, active: false },
     ];
     if (flatItems.length <= 3) {
       flatItems.forEach((it, idx) => {
@@ -2168,6 +2174,14 @@
           icon: it.icon,
           active: isAct,
         });
+      });
+    } else if (!isAdminUser && myWorkHub) {
+      tabs.push({
+        id: 'hub-my-work',
+        direct: false,
+        label: myWorkHub.badge > 0 ? `${myWorkHub.title} (${fmtNum(myWorkHub.badge)})` : myWorkHub.title,
+        icon: myWorkHub.icon,
+        active: activeView === 'hub-my-work',
       });
     } else {
       for (const h of hubs) {
@@ -2200,6 +2214,7 @@
         opsMenuOpen = false;
         const t = tabs[Number(b.dataset.tidx)];
         if (!t) return;
+        if (t.isBack) { goBack(); return; }
         if (t.direct) activateHubItem(flatItems[t.idx]);
         else go(t.id);
       };
@@ -2760,19 +2775,62 @@
     renderModal();
   }
 
-  function go(view) {
+  const navStack = [];
+
+  function goBack(opts = {}) {
     if (typeof stopActiveBarcodeScanner === 'function') stopActiveBarcodeScanner();
-    activeView = view;
+    // If inside an opened invoice/folder inside a screen, step out to its list first
+    if (activeView === 'today-invoices' && mainFoldersState.openedId) {
+      mainFoldersState.openedId = null;
+      setDocTitleForInvoice(null);
+      renderMain();
+      return;
+    }
+    if (activeView === 'data-entry' && dataEntryState.openedId) {
+      dataEntryState.openedId = null;
+      setDocTitleForInvoice(null);
+      renderMain();
+      return;
+    }
+    if (activeView === 'dispatch-orders' && dispatchOrderState.openedInvId) {
+      dispatchOrderState.openedInvId = '';
+      renderMain();
+      return;
+    }
+    const prev = navStack.pop() || 'home';
+    go(prev, { fromBack: true, fromPop: Boolean(opts.fromPop) });
+  }
+
+  function go(view, opts = {}) {
+    if (typeof stopActiveBarcodeScanner === 'function') stopActiveBarcodeScanner();
+    let target = view;
+    if (target === 'users' || target === 'permissions') target = 'users-perms';
+    if (target === 'home') {
+      navStack.length = 0;
+    } else if (!opts.fromBack && activeView && activeView !== target) {
+      if (navStack[navStack.length - 1] !== activeView) navStack.push(activeView);
+      if (navStack.length > 20) navStack.shift();
+    }
+    activeView = target;
     opsMenuOpen = false;
     document.title = APP_DEFAULT_TITLE;
-    if (view === 'add-invoice' && (!draftInv || draftInv.receivingInvoiceId)) resetDraftInv();
-    if (view === 'users' || view === 'permissions') { activeView = 'users-perms'; }
+    if (target === 'add-invoice' && (!draftInv || draftInv.receivingInvoiceId)) resetDraftInv();
+    if (!opts.fromPop && typeof history !== 'undefined' && history.pushState) {
+      try { history.pushState({ view: target }, ''); } catch {}
+    }
     renderTopNav();
     renderMain();
     window.scrollTo({ top: 0, behavior: 'instant' });
     maybeRunPendingAutoUpdate();
     schedulePresenceUpdate();
   }
+
+  window.addEventListener('popstate', () => {
+    if (!currentUser) return;
+    if (activeView !== 'home') {
+      goBack({ fromPop: true });
+    }
+  });
 
   function renderMain() {
     const mc = document.getElementById('main-content');
@@ -2790,7 +2848,7 @@
     if (activeView === 'item-photography') return renderItemPhotography(mc);
     if (activeView === 'admin-system') return renderAdminSystem(mc);
     if (activeView === 'daily-coding') return renderDailyCodingScreen(mc);
-    if (['hub-warehouse', 'hub-entry-photo', 'hub-supervisors', 'hub-barcode', 'hub-hall-monitor', 'hub-admin'].includes(activeView)) return renderHubView(mc, activeView);
+    if (['hub-my-work', 'hub-warehouse', 'hub-entry-photo', 'hub-supervisors', 'hub-barcode', 'hub-hall-monitor', 'hub-admin'].includes(activeView)) return renderHubView(mc, activeView);
     if (activeView === 'hall-monitor') return renderHallMonitor(mc);
     if (activeView === 'maintenance-tools') return renderMaintenanceTools(mc);
     if (activeView === 'violations') return renderViolationsScreen(mc);
@@ -3867,34 +3925,62 @@
       badge: h.items.reduce((s, x) => s + Number(x.badge || 0), 0),
       danger: h.items.some((x) => x.danger),
     }));
-    // Deduplicate flatItems by key for small accounts (<=3 unique screens)
-    const seenKeys = new Set();
+    // Deduplicate flatItems by EXACT destination signature so no tool ever appears 2-3 times
+    const itemSig = (it) => [
+      it.id || '',
+      it.action || '',
+      it.invStatusTab || '',
+      it.retTab || '',
+      it.deDoc || '',
+      it.deStatusTab || '',
+      it.deRetTab || '',
+      it.evTab || '',
+      it.admTab || '',
+      it.hmTab || '',
+      it.ftTab || '',
+      it.repTab || '',
+    ].join('|');
+    const seenSigs = new Set();
     const flatItems = [];
     for (const h of hubs) {
       for (const it of h.items) {
-        if (seenKeys.has(it.key)) continue;
-        seenKeys.add(it.key);
+        const sig = itemSig(it);
+        if (seenSigs.has(sig)) continue;
+        seenSigs.add(sig);
         flatItems.push(it);
       }
     }
-    return { hubs, flatItems, hasOps, pendingInvCount };
+    const role = getRole(currentUser?.roleId);
+    const isHallSup = hasPerm('tasks_monitor');
+    const myWorkHub = flatItems.length ? {
+      id: 'hub-my-work',
+      title: isHallSup ? 'متابعة الصالة' : `شاشة ${role?.name || 'العمل'}`,
+      sub: flatItems.map((x) => x.title).slice(0, 5).join(' · ') + (flatItems.length > 5 ? ' ...' : ''),
+      icon: isHallSup ? OPS_ICONS.checklist : (hubs[0]?.icon || OPS_ICONS.checklist),
+      color: isHallSup ? 'orange' : (hubs[0]?.color || ''),
+      items: flatItems,
+      badge: flatItems.reduce((s, x) => s + Number(x.badge || 0), 0),
+      danger: flatItems.some((x) => x.danger),
+    } : null;
+
+    return { hubs, flatItems, myWorkHub, hasOps, pendingInvCount };
   }
 
   function renderHubView(mc, hubId) {
-    const { hubs } = buildHubsData();
-    const hub = hubs.find((h) => h.id === hubId);
+    const { hubs, myWorkHub } = buildHubsData();
+    const hub = hubId === 'hub-my-work' ? myWorkHub : hubs.find((h) => h.id === hubId);
     if (!hub) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات متاحة داخل هذا القسم حسب صلاحياتك الحالية.</div></div>`;
       return;
     }
     mc.innerHTML = `
       <div class="panel" style="margin-bottom:14px">
-        <div class="panel-header">
-          <div>
+        <div class="panel-header" style="flex-wrap:wrap;gap:8px">
+          <div style="flex:1;min-width:170px">
             <h3 class="panel-title">${esc(hub.title)}</h3>
-            <div class="muted" style="font-size:12px">${esc(hub.items.map((x) => x.title).join(' · '))}</div>
+            <div class="muted" style="font-size:12px">${fmtNum(hub.items.length)} أقسام ومهام مفعّلة لهذا الحساب</div>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" id="hub-back-home">← الرئيسية</button>
+          <button type="button" class="btn btn-outline btn-sm" id="hub-back-btn">→ رجوع</button>
         </div>
       </div>
       <div class="home-menu-grid">
@@ -3907,18 +3993,19 @@
           </button>`).join('')}
       </div>
     `;
-    mc.querySelector('#hub-back-home').onclick = () => go('home');
+    mc.querySelector('#hub-back-btn').onclick = () => goBack();
     mc.querySelectorAll('[data-hub-item]').forEach((b) => {
       b.onclick = () => activateHubItem(hub.items[Number(b.dataset.hubItem)]);
     });
   }
 
-  /* ---------- FIRST SCREEN AFTER LOGIN: Exact 8 Numbered Sections (or Direct 1-3 Buttons) ---------- */
+  /* ---------- FIRST SCREEN AFTER LOGIN: Admin gets 8 Hubs; Staff get 1 Clean Role Icon (or Direct 1-3 Buttons) ---------- */
   function renderHome(mc) {
     mainFoldersState.openedId = null;
     const role = getRole(currentUser?.roleId);
-    const { hubs, flatItems, hasOps, pendingInvCount } = buildHubsData();
+    const { hubs, flatItems, myWorkHub, hasOps, pendingInvCount } = buildHubsData();
     const receivedInvCount = state.invoices.length - pendingInvCount;
+    const isAdminUser = hasPerm('manage_users');
 
     if (!flatItems.length) {
       mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد شاشات مفعّلة لهذا الحساب حالياً — راجع مدير المركز لتفعيل الصلاحيات.</div></div>`;
@@ -3934,6 +4021,7 @@
     const invSummary = hasOps ? ` · غير مستلمة: ${fmtNum(pendingInvCount)} · مستلمة: ${fmtNum(receivedInvCount)}` : '';
 
     const useDirect = flatItems.length <= 3;
+    const useSingleRoleCard = !isAdminUser && !useDirect && Boolean(myWorkHub);
 
     mc.innerHTML = `
       <div class="home-welcome-bar">
@@ -3944,7 +4032,7 @@
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button type="button" class="btn btn-outline btn-sm" id="home-suggest-btn">💡 اقتراح</button>
           <button type="button" class="btn btn-outline btn-sm" id="home-change-pin-btn">🔑 تغيير رمزي</button>
-          ${hasPerm('manage_users') ? `<button type="button" class="btn btn-success btn-sm" id="home-devices-btn">🟢 الأجهزة المتصلة</button>` : ''}
+          ${isAdminUser ? `<button type="button" class="btn btn-success btn-sm" id="home-devices-btn">🟢 الأجهزة المتصلة</button>` : ''}
           ${hasPerm('view_invoices') ? `<button type="button" class="btn btn-outline btn-sm" id="home-quick-folders">فتح مجلدات الفواتير</button>` : ''}
         </div>
       </div>
@@ -3962,16 +4050,26 @@
                 <span class="hm-sub">${esc(it.sub)}</span>
               </button>`).join('')}
           </div>`
-        : `<div class="hub-grid">
-            ${hubs.map((h) => `
-              <button type="button" class="hub-card" data-hm-go="${h.id}">
-                ${h.badge > 0 ? `<span class="hm-badge ${h.danger ? 'danger' : ''}">${fmtNum(h.badge)}</span>` : ''}
-                <span class="hm-icon ${h.color}">${h.icon}</span>
-                <span class="hub-card-title">${esc(h.title)}</span>
-                <span class="hub-card-sub">${esc(h.sub)}</span>
-                ${h.direct ? `<span class="hub-count-pill">دخول مباشر</span>` : `<span class="hub-count-pill tabular">${fmtNum(h.items.length)} أقسام</span>`}
-              </button>`).join('')}
-          </div>`}
+        : (useSingleRoleCard
+          ? `<div style="max-width:460px;margin:0 auto">
+              <button type="button" class="hub-card" data-hm-go="hub-my-work" style="width:100%;padding:28px 18px 24px">
+                ${myWorkHub.badge > 0 ? `<span class="hm-badge ${myWorkHub.danger ? 'danger' : ''}">${fmtNum(myWorkHub.badge)}</span>` : ''}
+                <span class="hm-icon ${myWorkHub.color}" style="width:66px;height:66px;border-radius:20px">${myWorkHub.icon}</span>
+                <span class="hub-card-title" style="font-size:20px">${esc(myWorkHub.title)}</span>
+                <span class="hub-card-sub" style="font-size:13px">${esc(myWorkHub.sub)}</span>
+                <span class="hub-count-pill tabular" style="font-size:12px;padding:4px 14px">${fmtNum(myWorkHub.items.length)} مهام مفعّلة لك — اضغط للدخول</span>
+              </button>
+            </div>`
+          : `<div class="hub-grid">
+              ${hubs.map((h) => `
+                <button type="button" class="hub-card" data-hm-go="${h.id}">
+                  ${h.badge > 0 ? `<span class="hm-badge ${h.danger ? 'danger' : ''}">${fmtNum(h.badge)}</span>` : ''}
+                  <span class="hm-icon ${h.color}">${h.icon}</span>
+                  <span class="hub-card-title">${esc(h.title)}</span>
+                  <span class="hub-card-sub">${esc(h.sub)}</span>
+                  ${h.direct ? `<span class="hub-count-pill">دخول مباشر</span>` : `<span class="hub-count-pill tabular">${fmtNum(h.items.length)} أقسام</span>`}
+                </button>`).join('')}
+            </div>`)}
     `;
 
     bindHallCoachBanner(mc, () => renderHome(mc));
