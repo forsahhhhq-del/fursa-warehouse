@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 74;
+  const APP_VERSION = 75;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -3844,7 +3844,6 @@
     if (hasPerm('floor_dispatch')) whItems.push({ key: 'wh-ft-send', id: 'floor-transfers', ftTab: 'dispatch', title: 'تسليم نزول للصالة', sub: 'اسم الموظف الناقل · صورة الصنف · الكمية', icon: OPS_ICONS.receive, color: 'purple', badge: pendTransferCnt, danger: lateTransferCnt > 0 });
     if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-pend', id: 'returns', retTab: 'pending', title: 'المردودات غير المسلمة', sub: 'مرتجعات لم تُحمّل للمورد بعد', icon: OPS_ICONS.ret, color: 'orange', badge: pendRetCount, danger: overdueRetCount > 0 });
     if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-done', id: 'returns', retTab: 'loaded', title: 'المردودات المسلمة', sub: 'مرتجعات تم تسليمها وتحميلها للمورد', icon: OPS_ICONS.ret, color: 'emerald', badge: loadedRetCount });
-    if (hasPerm('requested_items')) whItems.push({ key: 'wh-req', id: 'requested-items', title: 'الطلبات', sub: 'الأصناف المطلوبة من الأقسام والصالة', icon: OPS_ICONS.requested, color: 'purple', badge: reqPendingCnt });
 
     // 2- الإدخال والتصوير
     const entryPhotoItems = [];
@@ -3856,7 +3855,6 @@
 
     // 3- قسم المشرفين والتقييم
     const supItems = [];
-    if (hasPerm('dispatch_request') || hasPerm('dispatch_approve')) supItems.push({ key: 'sup-ord', id: 'dispatch-orders', title: 'أوامر التشفير والإنزال', sub: 'طلب واعتماد أولوية التشفير والإنزال للصالة', icon: OPS_ICONS.checklist, color: 'amber', badge: hasPerm('dispatch_approve') ? pendOrderApproveCnt : activeOrdersCnt, danger: pendOrderApproveCnt > 0 && hasPerm('dispatch_approve') });
     if (hasPerm('floor_receive')) supItems.push({ key: 'sup-ft-rec', id: 'floor-transfers', ftTab: 'receive', title: 'استلام دفعات النزول', sub: 'مطابقة واستلام البضاعة من الناقل عبر الدرج', icon: OPS_ICONS.receive, color: 'purple', badge: pendTransferCnt, danger: lateTransferCnt > 0 });
     if (hasPerm('section_receive')) {
       const visItems = state.items.filter((it) => canAccessGroup(it) && Number(it.remainingQty || 0) > 0).length;
@@ -3886,12 +3884,8 @@
     // 7- متابعة الصالة
     const hallItems = [];
     if (hasPerm('tasks_monitor')) hallItems.push({ key: 'hm-tasks', id: 'hall-monitor', hmTab: 'tasks', title: 'متابعة المشرفين والموظفين', sub: 'إنجاز المهام اليومية وأسباب التقصير', icon: OPS_ICONS.checklist, color: 'orange', badge: 0 });
-    if (hasPerm('dispatch_request') || hasPerm('dispatch_approve')) hallItems.push({ key: 'hm-ord', id: 'dispatch-orders', title: 'أوامر التشفير والإنزال', sub: 'اعتماد وترتيب أولوية التشفير والإنزال', icon: OPS_ICONS.checklist, color: 'amber', badge: pendOrderApproveCnt, danger: pendOrderApproveCnt > 0 });
-    if (hasPerm('floor_dispatch') || hasPerm('floor_receive')) hallItems.push({ key: 'hm-ft', id: 'floor-transfers', ftTab: 'receive', title: 'متابعة دفعات النزول للصالة', sub: 'البضاعة في الطريق والفروقات اليومية', icon: OPS_ICONS.receive, color: 'purple', badge: pendTransferCnt, danger: lateTransferCnt > 0 });
-    if (hasPerm('requested_items')) hallItems.push({ key: 'hm-req', id: 'requested-items', title: 'متابعة الأصناف المطلوبة يومياً', sub: 'النواقص حسب القسم والمجموعة', icon: OPS_ICONS.requested, color: 'purple', badge: reqPendingCnt });
     if (hasPerm('cashier_needs')) hallItems.push({ key: 'hm-cashier', id: 'hall-monitor', hmTab: 'cashier', title: 'توفير احتياجات الكاشير', sub: 'أكياس · رولات · فكة ومستلزمات الكاشير', icon: OPS_ICONS.receive, color: 'emerald', badge: pendCashierCnt, danger: pendCashierCnt > 0 });
     if (hasPerm('tasks_monitor') || hasPerm('damaged_items') || hasPerm('cashier_needs')) hallItems.push({ key: 'hm-sug', id: 'hall-monitor', hmTab: 'suggestions', title: 'الاقتراحات', sub: 'اقتراحات الموظفين والمشرفين ومتابعتها', icon: OPS_ICONS.msg, color: 'amber', badge: newSugCnt });
-    if (hasPerm('manage_tasks')) hallItems.push({ key: 'hm-edit-tasks', id: 'admin-system', admTab: 'org', title: 'إضافة وتعديل المهام', sub: 'إدارة مهام كل مشرف وقسم', icon: OPS_ICONS.checklist, color: 'slate', badge: 0 });
 
     // 8- إدارة النظام والتقارير
     const adminItems = [];
@@ -3900,7 +3894,6 @@
     if (hasPerm('admin_system') || hasPerm('manage_tasks')) adminItems.push({ key: 'adm-org', id: 'admin-system', admTab: 'org', title: 'الهيكل الوظيفي ومهام المشرفين', sub: 'تنظيم الهيكل وإضافة وتعديل المهام اليومية', icon: OPS_ICONS.checklist, color: 'orange', badge: 0 });
     if (hasPerm('admin_system')) adminItems.push({ key: 'adm-staff', id: 'admin-system', admTab: 'staff', title: 'بيانات الموظفين', sub: 'سجل بيانات وحالات الموظفين', icon: OPS_ICONS.users, color: 'slate', badge: activeStaffCnt });
     if (hasPerm('staff_rewards')) adminItems.push({ key: 'adm-rewards', id: 'staff-rewards', title: 'الترقيات والحوافز والتدريب', sub: 'المكافآت · الترقيات · شهادات التقدير · الدورات', icon: OPS_ICONS.trophy, color: 'emerald', badge: monthRewCnt });
-    if (hasPerm('violations_log')) adminItems.push({ key: 'adm-viol', id: 'violations', title: 'سجل المخالفات والتنبيهات', sub: 'مراجعة جميع المخالفات والتنبيهات المسجلة', icon: OPS_ICONS.checklist, color: '', badge: monthViolCnt, danger: monthViolCnt > 0 });
     if (hasPerm('eval_admin')) adminItems.push({ key: 'adm-eval-crit', id: 'eval-hub', evTab: 'panel', title: 'معايير تقييم الموظفين', sub: 'إضافة وتعديل معايير ومدة التقييم والمشرفين', icon: OPS_ICONS.trophy, color: 'amber', badge: 0 });
     if (hasPerm('eval_supervise') || hasPerm('eval_admin')) adminItems.push({ key: 'adm-eval-ctrl', id: 'eval-hub', evTab: 'log', title: 'سجل التقييم والتحكم بالأداء', sub: 'مراجعة التقييمات السابقة وشاشة الأداء', icon: OPS_ICONS.trophy, color: 'purple', badge: 0 });
     if (hasPerm('admin_messages')) adminItems.push({ key: 'adm-msgs', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال تنبيهات ومهام وتحفيز للواجهة', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt });
