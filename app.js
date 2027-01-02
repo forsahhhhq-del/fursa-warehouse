@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 72;
+  const APP_VERSION = 73;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -51,7 +51,12 @@
     { key: 'eval_admin', label: '8- معايير ولوحة تحكم تقييم الأداء' },
     { key: 'admin_system', label: '8- إدارة النظام (الهيكل وبيانات الموظفين)' },
     { key: 'staff_rewards', label: '8- الترقيات والحوافز والتدريب' },
-    { key: 'report_stock', label: '8- تقارير العمليات والمخازن' },
+    { key: 'report_stock', label: 'تقرير 1: المخزون', reportItem: true },
+    { key: 'report_receipts', label: 'تقرير 2: الأصناف المستلمة وغير المستلمة', reportItem: true },
+    { key: 'report_invoices', label: 'تقرير 3: الفواتير مع صور الأصناف PDF', reportItem: true },
+    { key: 'report_returns', label: 'تقرير 4: المردودات', reportItem: true },
+    { key: 'report_entry_status', label: 'تقرير 5: الفواتير المشتغلة وغير المشتغلة', reportItem: true },
+    { key: 'report_monthly', label: 'تقرير 6: التقرير الشهري الموحد', reportItem: true },
     { key: 'export_pdf', label: '8- تصدير PDF / Excel' },
     { key: 'delete_records', label: 'حذف الفواتير والمردودات والسجلات', sensitive: true },
     { key: 'manage_users', label: '8- إدارة المستخدمين والأقسام والصلاحيات' },
@@ -574,7 +579,12 @@
     if (!currentUser) return false;
     const perms = getUserPerms(currentUser);
     if (k === 'view_invoices') return userHasViewInvoices(currentUser, perms);
-    if (k === 'report_receipts') return perms.includes('report_stock') || perms.includes('report_receipts') || perms.includes('manage_users');
+    if (k === 'report_stock') return perms.includes('report_stock') || perms.includes('manage_users');
+    if (k === 'report_receipts') return perms.includes('report_receipts') || perms.includes('manage_users');
+    if (k === 'report_invoices') return perms.includes('report_invoices') || perms.includes('manage_users');
+    if (k === 'report_returns') return perms.includes('report_returns') || perms.includes('manage_users');
+    if (k === 'report_entry_status') return perms.includes('report_entry_status') || perms.includes('manage_users');
+    if (k === 'report_monthly') return perms.includes('report_monthly') || perms.includes('manage_users');
     if (k === 'data_entry') return perms.includes('data_entry') || perms.includes('manage_users');
     if (k === 'item_photography') return perms.includes('item_photography') || perms.includes('manage_users');
     if (k === 'requested_items') return perms.includes('requested_items') || perms.includes('manage_users');
@@ -602,7 +612,17 @@
   };
   const canDeleteRecords = () => hasPerm('delete_records');
   const canReceiveInvoice = () => hasPerm('add_invoice') || hasPerm('keeper_receive');
-  const canViewReports = () => hasPerm('report_stock') || hasPerm('export_pdf') || hasPerm('manage_users');
+  const getAllowedReportTabs = () => {
+    const t = [];
+    if (hasPerm('report_stock')) t.push('stock');
+    if (hasPerm('report_receipts')) t.push('rec_status');
+    if (hasPerm('report_invoices')) t.push('invoices');
+    if (hasPerm('report_returns')) t.push('returns');
+    if (hasPerm('report_entry_status')) t.push('entry_status');
+    if (hasPerm('report_monthly')) t.push('monthly');
+    return t;
+  };
+  const canViewReports = () => getAllowedReportTabs().length > 0;
   const getDefaultLandingView = () => 'home';
 
   function getSuppliers() {
@@ -2847,6 +2867,14 @@
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('maintenance_tools')) {
       activePerms.push('maintenance_tools');
     }
+    if (editingUser && rawPerms.includes('manage_users')) {
+      ['report_stock', 'report_receipts', 'report_invoices', 'report_returns', 'report_entry_status', 'report_monthly'].forEach((rk) => {
+        if (!activePerms.includes(rk)) activePerms.push(rk);
+      });
+    }
+
+    const mainPermsList = PERMISSIONS.filter((p) => !p.reportItem);
+    const reportPermsList = PERMISSIONS.filter((p) => p.reportItem);
 
     mc.innerHTML = `
       <div class="panel">
@@ -2871,13 +2899,23 @@
             </div>
 
             <div class="up-perms-box">
-              <div class="up-perms-title">صلاحيات المستخدم التفصيلية:</div>
+              <div class="up-perms-title">صلاحيات الشاشات والعمليات:</div>
               <div class="up-perms-inline" id="up-perms-list">
-                ${PERMISSIONS.map((p) => `
+                ${mainPermsList.map((p) => `
                   <label class="up-perm-item ${p.sensitive ? 'sensitive' : ''}">
                     <input type="checkbox" data-up-perm="${p.key}" ${activePerms.includes(p.key) ? 'checked' : ''} />
                     <span>${esc(p.label)}</span>
                   </label>`).join('')}
+              </div>
+              <div style="margin-top:12px;padding:10px 12px;border-radius:12px;border:1.5px solid #93c5fd;background:#f8fbff">
+                <div style="font-size:12.5px;font-weight:800;color:#1d4ed8;margin-bottom:8px">📊 صلاحيات التقارير التفصيلية (اختر التقارير المسموح للموظف برؤيتها فقط):</div>
+                <div class="up-perms-inline">
+                  ${reportPermsList.map((p) => `
+                    <label class="up-perm-item" style="background:#fff;border-color:#bfdbfe">
+                      <input type="checkbox" data-up-perm="${p.key}" ${activePerms.includes(p.key) ? 'checked' : ''} />
+                      <span>${esc(p.label)}</span>
+                    </label>`).join('')}
+                </div>
               </div>
             </div>
 
@@ -3809,8 +3847,9 @@
     if (hasPerm('eval_supervise') || hasPerm('eval_admin')) adminItems.push({ key: 'adm-eval-ctrl', id: 'eval-hub', evTab: 'log', title: 'سجل التقييم والتحكم بالأداء', sub: 'مراجعة التقييمات السابقة وشاشة الأداء', icon: OPS_ICONS.trophy, color: 'purple', badge: 0 });
     if (hasPerm('admin_messages')) adminItems.push({ key: 'adm-msgs', id: 'admin-messages', title: 'رسائل الإدارة', sub: 'إرسال تنبيهات ومهام وتحفيز للواجهة', icon: OPS_ICONS.msg, color: 'amber', badge: activeMsgsCnt });
     if (hasPerm('admin_system')) adminItems.push({ key: 'adm-dash', id: 'admin-system', admTab: 'dashboard', title: 'لوحة الإدارة الشاملة', sub: 'نظرة عامة على أداء المركز بالكامل', icon: OPS_ICONS.building, color: 'slate', badge: 0 });
-    if (canViewReports() || hasPerm('admin_system')) adminItems.push({ key: 'adm-monthly', id: 'reports', repTab: 'monthly', title: 'التقرير الشهري الموحد', sub: 'التقييم · المهام · التوالف · التشفير · المخالفات · الحوافز', icon: OPS_ICONS.reports, color: 'purple', badge: 0 });
-    if (canViewReports()) adminItems.push({ key: 'adm-reports', id: 'reports', repTab: 'stock', title: 'تقارير العمليات والمخازن', sub: 'المخزون · المردودات · الفواتير · الإدخال', icon: OPS_ICONS.reports, color: 'emerald', badge: 0 });
+    const opsRepTabs = getAllowedReportTabs().filter((t) => t !== 'monthly');
+    if (hasPerm('report_monthly')) adminItems.push({ key: 'adm-monthly', id: 'reports', repTab: 'monthly', title: 'التقرير الشهري الموحد', sub: 'التقييم · المهام · التوالف · التشفير · المخالفات · الحوافز', icon: OPS_ICONS.reports, color: 'purple', badge: 0 });
+    if (opsRepTabs.length > 0) adminItems.push({ key: 'adm-reports', id: 'reports', repTab: opsRepTabs[0], title: 'تقارير العمليات والمخازن', sub: `${fmtNum(opsRepTabs.length)} تقرير مفعّل لهذا الحساب`, icon: OPS_ICONS.reports, color: 'emerald', badge: 0 });
 
     const defs = [
       { id: 'hub-warehouse', num: '1', title: '1- المخازن', icon: OPS_ICONS.receive, color: 'emerald', items: whItems },
@@ -9422,7 +9461,7 @@
           </div>
 
           <div class="perm-grid">
-            ${PERMISSIONS.map((p) => {
+            ${PERMISSIONS.filter((p) => !p.reportItem).map((p) => {
               const checked = role.permissions.includes(p.key);
               return `
                 <label class="perm-card ${checked ? 'checked' : ''} ${p.sensitive ? 'sensitive' : ''}">
@@ -9430,6 +9469,20 @@
                   <input type="checkbox" data-toggle-perm="${p.key}" ${checked ? 'checked' : ''} />
                 </label>`;
             }).join('')}
+          </div>
+
+          <div style="margin-top:14px;padding:12px;border-radius:14px;border:1.5px solid #93c5fd;background:#f8fbff">
+            <div style="font-size:13px;font-weight:800;color:#1d4ed8;margin-bottom:8px">📊 صلاحيات التقارير التفصيلية (اختر التقارير المسموح بهذه الصفة فقط):</div>
+            <div class="perm-grid">
+              ${PERMISSIONS.filter((p) => p.reportItem).map((p) => {
+                const checked = role.permissions.includes(p.key);
+                return `
+                  <label class="perm-card ${checked ? 'checked' : ''}">
+                    <span>${esc(p.label)}</span>
+                    <input type="checkbox" data-toggle-perm="${p.key}" ${checked ? 'checked' : ''} />
+                  </label>`;
+              }).join('')}
+            </div>
           </div>
 
           <div style="margin-top:16px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px">
@@ -9541,24 +9594,32 @@
     };
   }
 
-  /* ---------- TOP OPTION 4: التقارير (6 Sub-Tabs including Unified Monthly Report) ---------- */
+  /* ---------- TOP OPTION 4: التقارير (6 Sub-Tabs — Strictly Per-Report Permissions) ---------- */
   function renderReports(mc) {
-    const canStock = hasPerm('report_stock') || hasPerm('add_invoice');
-    const canRecRep = hasPerm('report_receipts');
-    const canInvRep = hasPerm('report_stock') || hasPerm('invoice_photo') || hasPerm('add_invoice');
-    const canRetRep = hasPerm('add_return') || hasPerm('report_stock') || hasPerm('report_receipts');
-    const canEntryRep = hasPerm('data_entry') || hasPerm('report_stock');
-    const canMonthlyRep = canViewReports() || hasPerm('admin_system') || hasPerm('manage_users');
+    const allowedTabs = getAllowedReportTabs();
+    if (!allowedTabs.length) {
+      mc.innerHTML = `<div class="panel"><div class="empty-state">لا توجد تقارير مفعّلة لهذا الحساب — يمكنك تفعيل أي تقرير محدد من «المستخدمون والصلاحيات».</div></div>`;
+      return;
+    }
+    if (!allowedTabs.includes(reportTab)) reportTab = allowedTabs[0];
+
+    const canStock = allowedTabs.includes('stock');
+    const canRecRep = allowedTabs.includes('rec_status');
+    const canInvRep = allowedTabs.includes('invoices');
+    const canRetRep = allowedTabs.includes('returns');
+    const canEntryRep = allowedTabs.includes('entry_status');
+    const canMonthlyRep = allowedTabs.includes('monthly');
 
     mc.innerHTML = `
-      <div class="sub-tabs">
-        ${canStock ? `<button type="button" class="sub-tab-btn ${reportTab === 'stock' ? 'active' : ''}" data-rep="stock">1- تقرير المخزون</button>` : ''}
-        ${canRecRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'rec_status' ? 'active' : ''}" data-rep="rec_status">2- الأصناف المستلمة وغير المستلمة</button>` : ''}
-        ${canInvRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'invoices' ? 'active' : ''}" data-rep="invoices">3- الفواتير مع صور الأصناف PDF</button>` : ''}
-        ${canRetRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'returns' ? 'active' : ''}" data-rep="returns">4- تقرير المردودات</button>` : ''}
-        ${canEntryRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'entry_status' ? 'active' : ''}" data-rep="entry_status">5- الفواتير المشتغلة وغير المشتغلة</button>` : ''}
-        ${canMonthlyRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'monthly' ? 'active' : ''}" data-rep="monthly">6- التقرير الشهري الموحد</button>` : ''}
-      </div>
+      ${allowedTabs.length > 1 ? `
+        <div class="sub-tabs">
+          ${canStock ? `<button type="button" class="sub-tab-btn ${reportTab === 'stock' ? 'active' : ''}" data-rep="stock">1- تقرير المخزون</button>` : ''}
+          ${canRecRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'rec_status' ? 'active' : ''}" data-rep="rec_status">2- الأصناف المستلمة وغير المستلمة</button>` : ''}
+          ${canInvRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'invoices' ? 'active' : ''}" data-rep="invoices">3- الفواتير مع صور الأصناف PDF</button>` : ''}
+          ${canRetRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'returns' ? 'active' : ''}" data-rep="returns">4- تقرير المردودات</button>` : ''}
+          ${canEntryRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'entry_status' ? 'active' : ''}" data-rep="entry_status">5- الفواتير المشتغلة وغير المشتغلة</button>` : ''}
+          ${canMonthlyRep ? `<button type="button" class="sub-tab-btn ${reportTab === 'monthly' ? 'active' : ''}" data-rep="monthly">6- التقرير الشهري الموحد</button>` : ''}
+        </div>` : ''}
       <div id="rep-body"></div>
     `;
     mc.querySelectorAll('[data-rep]').forEach((b) => {
@@ -9567,11 +9628,11 @@
 
     const rb = mc.querySelector('#rep-body');
     if (reportTab === 'monthly' && canMonthlyRep) renderReportMonthlyUnified(rb);
-    else if (reportTab === 'stock') renderReportStock(rb);
-    else if (reportTab === 'rec_status') renderReportRecStatus(rb);
-    else if (reportTab === 'invoices') renderReportInvoices(rb);
-    else if (reportTab === 'entry_status') renderReportEntryStatus(rb);
-    else renderReportReturns(rb);
+    else if (reportTab === 'stock' && canStock) renderReportStock(rb);
+    else if (reportTab === 'rec_status' && canRecRep) renderReportRecStatus(rb);
+    else if (reportTab === 'invoices' && canInvRep) renderReportInvoices(rb);
+    else if (reportTab === 'entry_status' && canEntryRep) renderReportEntryStatus(rb);
+    else if (reportTab === 'returns' && canRetRep) renderReportReturns(rb);
   }
 
   function renderReportStock(el) {

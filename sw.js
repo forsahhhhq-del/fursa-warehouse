@@ -1,7 +1,7 @@
-const CACHE_NAME = 'forsah-wms-v72';
+const CACHE_NAME = 'forsah-wms-v73';
 const MEDIA_CACHE = 'fursa-media-v1';
 const CORE_ASSETS = [
-  './', './index.html', './style.css?v=72', './app.js?v=72', './manifest.json?v=72',
+  './', './index.html', './style.css?v=73', './app.js?v=73', './manifest.json?v=73',
   './assets/logo.png', './assets/icon-192.png', './assets/icon-512.png', './assets/favicon.png'
 ];
 
