@@ -154,6 +154,7 @@ function mergeSnapshots(serverSnap, localSnap) {
   const deletedViolationIds = unionIds('deletedViolationIds');
   const deletedStaffRewardIds = unionIds('deletedStaffRewardIds');
   const deletedFloorTransferIds = unionIds('deletedFloorTransferIds');
+  const deletedDispatchOrderIds = unionIds('deletedDispatchOrderIds');
 
   const sClean = String(serverSnap.cleanStartAt || '');
   const lClean = String(localSnap.cleanStartAt || '');
@@ -206,6 +207,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
   const mergedFloorTransfers = mergeById(serverSnap.floorTransfers, localSnap.floorTransfers, deletedFloorTransferIds)
     .sort((x, y) => String(y.sentAt || '').localeCompare(String(x.sentAt || '')));
+  const mergedDispatchOrders = mergeById(serverSnap.dispatchOrders, localSnap.dispatchOrders, deletedDispatchOrderIds)
+    .sort((x, y) => (Number(Boolean(y.urgent)) - Number(Boolean(x.urgent))) || (Number(x.priorityOrder || 9999) - Number(y.priorityOrder || 9999)) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
   const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
   const recTotals = new Map();
@@ -259,6 +262,7 @@ function mergeSnapshots(serverSnap, localSnap) {
     deletedViolationIds,
     deletedStaffRewardIds,
     deletedFloorTransferIds,
+    deletedDispatchOrderIds,
     cleanStartAt,
     forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
     forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -287,6 +291,7 @@ function mergeSnapshots(serverSnap, localSnap) {
     violations: mergedViolations,
     staffRewards: mergedStaffRewards,
     floorTransfers: mergedFloorTransfers,
+    dispatchOrders: mergedDispatchOrders,
   };
 }
 

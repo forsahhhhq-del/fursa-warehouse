@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 70;
+  const APP_VERSION = 71;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -27,6 +27,8 @@
     { key: 'keeper_receive', label: '1- المخازن: استلام أمين مخزن' },
     { key: 'add_return', label: '1- المخازن: المردودات (غير مسلمة ومسلمة)' },
     { key: 'floor_dispatch', label: '1- المخازن: تسليم نزول البضاعة للصالة' },
+    { key: 'dispatch_request', label: 'رفع طلب تشفير / إنزال أصناف' },
+    { key: 'dispatch_approve', label: 'اعتماد وترتيب أوامر التشفير والإنزال' },
     { key: 'data_entry', label: '2- الإدخال: الفواتير والمردودات (غير مشتغلة ومشتغلة)' },
     { key: 'item_photography', label: '2- التصوير: تصوير أصناف الفواتير' },
     { key: 'section_receive', label: '3- المشرفين: الأصناف المستلمة من المخازن' },
@@ -134,6 +136,7 @@
       violations: [],
       staffRewards: [],
       floorTransfers: [],
+      dispatchOrders: [],
       deletedOrgPosIds: [],
       deletedDailyCodingIds: [],
       deletedDailyTaskLogIds: [],
@@ -145,6 +148,7 @@
       deletedViolationIds: [],
       deletedStaffRewardIds: [],
       deletedFloorTransferIds: [],
+      deletedDispatchOrderIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -590,6 +594,8 @@
     if (k === 'staff_rewards') return perms.includes('staff_rewards') || perms.includes('manage_users');
     if (k === 'floor_dispatch') return perms.includes('floor_dispatch') || perms.includes('manage_users');
     if (k === 'floor_receive') return perms.includes('floor_receive') || perms.includes('manage_users');
+    if (k === 'dispatch_request') return perms.includes('dispatch_request') || perms.includes('dispatch_approve') || perms.includes('manage_users');
+    if (k === 'dispatch_approve') return perms.includes('dispatch_approve') || perms.includes('manage_users');
     if (k === 'maintenance_tools') return perms.includes('maintenance_tools') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
@@ -722,6 +728,7 @@
       deletedViolationIds: state.deletedViolationIds || [],
       deletedStaffRewardIds: state.deletedStaffRewardIds || [],
       deletedFloorTransferIds: state.deletedFloorTransferIds || [],
+      deletedDispatchOrderIds: state.deletedDispatchOrderIds || [],
       cleanStartAt: state.cleanStartAt || '',
       forceUpdateAt: state.forceUpdateAt || '',
       forceUpdateNonce: state.forceUpdateNonce || '',
@@ -750,6 +757,7 @@
       violations: state.violations || [],
       staffRewards: state.staffRewards || [],
       floorTransfers: state.floorTransfers || [],
+      dispatchOrders: state.dispatchOrders || [],
     };
   }
 
@@ -782,6 +790,7 @@
     const deletedViolationIds = [...new Set([...(serverSnap.deletedViolationIds || []), ...(localSnap.deletedViolationIds || [])])];
     const deletedStaffRewardIds = [...new Set([...(serverSnap.deletedStaffRewardIds || []), ...(localSnap.deletedStaffRewardIds || [])])];
     const deletedFloorTransferIds = [...new Set([...(serverSnap.deletedFloorTransferIds || []), ...(localSnap.deletedFloorTransferIds || [])])];
+    const deletedDispatchOrderIds = [...new Set([...(serverSnap.deletedDispatchOrderIds || []), ...(localSnap.deletedDispatchOrderIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -833,6 +842,8 @@
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedFloorTransfers = mergeById(serverSnap.floorTransfers, localSnap.floorTransfers, deletedFloorTransferIds)
       .sort((x, y) => String(y.sentAt || '').localeCompare(String(x.sentAt || '')));
+    const mergedDispatchOrders = mergeById(serverSnap.dispatchOrders, localSnap.dispatchOrders, deletedDispatchOrderIds)
+      .sort((x, y) => (Number(Boolean(y.urgent)) - Number(Boolean(x.urgent))) || (Number(x.priorityOrder || 9999) - Number(y.priorityOrder || 9999)) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
     const recTotals = new Map();
@@ -886,6 +897,7 @@
       deletedViolationIds,
       deletedStaffRewardIds,
       deletedFloorTransferIds,
+      deletedDispatchOrderIds,
       cleanStartAt,
       forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
       forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -914,6 +926,7 @@
       violations: mergedViolations,
       staffRewards: mergedStaffRewards,
       floorTransfers: mergedFloorTransfers,
+      dispatchOrders: mergedDispatchOrders,
     };
   }
 
@@ -946,6 +959,7 @@
     if (Array.isArray(snap.deletedViolationIds)) state.deletedViolationIds = snap.deletedViolationIds;
     if (Array.isArray(snap.deletedStaffRewardIds)) state.deletedStaffRewardIds = snap.deletedStaffRewardIds;
     if (Array.isArray(snap.deletedFloorTransferIds)) state.deletedFloorTransferIds = snap.deletedFloorTransferIds;
+    if (Array.isArray(snap.deletedDispatchOrderIds)) state.deletedDispatchOrderIds = snap.deletedDispatchOrderIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (snap.forceUpdateAt && String(snap.forceUpdateAt) >= String(state.forceUpdateAt || '')) {
       state.forceUpdateAt = snap.forceUpdateAt;
@@ -976,6 +990,7 @@
     if (Array.isArray(snap.violations)) state.violations = snap.violations;
     if (Array.isArray(snap.staffRewards)) state.staffRewards = snap.staffRewards;
     if (Array.isArray(snap.floorTransfers)) state.floorTransfers = snap.floorTransfers;
+    if (Array.isArray(snap.dispatchOrders)) state.dispatchOrders = snap.dispatchOrders;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -1071,6 +1086,7 @@
     ['damagedItems', 'photo', 'damaged'],
     ['maintenanceTools', 'photo', 'tools'],
     ['floorTransfers', 'photo', 'transfers'],
+    ['dispatchOrders', 'photo', 'orders'],
   ];
   const uploadedMediaCache = new Map();
   const isDataImageUrl = (s) => typeof s === 'string' && /^data:image\//i.test(s);
@@ -1533,6 +1549,7 @@
     'violations': '3- سجل المخالفات والتنبيهات',
     'staff-rewards': '8- الترقيات والحوافز والتدريب',
     'floor-transfers': 'نزول البضاعة للصالة',
+    'dispatch-orders': 'أوامر التشفير والإنزال المعتمدة',
   };
 
   function detectDeviceLabel() {
@@ -2759,6 +2776,7 @@
     if (activeView === 'violations') return renderViolationsScreen(mc);
     if (activeView === 'staff-rewards') return renderStaffRewardsScreen(mc);
     if (activeView === 'floor-transfers') return renderFloorTransfersScreen(mc);
+    if (activeView === 'dispatch-orders') return renderDispatchOrdersScreen(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -2819,6 +2837,12 @@
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('floor_receive')) {
       activePerms.push('floor_receive');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('dispatch_request')) {
+      activePerms.push('dispatch_request');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('dispatch_approve')) {
+      activePerms.push('dispatch_approve');
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('maintenance_tools')) {
       activePerms.push('maintenance_tools');
@@ -3707,6 +3731,8 @@
     const pendCashierCnt = (state.cashierNeeds || []).filter((x) => x.status !== 'done').length;
     const pendTransferCnt = (state.floorTransfers || []).filter((x) => (x.status || 'pending') === 'pending').length;
     const lateTransferCnt = (state.floorTransfers || []).filter((x) => (x.status || 'pending') === 'pending' && x.sentAt && (Date.now() - new Date(x.sentAt).getTime()) > 15 * 60 * 1000).length;
+    const pendOrderApproveCnt = (state.dispatchOrders || []).filter((x) => x.status === 'pending_approval').length;
+    const activeOrdersCnt = (state.dispatchOrders || []).filter((x) => x.status === 'approved_coding' || x.status === 'approved_floor').length;
     const monthViolCnt = (state.violations || []).filter((x) => String(x.date || '').slice(0, 7) === curMonth).length;
     const monthRewCnt = (state.staffRewards || []).filter((x) => String(x.date || '').slice(0, 7) === curMonth).length;
     const canReviewSug = hasPerm('tasks_monitor') || hasPerm('admin_system') || hasPerm('manage_users');
@@ -3718,6 +3744,7 @@
     const whItems = [];
     if (hasPerm('view_invoices') || hasPerm('keeper_receive')) whItems.push({ key: 'wh-inv-pend', id: 'today-invoices', invStatusTab: 'pending', title: 'الفواتير غير المستلمة', sub: 'زر استلام مباشر لنقلها إلى المستلمة · + إضافة فاتورة', icon: OPS_ICONS.invoice, color: 'orange', badge: pendingInvCount, danger: pendingInvCount > 0 });
     if (hasPerm('view_invoices') || hasPerm('keeper_receive')) whItems.push({ key: 'wh-inv-rec', id: 'today-invoices', invStatusTab: 'received', title: 'الفواتير المستلمة', sub: 'مجلدات الفواتير المستلمة في المخازن', icon: OPS_ICONS.receive, color: 'emerald', badge: receivedInvCount });
+    if (hasPerm('dispatch_request') || hasPerm('dispatch_approve')) whItems.push({ key: 'wh-ord', id: 'dispatch-orders', title: 'أوامر التشفير والإنزال', sub: 'الأصناف المعتمدة والكميات المطلوبة وبضاعة قديمة', icon: OPS_ICONS.checklist, color: 'amber', badge: hasPerm('dispatch_approve') ? pendOrderApproveCnt : activeOrdersCnt, danger: pendOrderApproveCnt > 0 && hasPerm('dispatch_approve') });
     if (hasPerm('floor_dispatch')) whItems.push({ key: 'wh-ft-send', id: 'floor-transfers', ftTab: 'dispatch', title: 'تسليم نزول للصالة', sub: 'اسم الموظف الناقل · صورة الصنف · الكمية', icon: OPS_ICONS.receive, color: 'purple', badge: pendTransferCnt, danger: lateTransferCnt > 0 });
     if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-pend', id: 'returns', retTab: 'pending', title: 'المردودات غير المسلمة', sub: 'مرتجعات لم تُحمّل للمورد بعد', icon: OPS_ICONS.ret, color: 'orange', badge: pendRetCount, danger: overdueRetCount > 0 });
     if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-done', id: 'returns', retTab: 'loaded', title: 'المردودات المسلمة', sub: 'مرتجعات تم تسليمها وتحميلها للمورد', icon: OPS_ICONS.ret, color: 'emerald', badge: loadedRetCount });
@@ -3733,6 +3760,7 @@
 
     // 3- قسم المشرفين والتقييم
     const supItems = [];
+    if (hasPerm('dispatch_request') || hasPerm('dispatch_approve')) supItems.push({ key: 'sup-ord', id: 'dispatch-orders', title: 'أوامر التشفير والإنزال', sub: 'طلب واعتماد أولوية التشفير والإنزال للصالة', icon: OPS_ICONS.checklist, color: 'amber', badge: hasPerm('dispatch_approve') ? pendOrderApproveCnt : activeOrdersCnt, danger: pendOrderApproveCnt > 0 && hasPerm('dispatch_approve') });
     if (hasPerm('floor_receive')) supItems.push({ key: 'sup-ft-rec', id: 'floor-transfers', ftTab: 'receive', title: 'استلام دفعات النزول', sub: 'مطابقة واستلام البضاعة من الناقل عبر الدرج', icon: OPS_ICONS.receive, color: 'purple', badge: pendTransferCnt, danger: lateTransferCnt > 0 });
     if (hasPerm('section_receive')) {
       const visItems = state.items.filter((it) => canAccessGroup(it) && Number(it.remainingQty || 0) > 0).length;
@@ -3762,6 +3790,7 @@
     // 7- متابعة الصالة
     const hallItems = [];
     if (hasPerm('tasks_monitor')) hallItems.push({ key: 'hm-tasks', id: 'hall-monitor', hmTab: 'tasks', title: 'متابعة المشرفين والموظفين', sub: 'إنجاز المهام اليومية وأسباب التقصير', icon: OPS_ICONS.checklist, color: 'orange', badge: 0 });
+    if (hasPerm('dispatch_request') || hasPerm('dispatch_approve')) hallItems.push({ key: 'hm-ord', id: 'dispatch-orders', title: 'أوامر التشفير والإنزال', sub: 'اعتماد وترتيب أولوية التشفير والإنزال', icon: OPS_ICONS.checklist, color: 'amber', badge: pendOrderApproveCnt, danger: pendOrderApproveCnt > 0 });
     if (hasPerm('floor_dispatch') || hasPerm('floor_receive')) hallItems.push({ key: 'hm-ft', id: 'floor-transfers', ftTab: 'receive', title: 'متابعة دفعات النزول للصالة', sub: 'البضاعة في الطريق والفروقات اليومية', icon: OPS_ICONS.receive, color: 'purple', badge: pendTransferCnt, danger: lateTransferCnt > 0 });
     if (hasPerm('requested_items')) hallItems.push({ key: 'hm-req', id: 'requested-items', title: 'متابعة الأصناف المطلوبة يومياً', sub: 'النواقص حسب القسم والمجموعة', icon: OPS_ICONS.requested, color: 'purple', badge: reqPendingCnt });
     if (hasPerm('cashier_needs')) hallItems.push({ key: 'hm-cashier', id: 'hall-monitor', hmTab: 'cashier', title: 'توفير احتياجات الكاشير', sub: 'أكياس · رولات · فكة ومستلزمات الكاشير', icon: OPS_ICONS.receive, color: 'emerald', badge: pendCashierCnt, danger: pendCashierCnt > 0 });
@@ -4121,6 +4150,9 @@
               <span class="badge ${invStatus(inv) === 'received' ? 'badge-success' : 'badge-warning'}">${invStatus(inv) === 'received' ? 'مستلمة في المخازن' : 'غير مستلمة'}</span>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
+              ${invStatus(inv) === 'received' && (hasPerm('dispatch_request') || hasPerm('dispatch_approve'))
+                ? `<button type="button" class="btn btn-orange btn-sm" id="inv-det-dispatch">📋 طلب تشفير / إنزال أصناف</button>`
+                : ''}
               ${invStatus(inv) === 'received' && canRevertInvoice()
                 ? `<button type="button" class="btn btn-outline btn-sm" id="inv-det-edit">✎ تعديل الفاتورة</button>
                    <button type="button" class="btn btn-danger-outline btn-sm" id="inv-det-revert">↩ إرجاع لغير مستلمة</button>`
@@ -4139,6 +4171,8 @@
 
       host.querySelector('#back-to-folders').onclick = () => { stateObj.openedId = null; setDocTitleForInvoice(null); rerender(); };
       host.querySelector('#inv-det-pdf').onclick = () => printInvoicePDF(inv.id);
+      const dispBtn = host.querySelector('#inv-det-dispatch');
+      if (dispBtn) dispBtn.onclick = () => openInvoiceDispatchOrderModal(inv, rows, () => rerender());
       const edBtn = host.querySelector('#inv-det-edit');
       if (edBtn) edBtn.onclick = () => openEditReceivedInvoiceModal(inv.id, () => rerender());
       const revBtn = host.querySelector('#inv-det-revert');
@@ -12109,8 +12143,25 @@
       ...(state.items || []).slice(0, 80).map((i) => i.name),
     ].map((x) => String(x || '').trim()).filter(Boolean))];
     const supFilterList = [...new Set(allRecords.map((r) => String(r.supervisorName || '').trim()).filter(Boolean))];
+    const approvedCoding = sortDispatchOrders((state.dispatchOrders || []).filter((x) => x.status === 'approved_coding'));
 
     body.innerHTML = `
+      ${approvedCoding.length ? `
+        <div class="panel" style="margin-bottom:14px;border-color:#93c5fd;background:#f8fbff">
+          <div class="panel-header">
+            <h3 class="panel-title">📋 أولوية التشفير المعتمدة (${fmtNum(approvedCoding.length)})</h3>
+            ${(hasPerm('dispatch_request') || hasPerm('dispatch_approve')) ? `<button type="button" class="btn btn-outline btn-xs" id="dc-open-orders">إدارة الأوامر</button>` : ''}
+          </div>
+          <div class="panel-body" style="padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px">
+            ${approvedCoding.map((o, idx) => {
+              const rem = Math.max(0, Number(o.targetQty || 0) - Number(o.codedQty || 0));
+              const isSel = dailyCodingDraft.linkedOrderId === o.id;
+              return `<button type="button" class="btn ${isSel ? 'btn-primary' : 'btn-outline'} btn-sm" data-dc-pickord="${esc(o.id)}" style="text-align:right;height:auto;padding:6px 10px">
+                <span>${o.urgent ? '🔥 ' : ''}<strong>#${idx + 1}</strong> ${esc(o.itemName)} — باقي <strong class="tabular">${fmtNum(rem)}</strong>/${fmtNum(o.targetQty)}</span>
+              </button>`;
+            }).join('')}
+          </div>
+        </div>` : ''}
       <div class="panel">
         <div class="panel-header">
           <h3 class="panel-title">+ تسجيل إنجاز تشفير اليومية</h3>
@@ -12294,6 +12345,19 @@
     body.querySelector('#dc-item').oninput = (e) => { dailyCodingDraft.itemName = e.target.value; };
     body.querySelector('#dc-qty').oninput = (e) => { dailyCodingDraft.qty = e.target.value; };
 
+    const openOrdBtn = body.querySelector('#dc-open-orders');
+    if (openOrdBtn) openOrdBtn.onclick = () => { dispatchOrderState.tab = 'coding'; go('dispatch-orders'); };
+    body.querySelectorAll('[data-dc-pickord]').forEach((b) => {
+      b.onclick = () => {
+        const o = (state.dispatchOrders || []).find((x) => x.id === b.dataset.dcPickord);
+        if (!o) return;
+        dailyCodingDraft.linkedOrderId = o.id;
+        dailyCodingDraft.itemName = o.itemName;
+        dailyCodingDraft.qty = String(Math.max(1, Number(o.targetQty || 1) - Number(o.codedQty || 0)));
+        rerender();
+      };
+    });
+
     body.querySelector('#dc-form').onsubmit = async (e) => {
       e.preventDefault();
       const sup = (dailyCodingDraft.supervisorName || '').trim();
@@ -12305,6 +12369,20 @@
       if (!worker) { toast('أدخل اسم الموظف بالأجر اليومي', 'warning'); return body.querySelector('#dc-worker').focus(); }
       if (!item) { toast('أدخل الصنف المشفّر', 'warning'); return body.querySelector('#dc-item').focus(); }
       if (!qty || qty <= 0) { toast('أدخل العدد بشكل صحيح', 'warning'); return body.querySelector('#dc-qty').focus(); }
+
+      let linkedOrd = dailyCodingDraft.linkedOrderId
+        ? (state.dispatchOrders || []).find((x) => x.id === dailyCodingDraft.linkedOrderId && x.status === 'approved_coding')
+        : null;
+      if (!linkedOrd) {
+        linkedOrd = approvedCoding.find((x) => String(x.itemName || '').trim().toLowerCase() === item.toLowerCase()) || null;
+      }
+      let outsidePlanReason = '';
+      if (!linkedOrd && approvedCoding.length > 0 && !hasPerm('dispatch_approve')) {
+        const r = prompt('هذا الصنف غير موجود في خطة التشفير المعتمدة.\nاكتب سبب التشفير الاستثنائي (إجباري، سيظهر للمشرف والإدارة):');
+        if (!r || !r.trim()) { toast('تم الإلغاء — اختر صنفاً من الأولوية المعتمدة أو اكتب سبب الاستثناء.', 'warning'); return; }
+        outsidePlanReason = r.trim();
+      }
+
       const now = new Date().toISOString();
       state.dailyCodings.unshift({
         id: uid('dc'),
@@ -12313,16 +12391,35 @@
         workerName: worker,
         itemName: item,
         qty,
+        orderId: linkedOrd ? linkedOrd.id : '',
+        outsidePlanReason,
         createdById: currentUser?.id || '',
         createdByName: currentUser?.name || '',
         createdAt: now,
         updatedAt: now,
       });
+
+      let extraMsg = '';
+      if (linkedOrd) {
+        linkedOrd.codedQty = Number(linkedOrd.codedQty || 0) + qty;
+        linkedOrd.updatedAt = now;
+        if (linkedOrd.codedQty >= Number(linkedOrd.targetQty || 0)) {
+          if (linkedOrd.path === 'both') {
+            linkedOrd.status = 'approved_floor';
+            extraMsg = ' — اكتمل التشفير ونُقل تلقائياً لأولوية الإنزال للصالة ✓';
+          } else {
+            linkedOrd.status = 'done';
+            extraMsg = ' — اكتمل أمر التشفير بالكامل ✓';
+          }
+        }
+      }
+
       dailyCodingDraft.itemName = '';
       dailyCodingDraft.qty = '';
+      dailyCodingDraft.linkedOrderId = '';
       queueOp(`تشفير يومية: ${worker} — ${item} (${qty} قطعة) / مشرف: ${sup}`);
       await persistState();
-      toast(`تم حفظ إنجاز «${worker}» (${fmtNum(qty)} قطعة) ✓`, 'success');
+      toast(`تم حفظ إنجاز «${worker}» (${fmtNum(qty)} قطعة)${extraMsg}`, 'success');
       rerender();
       const nextItem = document.getElementById('dc-item');
       if (nextItem) nextItem.focus();
@@ -15573,7 +15670,24 @@
 
     if (floorTransferState.tab === 'dispatch' && canDispatch) {
       const carrierOpts = buildCarrierDatalistOptions();
+      const approvedFloor = sortDispatchOrders((state.dispatchOrders || []).filter((x) => x.status === 'approved_floor'));
       body.innerHTML = `
+        ${approvedFloor.length ? `
+          <div class="panel" style="margin-bottom:14px;border-color:#86efac;background:#f0fdf4">
+            <div class="panel-header">
+              <h3 class="panel-title">📋 أولوية الإنزال المعتمدة للصالة (${fmtNum(approvedFloor.length)})</h3>
+              ${(hasPerm('dispatch_request') || hasPerm('dispatch_approve')) ? `<button type="button" class="btn btn-outline btn-xs" id="ft-open-orders">إدارة الأوامر</button>` : ''}
+            </div>
+            <div class="panel-body" style="padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px">
+              ${approvedFloor.map((o, idx) => {
+                const rem = Math.max(0, Number(o.targetQty || 0) - Number(o.dispatchedQty || 0));
+                const isSel = floorTransferDraft.linkedOrderId === o.id;
+                return `<button type="button" class="btn ${isSel ? 'btn-success' : 'btn-outline'} btn-sm" data-ft-pickord="${esc(o.id)}" style="text-align:right;height:auto;padding:6px 10px">
+                  <span>${o.urgent ? '🔥 ' : ''}<strong>#${idx + 1}</strong> ${esc(o.itemName)}${o.invoiceNo ? ` (${esc(o.invoiceNo)})` : ''} — باقي <strong class="tabular">${fmtNum(rem)}</strong>/${fmtNum(o.targetQty)}</span>
+                </button>`;
+              }).join('')}
+            </div>
+          </div>` : ''}
         <div class="panel" style="margin-bottom:14px">
           <div class="panel-header"><h3 class="panel-title">تسليم دفعة جديدة للنزول عبر الدرج</h3></div>
           <div class="panel-body">
@@ -15644,6 +15758,21 @@
       const dp = body.querySelector('#ft-del-photo');
       if (dp) dp.onclick = () => { floorTransferDraft.photo = ''; renderFloorTransfersScreen(mc); };
 
+      const ftOpenOrd = body.querySelector('#ft-open-orders');
+      if (ftOpenOrd) ftOpenOrd.onclick = () => { dispatchOrderState.tab = 'floor'; go('dispatch-orders'); };
+      body.querySelectorAll('[data-ft-pickord]').forEach((b) => {
+        b.onclick = () => {
+          const o = (state.dispatchOrders || []).find((x) => x.id === b.dataset.ftPickord);
+          if (!o) return;
+          floorTransferDraft.linkedOrderId = o.id;
+          floorTransferDraft.itemName = o.itemName;
+          floorTransferDraft.qtySent = String(Math.max(1, Number(o.targetQty || 1) - Number(o.dispatchedQty || 0)));
+          floorTransferDraft.groupId = o.groupId || '';
+          if (o.photo) floorTransferDraft.photo = o.photo;
+          renderFloorTransfersScreen(mc);
+        };
+      });
+
       body.querySelector('#ft-send-form').onsubmit = async (e) => {
         e.preventDefault();
         const carrierName = (floorTransferDraft.carrierName || '').trim();
@@ -15651,18 +15780,35 @@
         if (!carrierName) { toast('أدخل اسم الموظف الناقل', 'warning'); return body.querySelector('#ft-carrier').focus(); }
         if (!qtySent || qtySent <= 0) { toast('أدخل الكمية بشكل صحيح', 'warning'); return body.querySelector('#ft-qty').focus(); }
         if (!floorTransferDraft.photo) { toast('صورة الصنف إجبارية قبل تسليم الدفعة', 'warning'); return; }
+
+        const itemTxt = (floorTransferDraft.itemName || '').trim();
+        let linkedOrd = floorTransferDraft.linkedOrderId
+          ? (state.dispatchOrders || []).find((x) => x.id === floorTransferDraft.linkedOrderId && x.status === 'approved_floor')
+          : null;
+        if (!linkedOrd && itemTxt) {
+          linkedOrd = approvedFloor.find((x) => String(x.itemName || '').trim().toLowerCase() === itemTxt.toLowerCase()) || null;
+        }
+        let outsidePlanReason = '';
+        if (!linkedOrd && approvedFloor.length > 0 && !hasPerm('dispatch_approve')) {
+          const r = prompt('هذه الدفعة غير محددة ضمن أولوية الإنزال المعتمدة.\nاكتب سبب الإنزال الاستثنائي (إجباري، سيظهر للمشرف والإدارة):');
+          if (!r || !r.trim()) { toast('تم الإلغاء — اختر صنفاً من الأولوية المعتمدة أو اكتب سبب الاستثناء.', 'warning'); return; }
+          outsidePlanReason = r.trim();
+        }
+
         const grp = floorTransferDraft.groupId ? getGroupById(floorTransferDraft.groupId) : null;
         const now = new Date().toISOString();
         state.floorTransfers.unshift({
           id: uid('ft'),
           date: todayISO(),
           carrierName,
-          itemName: (floorTransferDraft.itemName || '').trim(),
+          itemName: itemTxt,
           groupId: grp ? grp.id : '',
           groupName: grp ? `${grp.no} - ${grp.name}` : '',
           qtySent,
           photo: floorTransferDraft.photo,
           note: (floorTransferDraft.note || '').trim(),
+          orderId: linkedOrd ? linkedOrd.id : '',
+          outsidePlanReason,
           status: 'pending',
           qtyReceived: null,
           diffNote: '',
@@ -15674,13 +15820,25 @@
           receivedAt: '',
           updatedAt: now,
         });
+
+        let extraMsg = '';
+        if (linkedOrd) {
+          linkedOrd.dispatchedQty = Number(linkedOrd.dispatchedQty || 0) + qtySent;
+          linkedOrd.updatedAt = now;
+          if (linkedOrd.dispatchedQty >= Number(linkedOrd.targetQty || 0)) {
+            linkedOrd.status = 'done';
+            extraMsg = ' — اكتمل أمر الإنزال بالكامل ✓';
+          }
+        }
+
         floorTransferDraft.itemName = '';
         floorTransferDraft.qtySent = '1';
         floorTransferDraft.note = '';
         floorTransferDraft.photo = '';
+        floorTransferDraft.linkedOrderId = '';
         queueOp(`تسليم نزول للصالة: ${carrierName} (${qtySent})`);
         await persistState();
-        toast(`تم تسليم الدفعة للموظف «${carrierName}» وإرسالها لشاشة استلام الصالة ✓`, 'success');
+        toast(`تم تسليم الدفعة للموظف «${carrierName}» وإرسالها لشاشة استلام الصالة${extraMsg}`, 'success');
         renderFloorTransfersScreen(mc);
       };
 
@@ -15740,6 +15898,532 @@
     body.querySelector('#ft-date').onchange = (e) => { floorTransferState.date = e.target.value; renderFloorTransfersScreen(mc); };
     body.querySelector('#ft-clear').onclick = () => { floorTransferState.q = ''; floorTransferState.date = ''; renderFloorTransfersScreen(mc); };
     renderCards(shown, body.querySelector('#ft-list-host'));
+  }
+
+  /* ---------- v71: أوامر التشفير والإنزال المعتمدة (من فواتير الموردين أو بضاعة قديمة بدون فاتورة) ---------- */
+  const dispatchOrderState = { tab: 'pending', q: '' };
+  const manualOrderDraft = { itemName: '', qty: '1', path: 'both', groupId: '', invoiceNo: '', supplierName: '', urgent: false, note: '', photo: '' };
+
+  const DISPATCH_PATH_META = {
+    coding: { label: 'تشفير فقط', cls: 'badge-info' },
+    floor: { label: 'إنزال للصالة فقط', cls: 'badge-warning' },
+    both: { label: 'تشفير ← ثم إنزال', cls: 'badge-success' },
+  };
+  const DISPATCH_STATUS_META = {
+    pending_approval: { label: 'بانتظار الاعتماد', cls: 'badge-warning' },
+    approved_coding: { label: 'معتمد للتشفير', cls: 'badge-info' },
+    approved_floor: { label: 'معتمد للإنزال للصالة', cls: 'badge-success' },
+    done: { label: 'مكتمل ✓', cls: 'badge-neutral' },
+    rejected: { label: 'مرفوض', cls: 'badge-red' },
+  };
+
+  function sortDispatchOrders(list) {
+    return [...(list || [])].sort((a, b) =>
+      (Number(Boolean(b.urgent)) - Number(Boolean(a.urgent))) ||
+      (Number(xVal(a.priorityOrder, 9999)) - Number(xVal(b.priorityOrder, 9999))) ||
+      String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+    );
+    function xVal(v, d) { return (v === null || v === undefined || v === '') ? d : v; }
+  }
+
+  function nextDispatchPriority() {
+    const arr = state.dispatchOrders || [];
+    let maxP = 0;
+    for (const x of arr) {
+      const n = Number(x.priorityOrder || 0);
+      if (n > maxP && n < 9000) maxP = n;
+    }
+    return maxP + 1;
+  }
+
+  function openInvoiceDispatchOrderModal(inv, rows, onDone) {
+    const canApprove = hasPerm('dispatch_approve');
+    if (!rows || !rows.length) {
+      toast('لا توجد أصناف مسجلة داخل هذه الفاتورة بعد — استخدم «+ صنف قديم / بدون فاتورة» من شاشة أوامر التشفير والإنزال.', 'warning');
+      return;
+    }
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal" style="max-width:680px">
+      <div class="modal-header">
+        <div>
+          <h3>📋 طلب تشفير / إنزال أصناف</h3>
+          <div class="muted" style="font-size:12px">فاتورة ${esc(inv.invoiceNo)} — ${esc(inv.supplierName)}</div>
+        </div>
+        <button type="button" class="btn btn-outline btn-xs" id="ido-x">✕</button>
+      </div>
+      <div class="modal-body" style="max-height:68vh;overflow-y:auto">
+        <div class="form-grid-2" style="margin-bottom:12px">
+          <div class="input-group">
+            <label for="ido-path">مسار التنفيذ للأصناف المحددة</label>
+            <select id="ido-path" class="form-control">
+              <option value="both">تشفير أولاً ← ثم إنزال للصالة</option>
+              <option value="floor">إنزال للصالة فقط (مشفّر مسبقاً)</option>
+              <option value="coding">تشفير فقط (يبقى في المخزن)</option>
+            </select>
+          </div>
+          <div class="input-group" style="justify-content:center">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:18px">
+              <input type="checkbox" id="ido-urgent" style="width:18px;height:18px;accent-color:var(--brand-red)" />
+              <span style="font-weight:800;color:#b91c1c">🔥 أولوية عاجلة</span>
+            </label>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;flex-wrap:wrap">
+          <strong style="font-size:13px">اختر الأصناف والكميات المطلوبة (يمكن اختيار جزء فقط):</strong>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-outline btn-xs" id="ido-all">تحديد الكل</button>
+            <button type="button" class="btn btn-outline btn-xs" id="ido-none">إلغاء الكل</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${rows.map((it, idx) => {
+            const defQty = Number(it.remainingQty || it.initialQty || 1);
+            return `
+            <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:12px;background:#fff">
+              <input type="checkbox" class="ido-chk" data-ido-i="${idx}" style="width:19px;height:19px;accent-color:var(--brand-red);flex-shrink:0" />
+              ${it.photo ? `<img src="${esc(it.photo)}" style="width:42px;height:42px;border-radius:8px;object-fit:cover;flex-shrink:0" />` : `<div class="item-thumb-ph" style="width:42px;height:42px;font-size:10px;flex-shrink:0">بدون</div>`}
+              <div style="flex:1;min-width:0">
+                <div style="font-weight:800;font-size:13.5px">${esc(it.name || `صنف #${it.itemNo}`)}</div>
+                <div class="muted" style="font-size:11.5px">${it.groupName ? `${esc(it.groupName)} · ` : ''}الكمية في الفاتورة: ${fmtNum(it.initialQty)}</div>
+              </div>
+              <div style="width:92px;flex-shrink:0">
+                <label style="font-size:10.5px;color:var(--text-muted);display:block">الكمية المطلوبة</label>
+                <input type="number" min="1" step="1" class="form-control tabular ido-qty" data-ido-q="${idx}" value="${esc(String(Math.max(1, defQty)))}" style="height:34px;padding:4px 6px;font-weight:800" />
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+        ${canApprove ? `<div class="notice-box" style="margin-top:12px;background:#ecfdf5;border-color:#a7f3d0;color:#065f46">لديك صلاحية الاعتماد — سيتم اعتماد وترتيب الأصناف المختارة فوراً وإرسالها لعمال التشفير / المخزن.</div>` : `<div class="notice-box" style="margin-top:12px">ستُرسل الأصناف المختارة بحالة <strong>«بانتظار الاعتماد»</strong> حتى يعتمدها مشرف الصالة أو الإدارة.</div>`}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="ido-cancel">إلغاء</button>
+        <button type="button" class="btn btn-primary" id="ido-save">${canApprove ? '✓ اعتماد وإرسال للتنفيذ' : 'رفع الطلب للاعتماد'}</button>
+      </div>
+    </div></div>`;
+
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#ido-x').onclick = close;
+    root.querySelector('#ido-cancel').onclick = close;
+    root.querySelector('#ido-all').onclick = () => root.querySelectorAll('.ido-chk').forEach((c) => { c.checked = true; });
+    root.querySelector('#ido-none').onclick = () => root.querySelectorAll('.ido-chk').forEach((c) => { c.checked = false; });
+    root.querySelector('#ido-save').onclick = async () => {
+      const checked = [...root.querySelectorAll('.ido-chk:checked')];
+      if (!checked.length) { toast('اختر صنفاً واحداً على الأقل', 'warning'); return; }
+      const path = root.querySelector('#ido-path').value || 'both';
+      const urgent = Boolean(root.querySelector('#ido-urgent').checked);
+      const now = new Date().toISOString();
+      if (!Array.isArray(state.dispatchOrders)) state.dispatchOrders = [];
+      let prio = nextDispatchPriority();
+      const targetStatus = canApprove ? (path === 'floor' ? 'approved_floor' : 'approved_coding') : 'pending_approval';
+      let added = 0;
+      for (const ch of checked) {
+        const idx = Number(ch.dataset.idoI);
+        const it = rows[idx];
+        if (!it) continue;
+        const qInp = root.querySelector(`[data-ido-q="${idx}"]`);
+        const tQty = Math.max(1, Math.floor(Number(qInp?.value || it.initialQty || 1)));
+        state.dispatchOrders.push({
+          id: uid('ord'),
+          source: 'invoice',
+          invoiceId: inv.id,
+          invoiceNo: inv.invoiceNo || '',
+          supplierName: inv.supplierName || '',
+          itemId: it.id,
+          itemName: it.name || `صنف #${it.itemNo}`,
+          groupId: it.groupId || inv.groupId || '',
+          groupName: it.groupName || inv.groupName || '',
+          photo: it.photo || '',
+          targetQty: tQty,
+          codedQty: 0,
+          dispatchedQty: 0,
+          path,
+          urgent,
+          priorityOrder: prio++,
+          status: targetStatus,
+          note: '',
+          requestedById: currentUser?.id || '',
+          requestedByName: currentUser?.name || '',
+          approvedById: canApprove ? (currentUser?.id || '') : '',
+          approvedByName: canApprove ? (currentUser?.name || '') : '',
+          approvedAt: canApprove ? now : '',
+          createdAt: now,
+          updatedAt: now,
+        });
+        added += 1;
+      }
+      queueOp(`أمر تشفير/إنزال (${added} صنف) من فاتورة ${inv.invoiceNo}`);
+      await persistState();
+      close();
+      toast(canApprove ? `تم اعتماد وإرسال ${fmtNum(added)} أصناف للتنفيذ ✓` : `تم رفع طلب ${fmtNum(added)} أصناف بانتظار الاعتماد`, 'success');
+      if (onDone) onDone();
+    };
+  }
+
+  function renderDispatchOrdersScreen(mc) {
+    const canReq = hasPerm('dispatch_request');
+    const canApprove = hasPerm('dispatch_approve');
+    if (!canReq && !canApprove) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى شاشة «أوامر التشفير والإنزال المعتمدة».</div>`;
+      return;
+    }
+    if (!Array.isArray(state.dispatchOrders)) state.dispatchOrders = [];
+    const all = sortDispatchOrders(state.dispatchOrders);
+    const pendApp = all.filter((x) => x.status === 'pending_approval');
+    const appCoding = all.filter((x) => x.status === 'approved_coding');
+    const appFloor = all.filter((x) => x.status === 'approved_floor');
+    const doneList = all.filter((x) => x.status === 'done' || x.status === 'rejected');
+
+    const tabs = [
+      { id: 'pending', label: `بانتظار الاعتماد (${fmtNum(pendApp.length)})` },
+      { id: 'coding', label: `أولوية التشفير (${fmtNum(appCoding.length)})` },
+      { id: 'floor', label: `أولوية الإنزال (${fmtNum(appFloor.length)})` },
+      { id: 'done', label: `مكتملة / مرفوضة (${fmtNum(doneList.length)})` },
+      { id: 'manual', label: '+ صنف قديم / يدوي' },
+    ];
+    if (!tabs.some((t) => t.id === dispatchOrderState.tab)) dispatchOrderState.tab = canApprove && pendApp.length ? 'pending' : (appCoding.length ? 'coding' : (appFloor.length ? 'floor' : 'manual'));
+
+    const exceptionsToday = [
+      ...(state.dailyCodings || []).filter((x) => x.outsidePlanReason && String(x.date || '').slice(0, 10) === todayISO()).map((x) => ({ kind: 'تشفير خارج الخطة', name: x.itemName, by: x.supervisorName, reason: x.outsidePlanReason, at: x.createdAt })),
+      ...(state.floorTransfers || []).filter((x) => x.outsidePlanReason && String(x.date || '').slice(0, 10) === todayISO()).map((x) => ({ kind: 'إنزال خارج الخطة', name: x.itemName || x.carrierName, by: x.sentByName, reason: x.outsidePlanReason, at: x.sentAt })),
+    ];
+
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">📋 أوامر التشفير والإنزال المعتمدة</h3>
+            <div class="muted" style="font-size:12px">تحديد أولويات الأصناف والكميات (من فواتير الموردين أو بضاعة قديمة بدون فاتورة) قبل التشفير والإنزال</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-outline btn-sm" id="do-print-btn">🖨 طباعة / PDF</button>
+            <button type="button" class="btn btn-outline btn-sm" id="do-home-btn">← الرئيسية</button>
+          </div>
+        </div>
+        <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
+          <div class="sub-tabs" style="margin:0">
+            ${tabs.map((t) => `<button type="button" class="sub-tab-btn ${dispatchOrderState.tab === t.id ? 'active' : ''}" data-do-tab="${t.id}">${esc(t.label)}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+
+      ${exceptionsToday.length ? `
+        <div class="notice-box" style="margin-bottom:14px;background:#fef2f2;border-color:#fecaca;color:#991b1b">
+          <strong>⚠ استثناءات اليوم خارج الخطة المعتمدة (${fmtNum(exceptionsToday.length)}):</strong>
+          <div style="margin-top:4px;font-size:12px">
+            ${exceptionsToday.slice(0, 5).map((ex) => `<div>• <strong>${esc(ex.kind)}:</strong> ${esc(ex.name)} — ${esc(ex.by)} (السبب: ${esc(ex.reason)})</div>`).join('')}
+          </div>
+        </div>` : ''}
+
+      <div id="do-body"></div>
+    `;
+
+    mc.querySelector('#do-home-btn').onclick = () => go('home');
+    mc.querySelectorAll('[data-do-tab]').forEach((b) => {
+      b.onclick = () => { dispatchOrderState.tab = b.dataset.doTab; renderDispatchOrdersScreen(mc); };
+    });
+    mc.querySelector('#do-print-btn').onclick = () => {
+      const sheet = document.getElementById('print-sheet');
+      const printable = [...appCoding, ...appFloor, ...pendApp];
+      sheet.innerHTML = `
+        <div class="print-doc-header">
+          <div class="print-brand"><img src="assets/logo.png" class="print-logo" /><div><h2>مركز فرصة للتخفيضات</h2><div>خطة أوامر التشفير والإنزال المعتمدة — ${esc(todayISO())}</div></div></div>
+          <div class="print-meta"><div>للتشفير: <strong>${fmtNum(appCoding.length)}</strong></div><div>للإنزال: <strong>${fmtNum(appFloor.length)}</strong></div></div>
+        </div>
+        <table class="print-table"><thead><tr><th>#</th><th>الصنف / الفاتورة</th><th>القسم</th><th>المسار</th><th>الكمية</th><th>المنجز</th><th>الحالة</th></tr></thead>
+        <tbody>${printable.map((x, i) => `<tr>
+          <td>${x.urgent ? '🔥 ' : ''}${i + 1}</td>
+          <td>${esc(x.itemName || '—')}${x.invoiceNo ? `<br><small>فاتورة: ${esc(x.invoiceNo)} — ${esc(x.supplierName || '')}</small>` : '<br><small>بضاعة قديمة / يدوي</small>'}</td>
+          <td>${esc(x.groupName || '—')}</td>
+          <td>${esc((DISPATCH_PATH_META[x.path] || DISPATCH_PATH_META.both).label)}</td>
+          <td>${fmtNum(x.targetQty)}</td>
+          <td>تشفير: ${fmtNum(x.codedQty || 0)} · إنزال: ${fmtNum(x.dispatchedQty || 0)}</td>
+          <td>${esc((DISPATCH_STATUS_META[x.status] || DISPATCH_STATUS_META.pending_approval).label)}</td>
+        </tr>`).join('')}</tbody></table>`;
+      document.title = `أوامر_التشفير_والإنزال_${todayISO()}`;
+      setTimeout(() => window.print(), 120);
+    };
+
+    const body = mc.querySelector('#do-body');
+    const allGroups = getGroups();
+
+    if (dispatchOrderState.tab === 'manual') {
+      const invOpts = (state.invoices || []).filter((i) => invStatus(i) === 'received').slice(0, 60);
+      body.innerHTML = `
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h3 class="panel-title">+ إضافة صنف قديم / بدون فاتورة (أو طلب سريع)</h3>
+              <div class="muted" style="font-size:12px">مناسب للبضاعة المخزّنة قبل استخدام التطبيق أو أي طلب تشفير/إنزال مباشر</div>
+            </div>
+          </div>
+          <div class="panel-body">
+            <form id="do-man-form" class="form-grid-2">
+              <div class="input-group">
+                <label for="dom-name">اسم الصنف / الوصف *</label>
+                <input id="dom-name" class="form-control" placeholder="مثال: كراتين فناجين قديمة / ملابس شتوي..." value="${esc(manualOrderDraft.itemName)}" required />
+              </div>
+              <div class="input-group">
+                <label for="dom-qty">الكمية المطلوبة *</label>
+                <input id="dom-qty" type="number" min="1" step="1" class="form-control tabular" value="${esc(manualOrderDraft.qty)}" required />
+              </div>
+              <div class="input-group">
+                <label for="dom-path">المسار المطلوب</label>
+                <select id="dom-path" class="form-control">
+                  <option value="both" ${manualOrderDraft.path === 'both' ? 'selected' : ''}>تشفير أولاً ← ثم إنزال للصالة</option>
+                  <option value="floor" ${manualOrderDraft.path === 'floor' ? 'selected' : ''}>إنزال للصالة فقط</option>
+                  <option value="coding" ${manualOrderDraft.path === 'coding' ? 'selected' : ''}>تشفير فقط</option>
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="dom-grp">القسم / المجموعة (اختياري)</label>
+                <select id="dom-grp" class="form-control">
+                  <option value="">— غير محدد —</option>
+                  ${allGroups.map((g) => `<option value="${esc(g.id)}" ${manualOrderDraft.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="dom-inv">رقم الفاتورة إن وُجد (اختياري)</label>
+                <input id="dom-inv" list="dom-inv-list" class="form-control" placeholder="اتركه فارغاً للبضاعة القديمة" value="${esc(manualOrderDraft.invoiceNo)}" />
+                <datalist id="dom-inv-list">${invOpts.map((i) => `<option value="${esc(i.invoiceNo)}">${esc(i.supplierName)}</option>`).join('')}</datalist>
+              </div>
+              <div class="input-group">
+                <label for="dom-sup">المورد (اختياري)</label>
+                <input id="dom-sup" class="form-control" placeholder="اسم المورد إن عُرف" value="${esc(manualOrderDraft.supplierName)}" />
+              </div>
+              <div class="input-group form-full">
+                <label>صورة الصنف (اختياري لكن مفضّل للتعرف السريع)</label>
+                <div class="photo-box" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                  ${manualOrderDraft.photo ? `<img src="${esc(manualOrderDraft.photo)}" data-zoom="${esc(manualOrderDraft.photo)}" style="width:76px;height:76px;border-radius:10px;object-fit:cover;cursor:zoom-in" />` : `<div class="muted" style="font-size:12px">أضف صورة إن لم يكن الصنف مسجلاً في التطبيق</div>`}
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <label class="file-btn primary">📷 كاميرا<input type="file" accept="image/*" capture="environment" id="dom-cam" /></label>
+                    <label class="file-btn">من المعرض<input type="file" accept="image/*" id="dom-file" /></label>
+                    ${manualOrderDraft.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="dom-del-ph">حذف</button>` : ''}
+                  </div>
+                </div>
+              </div>
+              <div class="input-group">
+                <label for="dom-note">ملاحظة (اختياري)</label>
+                <input id="dom-note" class="form-control" placeholder="أي توضيح..." value="${esc(manualOrderDraft.note)}" />
+              </div>
+              <div class="input-group" style="justify-content:center">
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:18px">
+                  <input type="checkbox" id="dom-urgent" ${manualOrderDraft.urgent ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--brand-red)" />
+                  <span style="font-weight:800;color:#b91c1c">🔥 أولوية عاجلة</span>
+                </label>
+              </div>
+              <div class="form-full">
+                <button type="submit" class="btn btn-primary btn-lg" style="width:100%">${canApprove ? '✓ إضافة واعتماد فوراً' : 'رفع الطلب للاعتماد'}</button>
+              </div>
+            </form>
+          </div>
+        </div>`;
+
+      bindZoom(body);
+      body.querySelector('#dom-name').oninput = (e) => { manualOrderDraft.itemName = e.target.value; };
+      body.querySelector('#dom-qty').oninput = (e) => { manualOrderDraft.qty = e.target.value; };
+      body.querySelector('#dom-path').onchange = (e) => { manualOrderDraft.path = e.target.value; };
+      body.querySelector('#dom-grp').onchange = (e) => { manualOrderDraft.groupId = e.target.value; };
+      body.querySelector('#dom-inv').oninput = (e) => { manualOrderDraft.invoiceNo = e.target.value; };
+      body.querySelector('#dom-sup').oninput = (e) => { manualOrderDraft.supplierName = e.target.value; };
+      body.querySelector('#dom-note').oninput = (e) => { manualOrderDraft.note = e.target.value; };
+      body.querySelector('#dom-urgent').onchange = (e) => { manualOrderDraft.urgent = e.target.checked; };
+      const onP = async (e) => { const f = e.target.files?.[0]; if (!f) return; manualOrderDraft.photo = await compressImg(f, 900, 0.78); renderDispatchOrdersScreen(mc); };
+      body.querySelector('#dom-cam').onchange = onP;
+      body.querySelector('#dom-file').onchange = onP;
+      const dp = body.querySelector('#dom-del-ph');
+      if (dp) dp.onclick = () => { manualOrderDraft.photo = ''; renderDispatchOrdersScreen(mc); };
+      body.querySelector('#do-man-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const itemName = (manualOrderDraft.itemName || '').trim();
+        const qty = Math.max(1, Math.floor(Number(manualOrderDraft.qty)));
+        if (!itemName) { toast('اكتب اسم الصنف', 'warning'); return; }
+        const grp = manualOrderDraft.groupId ? getGroupById(manualOrderDraft.groupId) : null;
+        const path = manualOrderDraft.path || 'both';
+        const now = new Date().toISOString();
+        const st = canApprove ? (path === 'floor' ? 'approved_floor' : 'approved_coding') : 'pending_approval';
+        state.dispatchOrders.push({
+          id: uid('ord'),
+          source: 'manual',
+          invoiceId: '',
+          invoiceNo: (manualOrderDraft.invoiceNo || '').trim(),
+          supplierName: (manualOrderDraft.supplierName || '').trim(),
+          itemId: '',
+          itemName,
+          groupId: grp ? grp.id : '',
+          groupName: grp ? `${grp.no} - ${grp.name}` : '',
+          photo: manualOrderDraft.photo || '',
+          targetQty: qty,
+          codedQty: 0,
+          dispatchedQty: 0,
+          path,
+          urgent: Boolean(manualOrderDraft.urgent),
+          priorityOrder: nextDispatchPriority(),
+          status: st,
+          note: (manualOrderDraft.note || '').trim(),
+          requestedById: currentUser?.id || '',
+          requestedByName: currentUser?.name || '',
+          approvedById: canApprove ? (currentUser?.id || '') : '',
+          approvedByName: canApprove ? (currentUser?.name || '') : '',
+          approvedAt: canApprove ? now : '',
+          createdAt: now,
+          updatedAt: now,
+        });
+        manualOrderDraft.itemName = '';
+        manualOrderDraft.qty = '1';
+        manualOrderDraft.invoiceNo = '';
+        manualOrderDraft.supplierName = '';
+        manualOrderDraft.note = '';
+        manualOrderDraft.urgent = false;
+        manualOrderDraft.photo = '';
+        queueOp(`أمر تشفير/إنزال يدوي: ${itemName} (${qty})`);
+        await persistState();
+        dispatchOrderState.tab = canApprove ? (path === 'floor' ? 'floor' : 'coding') : 'pending';
+        toast(canApprove ? 'تمت الإضافة والاعتماد فوراً ✓' : 'تم رفع الطلب بانتظار الاعتماد ✓', 'success');
+        renderDispatchOrdersScreen(mc);
+      };
+      return;
+    }
+
+    const listMap = { pending: pendApp, coding: appCoding, floor: appFloor, done: doneList };
+    const shown = listMap[dispatchOrderState.tab] || [];
+    if (!shown.length) {
+      body.innerHTML = `<div class="panel"><div class="empty-state">لا توجد أوامر في هذا القسم حالياً.</div></div>`;
+      return;
+    }
+    body.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px">
+      ${shown.map((o, idx) => {
+        const pm = DISPATCH_PATH_META[o.path] || DISPATCH_PATH_META.both;
+        const sm = DISPATCH_STATUS_META[o.status] || DISPATCH_STATUS_META.pending_approval;
+        const canDel = canDeleteRecords() || canApprove || (o.status === 'pending_approval' && o.requestedById === currentUser?.id);
+        return `<div class="panel" style="${o.urgent ? 'border-color:#fca5a5;' : ''}">
+          <div class="panel-body" style="padding:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+            ${o.photo ? `<img src="${esc(o.photo)}" data-zoom="${esc(o.photo)}" style="width:64px;height:64px;border-radius:10px;object-fit:cover;cursor:zoom-in;flex-shrink:0" />` : `<div class="item-thumb-ph" style="width:64px;height:64px;font-size:10px;flex-shrink:0">${o.source === 'manual' ? 'يدوي' : 'بدون'}</div>`}
+            <div style="flex:1;min-width:200px">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span class="badge badge-neutral tabular">#${idx + 1}</span>
+                ${o.urgent ? `<span class="badge badge-red">🔥 عاجل</span>` : ''}
+                <strong style="font-size:15px">${esc(o.itemName)}</strong>
+                <span class="badge ${pm.cls}">${esc(pm.label)}</span>
+                <span class="badge ${sm.cls}">${esc(sm.label)}</span>
+              </div>
+              <div class="muted" style="font-size:12px;margin-top:4px">
+                ${o.invoiceNo ? `فاتورة <strong>${esc(o.invoiceNo)}</strong>${o.supplierName ? ` — ${esc(o.supplierName)}` : ''}` : '<strong>بضاعة قديمة / إدخال يدوي</strong>'}
+                ${o.groupName ? ` · ${esc(o.groupName)}` : ''}
+                · الكمية المطلوبة: <strong class="tabular">${fmtNum(o.targetQty)}</strong>
+                ${(o.path === 'coding' || o.path === 'both') ? ` · مشفّر: <strong class="tabular">${fmtNum(o.codedQty || 0)}/${fmtNum(o.targetQty)}</strong>` : ''}
+                ${(o.path === 'floor' || o.path === 'both') ? ` · مُنزَل: <strong class="tabular">${fmtNum(o.dispatchedQty || 0)}/${fmtNum(o.targetQty)}</strong>` : ''}
+              </div>
+              <div class="muted" style="font-size:11px;margin-top:2px">رفعه: ${esc(o.requestedByName || '—')}${o.approvedByName ? ` · اعتمده: <strong>${esc(o.approvedByName)}</strong>` : ''}${o.note ? ` · ملاحظة: ${esc(o.note)}` : ''}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${canApprove && o.status === 'pending_approval' ? `
+                <button type="button" class="btn btn-success btn-sm" data-do-app="${esc(o.id)}">✓ اعتماد</button>
+                <button type="button" class="btn btn-danger-outline btn-xs" data-do-rej="${esc(o.id)}">✕ رفض</button>` : ''}
+              ${canApprove && (o.status === 'approved_coding' || o.status === 'approved_floor') ? `
+                <button type="button" class="btn btn-outline btn-xs" data-do-up="${esc(o.id)}" title="رفع الأولوية">↑</button>
+                <button type="button" class="btn btn-outline btn-xs" data-do-dn="${esc(o.id)}" title="خفض الأولوية">↓</button>
+                <button type="button" class="btn btn-outline btn-xs" data-do-urg="${esc(o.id)}">${o.urgent ? 'إلغاء عاجل' : '🔥 عاجل'}</button>` : ''}
+              ${o.status === 'approved_coding' && hasPerm('daily_coding') ? `<button type="button" class="btn btn-primary btn-xs" data-do-gocode="${esc(o.id)}">بدء التشفير ←</button>` : ''}
+              ${o.status === 'approved_floor' && hasPerm('floor_dispatch') ? `<button type="button" class="btn btn-primary btn-xs" data-do-gofl="${esc(o.id)}">تسليم للصالة ←</button>` : ''}
+              ${canDel ? `<button type="button" class="btn btn-danger-outline btn-xs" data-do-del="${esc(o.id)}">🗑</button>` : ''}
+            </div>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+
+    bindZoom(body);
+    body.querySelectorAll('[data-do-app]').forEach((b) => {
+      b.onclick = async () => {
+        const o = state.dispatchOrders.find((x) => x.id === b.dataset.doApp);
+        if (!o) return;
+        const now = new Date().toISOString();
+        o.status = o.path === 'floor' ? 'approved_floor' : 'approved_coding';
+        o.approvedById = currentUser?.id || '';
+        o.approvedByName = currentUser?.name || '';
+        o.approvedAt = now;
+        o.updatedAt = now;
+        queueOp(`اعتماد أمر: ${o.itemName}`);
+        await persistState();
+        toast(`تم اعتماد «${o.itemName}» وإرساله للتنفيذ ✓`, 'success');
+        renderDispatchOrdersScreen(mc);
+      };
+    });
+    body.querySelectorAll('[data-do-rej]').forEach((b) => {
+      b.onclick = async () => {
+        const o = state.dispatchOrders.find((x) => x.id === b.dataset.doRej);
+        if (!o) return;
+        o.status = 'rejected';
+        o.updatedAt = new Date().toISOString();
+        queueOp(`رفض أمر: ${o.itemName}`);
+        await persistState();
+        toast('تم رفض الطلب', 'warning');
+        renderDispatchOrdersScreen(mc);
+      };
+    });
+    body.querySelectorAll('[data-do-urg]').forEach((b) => {
+      b.onclick = async () => {
+        const o = state.dispatchOrders.find((x) => x.id === b.dataset.doUrg);
+        if (!o) return;
+        o.urgent = !o.urgent;
+        o.updatedAt = new Date().toISOString();
+        await persistState();
+        renderDispatchOrdersScreen(mc);
+      };
+    });
+    const swapPrio = async (id, dir) => {
+      const idx = shown.findIndex((x) => x.id === id);
+      const swapIdx = idx + dir;
+      if (idx < 0 || swapIdx < 0 || swapIdx >= shown.length) return;
+      const a = shown[idx], b = shown[swapIdx];
+      const pa = Number(a.priorityOrder || (idx + 1));
+      const pb = Number(b.priorityOrder || (swapIdx + 1));
+      a.priorityOrder = pa === pb ? pb + dir : pb;
+      b.priorityOrder = pa === pb ? pa : pa;
+      a.updatedAt = b.updatedAt = new Date().toISOString();
+      await persistState();
+      renderDispatchOrdersScreen(mc);
+    };
+    body.querySelectorAll('[data-do-up]').forEach((b) => { b.onclick = () => swapPrio(b.dataset.doUp, -1); });
+    body.querySelectorAll('[data-do-dn]').forEach((b) => { b.onclick = () => swapPrio(b.dataset.doDn, 1); });
+    body.querySelectorAll('[data-do-gocode]').forEach((b) => {
+      b.onclick = () => {
+        const o = state.dispatchOrders.find((x) => x.id === b.dataset.doGocode);
+        if (o) {
+          dailyCodingDraft.itemName = o.itemName;
+          dailyCodingDraft.qty = String(Math.max(1, Number(o.targetQty || 1) - Number(o.codedQty || 0)));
+          dailyCodingDraft.linkedOrderId = o.id;
+        }
+        go('daily-coding');
+      };
+    });
+    body.querySelectorAll('[data-do-gofl]').forEach((b) => {
+      b.onclick = () => {
+        const o = state.dispatchOrders.find((x) => x.id === b.dataset.doGofl);
+        if (o) {
+          floorTransferDraft.itemName = o.itemName;
+          floorTransferDraft.qtySent = String(Math.max(1, Number(o.targetQty || 1) - Number(o.dispatchedQty || 0)));
+          floorTransferDraft.groupId = o.groupId || '';
+          if (o.photo) floorTransferDraft.photo = o.photo;
+          floorTransferDraft.linkedOrderId = o.id;
+        }
+        floorTransferState.tab = 'dispatch';
+        go('floor-transfers');
+      };
+    });
+    body.querySelectorAll('[data-do-del]').forEach((b) => {
+      b.onclick = async () => {
+        const id = b.dataset.doDel;
+        if (!confirm('هل تريد حذف هذا الأمر نهائياً؟')) return;
+        state.dispatchOrders = (state.dispatchOrders || []).filter((x) => x.id !== id);
+        if (!Array.isArray(state.deletedDispatchOrderIds)) state.deletedDispatchOrderIds = [];
+        if (!state.deletedDispatchOrderIds.includes(id)) state.deletedDispatchOrderIds.push(id);
+        queueOp('حذف أمر تشفير/إنزال');
+        await persistState();
+        toast('تم حذف الأمر', 'info');
+        renderDispatchOrdersScreen(mc);
+      };
+    });
   }
 
   async function init() {
