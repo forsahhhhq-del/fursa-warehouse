@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 69;
+  const APP_VERSION = 70;
   const DB_NAME = 'FursaWMS_DB_V3';
   const DB_VERSION = 1;
   const STORE_KEY = 'state';
@@ -26,9 +26,11 @@
     { key: 'add_invoice', label: '1- المخازن: إضافة فاتورة جديدة' },
     { key: 'keeper_receive', label: '1- المخازن: استلام أمين مخزن' },
     { key: 'add_return', label: '1- المخازن: المردودات (غير مسلمة ومسلمة)' },
+    { key: 'floor_dispatch', label: '1- المخازن: تسليم نزول البضاعة للصالة' },
     { key: 'data_entry', label: '2- الإدخال: الفواتير والمردودات (غير مشتغلة ومشتغلة)' },
     { key: 'item_photography', label: '2- التصوير: تصوير أصناف الفواتير' },
     { key: 'section_receive', label: '3- المشرفين: الأصناف المستلمة من المخازن' },
+    { key: 'floor_receive', label: '3- المشرفين: استلام دفعات النزول في الصالة' },
     { key: 'requested_items', label: 'الأصناف المطلوبة / طلبات الأقسام' },
     { key: 'eval_supervise', label: '3- التقييم: تقييم الموظفين وإضافة موظفي القسم' },
     { key: 'damaged_items', label: '3- التوالف: تصوير ورفع التوالف اليومية' },
@@ -131,6 +133,7 @@
       cashierNeeds: [],
       violations: [],
       staffRewards: [],
+      floorTransfers: [],
       deletedOrgPosIds: [],
       deletedDailyCodingIds: [],
       deletedDailyTaskLogIds: [],
@@ -141,6 +144,7 @@
       deletedCashierNeedIds: [],
       deletedViolationIds: [],
       deletedStaffRewardIds: [],
+      deletedFloorTransferIds: [],
       syncUrl: '',
       syncQueue: [],
     };
@@ -584,6 +588,8 @@
     if (k === 'damaged_items') return perms.includes('damaged_items') || perms.includes('manage_users');
     if (k === 'violations_log') return perms.includes('violations_log') || perms.includes('manage_users');
     if (k === 'staff_rewards') return perms.includes('staff_rewards') || perms.includes('manage_users');
+    if (k === 'floor_dispatch') return perms.includes('floor_dispatch') || perms.includes('manage_users');
+    if (k === 'floor_receive') return perms.includes('floor_receive') || perms.includes('manage_users');
     if (k === 'maintenance_tools') return perms.includes('maintenance_tools') || perms.includes('manage_users');
     if (k === 'delete_records') return perms.includes('delete_records') || perms.includes('manage_users');
     return perms.includes(k);
@@ -715,6 +721,7 @@
       deletedCashierNeedIds: state.deletedCashierNeedIds || [],
       deletedViolationIds: state.deletedViolationIds || [],
       deletedStaffRewardIds: state.deletedStaffRewardIds || [],
+      deletedFloorTransferIds: state.deletedFloorTransferIds || [],
       cleanStartAt: state.cleanStartAt || '',
       forceUpdateAt: state.forceUpdateAt || '',
       forceUpdateNonce: state.forceUpdateNonce || '',
@@ -742,6 +749,7 @@
       cashierNeeds: state.cashierNeeds || [],
       violations: state.violations || [],
       staffRewards: state.staffRewards || [],
+      floorTransfers: state.floorTransfers || [],
     };
   }
 
@@ -773,6 +781,7 @@
     const deletedCashierNeedIds = [...new Set([...(serverSnap.deletedCashierNeedIds || []), ...(localSnap.deletedCashierNeedIds || [])])];
     const deletedViolationIds = [...new Set([...(serverSnap.deletedViolationIds || []), ...(localSnap.deletedViolationIds || [])])];
     const deletedStaffRewardIds = [...new Set([...(serverSnap.deletedStaffRewardIds || []), ...(localSnap.deletedStaffRewardIds || [])])];
+    const deletedFloorTransferIds = [...new Set([...(serverSnap.deletedFloorTransferIds || []), ...(localSnap.deletedFloorTransferIds || [])])];
     const sClean = String(serverSnap.cleanStartAt || '');
     const lClean = String(localSnap.cleanStartAt || '');
     const cleanStartAt = sClean >= lClean ? sClean : lClean;
@@ -822,6 +831,8 @@
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
     const mergedStaffRewards = mergeById(serverSnap.staffRewards, localSnap.staffRewards, deletedStaffRewardIds)
       .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const mergedFloorTransfers = mergeById(serverSnap.floorTransfers, localSnap.floorTransfers, deletedFloorTransferIds)
+      .sort((x, y) => String(y.sentAt || '').localeCompare(String(x.sentAt || '')));
 
     const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
     const recTotals = new Map();
@@ -874,6 +885,7 @@
       deletedCashierNeedIds,
       deletedViolationIds,
       deletedStaffRewardIds,
+      deletedFloorTransferIds,
       cleanStartAt,
       forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
       forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -901,6 +913,7 @@
       cashierNeeds: mergedCashierNeeds,
       violations: mergedViolations,
       staffRewards: mergedStaffRewards,
+      floorTransfers: mergedFloorTransfers,
     };
   }
 
@@ -932,6 +945,7 @@
     if (Array.isArray(snap.deletedCashierNeedIds)) state.deletedCashierNeedIds = snap.deletedCashierNeedIds;
     if (Array.isArray(snap.deletedViolationIds)) state.deletedViolationIds = snap.deletedViolationIds;
     if (Array.isArray(snap.deletedStaffRewardIds)) state.deletedStaffRewardIds = snap.deletedStaffRewardIds;
+    if (Array.isArray(snap.deletedFloorTransferIds)) state.deletedFloorTransferIds = snap.deletedFloorTransferIds;
     if (snap.cleanStartAt) state.cleanStartAt = snap.cleanStartAt;
     if (snap.forceUpdateAt && String(snap.forceUpdateAt) >= String(state.forceUpdateAt || '')) {
       state.forceUpdateAt = snap.forceUpdateAt;
@@ -961,6 +975,7 @@
     if (Array.isArray(snap.cashierNeeds)) state.cashierNeeds = snap.cashierNeeds;
     if (Array.isArray(snap.violations)) state.violations = snap.violations;
     if (Array.isArray(snap.staffRewards)) state.staffRewards = snap.staffRewards;
+    if (Array.isArray(snap.floorTransfers)) state.floorTransfers = snap.floorTransfers;
     if (currentUser) {
       const updated = state.users.find((x) => x.id === currentUser.id);
       if (updated) {
@@ -1055,6 +1070,7 @@
     ['offerTemplates', 'dataUrl', 'templates'],
     ['damagedItems', 'photo', 'damaged'],
     ['maintenanceTools', 'photo', 'tools'],
+    ['floorTransfers', 'photo', 'transfers'],
   ];
   const uploadedMediaCache = new Map();
   const isDataImageUrl = (s) => typeof s === 'string' && /^data:image\//i.test(s);
@@ -1516,6 +1532,7 @@
     'hub-admin': '8- إدارة النظام والتقارير',
     'violations': '3- سجل المخالفات والتنبيهات',
     'staff-rewards': '8- الترقيات والحوافز والتدريب',
+    'floor-transfers': 'نزول البضاعة للصالة',
   };
 
   function detectDeviceLabel() {
@@ -2741,6 +2758,7 @@
     if (activeView === 'maintenance-tools') return renderMaintenanceTools(mc);
     if (activeView === 'violations') return renderViolationsScreen(mc);
     if (activeView === 'staff-rewards') return renderStaffRewardsScreen(mc);
+    if (activeView === 'floor-transfers') return renderFloorTransfersScreen(mc);
     if (activeView === 'data-entry') return renderDataEntry(mc);
     if (activeView === 'returns') {
       if (!hasPerm('add_return')) { mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية إضافة مردود.</div>`; return; }
@@ -2795,6 +2813,12 @@
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('staff_rewards')) {
       activePerms.push('staff_rewards');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('floor_dispatch')) {
+      activePerms.push('floor_dispatch');
+    }
+    if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('floor_receive')) {
+      activePerms.push('floor_receive');
     }
     if (editingUser && rawPerms.includes('manage_users') && !activePerms.includes('maintenance_tools')) {
       activePerms.push('maintenance_tools');
@@ -3649,6 +3673,7 @@
     if (it.admTab) adminSysState.tab = it.admTab;
     if (it.hmTab) hallMonitorState.tab = it.hmTab;
     if (it.repTab) reportTab = it.repTab;
+    if (it.ftTab) floorTransferState.tab = it.ftTab;
     if (it.id === 'add-invoice') resetDraftInv();
     go(it.id);
   }
@@ -3680,6 +3705,8 @@
     const outToolsCnt = (state.maintenanceTools || []).filter((t) => t.custodyState === 'out').length;
     const activeStaffCnt = (state.evalEmployees || []).filter((e) => getStaffStatusMeta(e).key === 'active').length;
     const pendCashierCnt = (state.cashierNeeds || []).filter((x) => x.status !== 'done').length;
+    const pendTransferCnt = (state.floorTransfers || []).filter((x) => (x.status || 'pending') === 'pending').length;
+    const lateTransferCnt = (state.floorTransfers || []).filter((x) => (x.status || 'pending') === 'pending' && x.sentAt && (Date.now() - new Date(x.sentAt).getTime()) > 15 * 60 * 1000).length;
     const monthViolCnt = (state.violations || []).filter((x) => String(x.date || '').slice(0, 7) === curMonth).length;
     const monthRewCnt = (state.staffRewards || []).filter((x) => String(x.date || '').slice(0, 7) === curMonth).length;
     const canReviewSug = hasPerm('tasks_monitor') || hasPerm('admin_system') || hasPerm('manage_users');
@@ -3691,6 +3718,7 @@
     const whItems = [];
     if (hasPerm('view_invoices') || hasPerm('keeper_receive')) whItems.push({ key: 'wh-inv-pend', id: 'today-invoices', invStatusTab: 'pending', title: 'الفواتير غير المستلمة', sub: 'زر استلام مباشر لنقلها إلى المستلمة · + إضافة فاتورة', icon: OPS_ICONS.invoice, color: 'orange', badge: pendingInvCount, danger: pendingInvCount > 0 });
     if (hasPerm('view_invoices') || hasPerm('keeper_receive')) whItems.push({ key: 'wh-inv-rec', id: 'today-invoices', invStatusTab: 'received', title: 'الفواتير المستلمة', sub: 'مجلدات الفواتير المستلمة في المخازن', icon: OPS_ICONS.receive, color: 'emerald', badge: receivedInvCount });
+    if (hasPerm('floor_dispatch')) whItems.push({ key: 'wh-ft-send', id: 'floor-transfers', ftTab: 'dispatch', title: 'تسليم نزول للصالة', sub: 'اسم الموظف الناقل · صورة الصنف · الكمية', icon: OPS_ICONS.receive, color: 'purple', badge: pendTransferCnt, danger: lateTransferCnt > 0 });
     if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-pend', id: 'returns', retTab: 'pending', title: 'المردودات غير المسلمة', sub: 'مرتجعات لم تُحمّل للمورد بعد', icon: OPS_ICONS.ret, color: 'orange', badge: pendRetCount, danger: overdueRetCount > 0 });
     if (hasPerm('add_return')) whItems.push({ key: 'wh-ret-done', id: 'returns', retTab: 'loaded', title: 'المردودات المسلمة', sub: 'مرتجعات تم تسليمها وتحميلها للمورد', icon: OPS_ICONS.ret, color: 'emerald', badge: loadedRetCount });
     if (hasPerm('requested_items')) whItems.push({ key: 'wh-req', id: 'requested-items', title: 'الطلبات', sub: 'الأصناف المطلوبة من الأقسام والصالة', icon: OPS_ICONS.requested, color: 'purple', badge: reqPendingCnt });
@@ -3705,6 +3733,7 @@
 
     // 3- قسم المشرفين والتقييم
     const supItems = [];
+    if (hasPerm('floor_receive')) supItems.push({ key: 'sup-ft-rec', id: 'floor-transfers', ftTab: 'receive', title: 'استلام دفعات النزول', sub: 'مطابقة واستلام البضاعة من الناقل عبر الدرج', icon: OPS_ICONS.receive, color: 'purple', badge: pendTransferCnt, danger: lateTransferCnt > 0 });
     if (hasPerm('section_receive')) {
       const visItems = state.items.filter((it) => canAccessGroup(it) && Number(it.remainingQty || 0) > 0).length;
       supItems.push({ key: 'sup-rec', id: 'receive', title: 'الأصناف المستلمة من المخازن', sub: 'استلام البضاعة حسب المجموعة', icon: OPS_ICONS.receive, color: 'emerald', badge: visItems });
@@ -3733,6 +3762,7 @@
     // 7- متابعة الصالة
     const hallItems = [];
     if (hasPerm('tasks_monitor')) hallItems.push({ key: 'hm-tasks', id: 'hall-monitor', hmTab: 'tasks', title: 'متابعة المشرفين والموظفين', sub: 'إنجاز المهام اليومية وأسباب التقصير', icon: OPS_ICONS.checklist, color: 'orange', badge: 0 });
+    if (hasPerm('floor_dispatch') || hasPerm('floor_receive')) hallItems.push({ key: 'hm-ft', id: 'floor-transfers', ftTab: 'receive', title: 'متابعة دفعات النزول للصالة', sub: 'البضاعة في الطريق والفروقات اليومية', icon: OPS_ICONS.receive, color: 'purple', badge: pendTransferCnt, danger: lateTransferCnt > 0 });
     if (hasPerm('requested_items')) hallItems.push({ key: 'hm-req', id: 'requested-items', title: 'متابعة الأصناف المطلوبة يومياً', sub: 'النواقص حسب القسم والمجموعة', icon: OPS_ICONS.requested, color: 'purple', badge: reqPendingCnt });
     if (hasPerm('cashier_needs')) hallItems.push({ key: 'hm-cashier', id: 'hall-monitor', hmTab: 'cashier', title: 'توفير احتياجات الكاشير', sub: 'أكياس · رولات · فكة ومستلزمات الكاشير', icon: OPS_ICONS.receive, color: 'emerald', badge: pendCashierCnt, danger: pendCashierCnt > 0 });
     if (hasPerm('tasks_monitor') || hasPerm('damaged_items') || hasPerm('cashier_needs')) hallItems.push({ key: 'hm-sug', id: 'hall-monitor', hmTab: 'suggestions', title: 'الاقتراحات', sub: 'اقتراحات الموظفين والمشرفين ومتابعتها', icon: OPS_ICONS.msg, color: 'amber', badge: newSugCnt });
@@ -15276,6 +15306,440 @@
       document.title = `التقرير_الشهري_الموحد_${m}`;
       setTimeout(() => window.print(), 120);
     };
+  }
+
+  /* ---------- v70: نزول البضاعة للصالة (تسليم من المخزن عبر الدرج واستلام في الصالة) ---------- */
+  const floorTransferState = { tab: 'receive', statusFilter: 'pending', date: '', q: '' };
+  const floorTransferDraft = { carrierName: '', itemName: '', qtySent: '1', groupId: '', note: '', photo: '' };
+
+  function buildCarrierDatalistOptions() {
+    const seen = new Set();
+    const names = [];
+    const add = (raw) => {
+      const n = String(raw || '').trim();
+      if (n && !seen.has(n)) { seen.add(n); names.push(n); }
+    };
+    (state.floorTransfers || []).slice(0, 40).forEach((x) => add(x.carrierName));
+    (state.evalEmployees || []).forEach((e) => add(e.name));
+    (state.users || []).forEach((u) => add(u.name));
+    return names.sort((a, b) => a.localeCompare(b, 'ar')).map((n) => `<option value="${esc(n)}"></option>`).join('');
+  }
+
+  function isTransferLate(rec) {
+    if (!rec || (rec.status || 'pending') !== 'pending' || !rec.sentAt) return false;
+    return (Date.now() - new Date(rec.sentAt).getTime()) > 15 * 60 * 1000;
+  }
+
+  function openFloorDiffModal(rec, onDone) {
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `<div class="modal-backdrop"><div class="modal">
+      <div class="modal-header">
+        <h3>⚠ تسجيل استلام بفرق / نقص</h3>
+        <button type="button" class="btn btn-outline btn-xs" id="ftd-x">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="notice-box" style="margin-bottom:12px">
+          <div><strong>الموظف الناقل:</strong> ${esc(rec.carrierName || '—')}</div>
+          <div><strong>الصنف:</strong> ${esc(rec.itemName || 'صنف مصوّر')}</div>
+          <div><strong>الكمية المرسلة من المخزن:</strong> <span class="badge badge-orange tabular">${fmtNum(rec.qtySent)}</span></div>
+        </div>
+        <div class="input-group">
+          <label for="ftd-qty">الكمية المستلمة فعلياً في الصالة *</label>
+          <input id="ftd-qty" type="number" min="0" step="1" class="form-control tabular" value="${esc(String(Math.max(0, Number(rec.qtySent || 0) - 1)))}" />
+        </div>
+        <div class="input-group" style="margin-top:10px">
+          <label for="ftd-note">سبب الفرق / الملاحظة *</label>
+          <textarea id="ftd-note" class="form-control" rows="2" placeholder="مثال: وصلت قطعتان ناقصتان / سقطت قطعة على الدرج / تم تسليم جزء فقط..."></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="ftd-cancel">إلغاء</button>
+        <button type="button" class="btn btn-danger" id="ftd-save">اعتماد الاستلام مع الفرق</button>
+      </div>
+    </div></div>`;
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#ftd-x').onclick = close;
+    root.querySelector('#ftd-cancel').onclick = close;
+    root.querySelector('#ftd-save').onclick = async () => {
+      const qRec = Math.max(0, Math.floor(Number(root.querySelector('#ftd-qty').value)));
+      const note = (root.querySelector('#ftd-note').value || '').trim();
+      if (!Number.isFinite(qRec) || qRec < 0) { toast('أدخل الكمية المستلمة بشكل صحيح', 'warning'); return; }
+      if (qRec !== Number(rec.qtySent || 0) && !note) { toast('اكتب سبب الفرق أو الملاحظة', 'warning'); return; }
+      const now = new Date().toISOString();
+      rec.qtyReceived = qRec;
+      rec.diffNote = note;
+      rec.status = qRec === Number(rec.qtySent || 0) ? 'received' : 'short';
+      rec.receivedById = currentUser?.id || '';
+      rec.receivedByName = currentUser?.name || '';
+      rec.receivedAt = now;
+      rec.updatedAt = now;
+      queueOp(rec.status === 'short'
+        ? `استلام بفرق: ${rec.carrierName} (${qRec}/${rec.qtySent})`
+        : `استلام كامل: ${rec.carrierName} (${qRec})`);
+      await persistState();
+      close();
+      toast(rec.status === 'short' ? `تم اعتماد الاستلام مع تسجيل الفرق (${fmtNum(qRec)} من ${fmtNum(rec.qtySent)})` : 'تم اعتماد الاستلام كاملاً ✓', rec.status === 'short' ? 'warning' : 'success');
+      if (onDone) onDone();
+    };
+  }
+
+  function renderFloorTransfersScreen(mc) {
+    const canDispatch = hasPerm('floor_dispatch');
+    const canReceive = hasPerm('floor_receive');
+    if (!canDispatch && !canReceive) {
+      mc.innerHTML = `<div class="empty-state">ليس لديك صلاحية الوصول إلى شاشة «نزول البضاعة للصالة».</div>`;
+      return;
+    }
+    if (!Array.isArray(state.floorTransfers)) state.floorTransfers = [];
+    const allowedTabs = [];
+    if (canDispatch) allowedTabs.push('dispatch');
+    allowedTabs.push('receive');
+    if (!allowedTabs.includes(floorTransferState.tab)) {
+      floorTransferState.tab = canReceive && !canDispatch ? 'receive' : allowedTabs[0];
+    }
+
+    const all = [...state.floorTransfers].sort((a, b) => String(b.sentAt || '').localeCompare(String(a.sentAt || '')));
+    const todayIso = todayISO();
+    const pendAll = all.filter((x) => (x.status || 'pending') === 'pending');
+    const lateAll = pendAll.filter(isTransferLate);
+    const recToday = all.filter((x) => (x.status === 'received' || x.status === 'short') && String(x.receivedAt || x.date || '').slice(0, 10) === todayIso);
+    const shortToday = all.filter((x) => x.status === 'short' && String(x.receivedAt || x.date || '').slice(0, 10) === todayIso);
+
+    mc.innerHTML = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="panel-header">
+          <div>
+            <h3 class="panel-title">📦 نزول البضاعة للصالة (تسليم واستلام الناقل)</h3>
+            <div class="muted" style="font-size:12px">توثيق سريع بالصورة والكمية واسم الموظف الناقل عبر الدرج حتى استلامها في الصالة</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-outline btn-sm" id="ft-print-btn">🖨 طباعة / PDF</button>
+            <button type="button" class="btn btn-outline btn-sm" id="ft-home-btn">← الرئيسية</button>
+          </div>
+        </div>
+        <div class="panel-body" style="padding-top:10px;padding-bottom:10px">
+          <div class="sub-tabs" style="margin:0">
+            ${canDispatch ? `<button type="button" class="sub-tab-btn ${floorTransferState.tab === 'dispatch' ? 'active' : ''}" data-ft-tab="dispatch">تسليم نزول للصالة</button>` : ''}
+            <button type="button" class="sub-tab-btn ${floorTransferState.tab === 'receive' ? 'active' : ''}" data-ft-tab="receive">${canReceive ? 'استلام من الناقل' : 'متابعة الدفعات'}${pendAll.length ? ` (${fmtNum(pendAll.length)})` : ''}</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="adm-kpi-grid" style="margin-bottom:14px">
+        <div class="adm-kpi-card info" style="cursor:default"><small>في الطريق للصالة</small><strong class="tabular">${fmtNum(pendAll.length)}</strong><span>بانتظار الاستلام</span></div>
+        <div class="adm-kpi-card ${lateAll.length ? 'warn' : ''}" style="cursor:default"><small>متأخرة (+15 دقيقة)</small><strong class="tabular" style="${lateAll.length ? 'color:#b91c1c' : ''}">${fmtNum(lateAll.length)}</strong><span>تحتاج متابعة فورية</span></div>
+        <div class="adm-kpi-card good" style="cursor:default"><small>مُستلمة اليوم</small><strong class="tabular">${fmtNum(recToday.length)}</strong><span>تمت المطابقة</span></div>
+        <div class="adm-kpi-card ${shortToday.length ? 'warn' : ''}" style="cursor:default"><small>فروقات / نقص اليوم</small><strong class="tabular" style="${shortToday.length ? 'color:#b91c1c' : ''}">${fmtNum(shortToday.length)}</strong><span>تحتاج مراجعة</span></div>
+      </div>
+
+      <div id="ft-body"></div>
+    `;
+
+    mc.querySelector('#ft-home-btn').onclick = () => go('home');
+    mc.querySelectorAll('[data-ft-tab]').forEach((b) => {
+      b.onclick = () => { floorTransferState.tab = b.dataset.ftTab; renderFloorTransfersScreen(mc); };
+    });
+    mc.querySelector('#ft-print-btn').onclick = () => {
+      const targetDate = floorTransferState.date || todayIso;
+      const printList = floorTransferState.date ? all.filter((x) => String(x.date || '').slice(0, 10) === targetDate) : all.filter((x) => String(x.date || '').slice(0, 10) === todayIso || (x.status || 'pending') === 'pending');
+      const sheet = document.getElementById('print-sheet');
+      sheet.innerHTML = `
+        <div class="print-doc-header">
+          <div class="print-brand"><img src="assets/logo.png" class="print-logo" /><div><h2>مركز فرصة للتخفيضات</h2><div>تقرير نزول البضاعة للصالة — ${esc(targetDate)}</div></div></div>
+          <div class="print-meta"><div>في الطريق: <strong>${fmtNum(pendAll.length)}</strong></div><div>فروقات: <strong>${fmtNum(shortToday.length)}</strong></div></div>
+        </div>
+        <table class="print-table"><thead><tr><th>الوقت</th><th>الموظف الناقل</th><th>الصنف / القسم</th><th>المرسل</th><th>المستلم</th><th>الحالة</th><th>الملاحظة / المستلم</th></tr></thead>
+        <tbody>${printList.map((x) => `<tr>
+          <td>${esc(fmtDT(x.sentAt))}</td>
+          <td>${esc(x.carrierName || '—')}</td>
+          <td>${esc(x.itemName || 'صنف مصوّر')}${x.groupName ? `<br><small>${esc(x.groupName)}</small>` : ''}</td>
+          <td>${fmtNum(x.qtySent)}</td>
+          <td>${x.qtyReceived === null || x.qtyReceived === undefined ? '—' : fmtNum(x.qtyReceived)}</td>
+          <td>${x.status === 'received' ? 'مُستلم كامل' : (x.status === 'short' ? 'يوجد فرق' : 'في الطريق')}</td>
+          <td>${esc(x.diffNote || x.note || '—')}${x.receivedByName ? `<br><small>استلم: ${esc(x.receivedByName)}</small>` : ''}</td>
+        </tr>`).join('')}</tbody></table>`;
+      document.title = `نزول_البضاعة_للصالة_${targetDate}`;
+      setTimeout(() => window.print(), 120);
+    };
+
+    const body = mc.querySelector('#ft-body');
+    const allGroups = getGroups();
+    const renderCards = (list, hostEl) => {
+      if (!list.length) {
+        hostEl.innerHTML = `<div class="panel"><div class="empty-state">لا توجد دفعات نزول مطابقة حالياً.</div></div>`;
+        return;
+      }
+      hostEl.innerHTML = `<div class="inv-folders-grid">
+        ${list.map((x) => {
+          const st = x.status || 'pending';
+          const late = isTransferLate(x);
+          const canDel = canDeleteRecords() || (st === 'pending' && x.sentById === currentUser?.id);
+          const badgeHTML = st === 'received'
+            ? `<span class="badge badge-success">✓ مُستلم كامل (${fmtNum(x.qtyReceived ?? x.qtySent)})</span>`
+            : (st === 'short'
+              ? `<span class="badge badge-red">⚠ يوجد فرق (${fmtNum(x.qtyReceived)} من ${fmtNum(x.qtySent)})</span>`
+              : (late
+                ? `<span class="timer-pill urgent" data-live-timer="${esc(x.sentAt)}" data-live-prefix="⚠ متأخر منذ ">⚠ متأخر منذ ${fmtElapsed(x.sentAt)}</span>`
+                : `<span class="timer-pill warn" data-live-timer="${esc(x.sentAt)}" data-live-prefix="في الطريق منذ ">في الطريق منذ ${fmtElapsed(x.sentAt)}</span>`));
+          return `
+          <div class="inv-folder-card ${st === 'short' ? 'pending-card' : ''}" style="text-align:right;align-items:stretch;gap:8px;${st === 'short' ? 'border-color:#fca5a5;' : (st === 'received' ? 'border-color:#86efac;' : '')}">
+            <div style="display:flex;gap:10px;align-items:center">
+              ${x.photo
+                ? `<img src="${esc(x.photo)}" data-zoom="${esc(x.photo)}" data-cap="${esc(x.carrierName)} — ${esc(x.itemName || 'صنف')} (${fmtNum(x.qtySent)})" style="width:78px;height:78px;border-radius:12px;object-fit:cover;cursor:zoom-in;border:1px solid var(--border);flex-shrink:0" />`
+                : `<div class="item-thumb-ph" style="width:78px;height:78px;flex-shrink:0">بدون صورة</div>`}
+              <div style="flex:1;min-width:0">
+                <div style="font-size:15px;font-weight:800;color:var(--ink-900)">🚶 ${esc(x.carrierName || '—')}</div>
+                <div style="font-size:13px;font-weight:700;color:var(--text-secondary);margin-top:2px">${esc(x.itemName || 'صنف مصوّر')}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+                  <span class="badge badge-orange tabular">الكمية المرسلة: ${fmtNum(x.qtySent)}</span>
+                  ${x.groupName ? `<span class="group-badge">${esc(x.groupName)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px">
+              ${badgeHTML}
+              <span class="muted" style="font-size:11px">أرسله: ${esc(x.sentByName || '—')}</span>
+            </div>
+            ${x.note ? `<div class="muted" style="font-size:12px"><strong>ملاحظة الإرسال:</strong> ${esc(x.note)}</div>` : ''}
+            ${x.diffNote ? `<div class="notice-box" style="padding:6px 9px;font-size:12px;background:#fef2f2;border-color:#fecaca;color:#991b1b"><strong>سبب الفرق:</strong> ${esc(x.diffNote)}</div>` : ''}
+            ${x.receivedByName ? `<div class="muted" style="font-size:11.5px">استلمها في الصالة: <strong>${esc(x.receivedByName)}</strong> · ${esc(fmtDT(x.receivedAt))}</div>` : ''}
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:2px">
+              ${st === 'pending' && canReceive ? `
+                <button type="button" class="btn btn-success btn-sm" style="flex:1.4" data-ft-ok="${esc(x.id)}">✓ استلام كامل (${fmtNum(x.qtySent)})</button>
+                <button type="button" class="btn btn-orange btn-sm" style="flex:1" data-ft-diff="${esc(x.id)}">⚠ يوجد فرق</button>` : ''}
+              ${st !== 'pending' && canReceive ? `<button type="button" class="btn btn-outline btn-xs" data-ft-reopen="${esc(x.id)}">↩ إرجاع لفي الطريق</button>` : ''}
+              ${canDel ? `<button type="button" class="btn btn-danger-outline btn-xs" data-ft-del="${esc(x.id)}">🗑 حذف</button>` : ''}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`;
+
+      bindZoom(hostEl);
+      hostEl.querySelectorAll('[data-ft-ok]').forEach((b) => {
+        b.onclick = async () => {
+          const rec = state.floorTransfers.find((x) => x.id === b.dataset.ftOk);
+          if (!rec) return;
+          const now = new Date().toISOString();
+          rec.status = 'received';
+          rec.qtyReceived = Number(rec.qtySent || 0);
+          rec.diffNote = '';
+          rec.receivedById = currentUser?.id || '';
+          rec.receivedByName = currentUser?.name || '';
+          rec.receivedAt = now;
+          rec.updatedAt = now;
+          queueOp(`استلام دفعة نزول كاملة: ${rec.carrierName} (${rec.qtySent})`);
+          await persistState();
+          toast(`تم تأكيد استلام الدفعة من «${rec.carrierName}» كاملة ✓`, 'success');
+          renderFloorTransfersScreen(mc);
+        };
+      });
+      hostEl.querySelectorAll('[data-ft-diff]').forEach((b) => {
+        b.onclick = () => {
+          const rec = state.floorTransfers.find((x) => x.id === b.dataset.ftDiff);
+          if (rec) openFloorDiffModal(rec, () => renderFloorTransfersScreen(mc));
+        };
+      });
+      hostEl.querySelectorAll('[data-ft-reopen]').forEach((b) => {
+        b.onclick = async () => {
+          const rec = state.floorTransfers.find((x) => x.id === b.dataset.ftReopen);
+          if (!rec) return;
+          rec.status = 'pending';
+          rec.qtyReceived = null;
+          rec.diffNote = '';
+          rec.receivedById = '';
+          rec.receivedByName = '';
+          rec.receivedAt = '';
+          rec.updatedAt = new Date().toISOString();
+          queueOp(`إرجاع دفعة نزول للانتظار: ${rec.carrierName}`);
+          await persistState();
+          toast('أُعيدت الدفعة إلى حالة «في الطريق»', 'warning');
+          renderFloorTransfersScreen(mc);
+        };
+      });
+      hostEl.querySelectorAll('[data-ft-del]').forEach((b) => {
+        b.onclick = async () => {
+          const id = b.dataset.ftDel;
+          if (!confirm('هل تريد حذف هذه الدفعة نهائياً؟')) return;
+          state.floorTransfers = (state.floorTransfers || []).filter((x) => x.id !== id);
+          if (!Array.isArray(state.deletedFloorTransferIds)) state.deletedFloorTransferIds = [];
+          if (!state.deletedFloorTransferIds.includes(id)) state.deletedFloorTransferIds.push(id);
+          queueOp('حذف دفعة نزول للصالة');
+          await persistState();
+          toast('تم حذف الدفعة', 'info');
+          renderFloorTransfersScreen(mc);
+        };
+      });
+    };
+
+    if (floorTransferState.tab === 'dispatch' && canDispatch) {
+      const carrierOpts = buildCarrierDatalistOptions();
+      body.innerHTML = `
+        <div class="panel" style="margin-bottom:14px">
+          <div class="panel-header"><h3 class="panel-title">تسليم دفعة جديدة للنزول عبر الدرج</h3></div>
+          <div class="panel-body">
+            <form id="ft-send-form" class="form-grid-2">
+              <div class="input-group">
+                <label for="ft-carrier">اسم الموظف الناقل *</label>
+                <input id="ft-carrier" class="form-control" list="ft-carrier-list" placeholder="اختر أو اكتب اسم الموظف" value="${esc(floorTransferDraft.carrierName)}" required />
+                <datalist id="ft-carrier-list">${carrierOpts}</datalist>
+              </div>
+              <div class="input-group">
+                <label for="ft-qty">الكمية المُنزلة *</label>
+                <input id="ft-qty" type="number" min="1" step="1" class="form-control tabular" style="font-size:18px;font-weight:800" value="${esc(floorTransferDraft.qtySent)}" required />
+              </div>
+              <div class="input-group">
+                <label for="ft-item">اسم الصنف (اختياري)</label>
+                <input id="ft-item" class="form-control" placeholder="مثال: كرتون أطقم شاي / شنط..." value="${esc(floorTransferDraft.itemName)}" />
+              </div>
+              <div class="input-group">
+                <label for="ft-grp">القسم المستلم (اختياري)</label>
+                <select id="ft-grp" class="form-control">
+                  <option value="">— أي قسم / غير محدد —</option>
+                  ${allGroups.map((g) => `<option value="${esc(g.id)}" ${floorTransferDraft.groupId === g.id ? 'selected' : ''}>${esc(g.no)} - ${esc(g.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="input-group form-full">
+                <label>صورة الصنف / البضاعة (إجبارية) *</label>
+                <div class="photo-box" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                  ${floorTransferDraft.photo
+                    ? `<img src="${esc(floorTransferDraft.photo)}" data-zoom="${esc(floorTransferDraft.photo)}" data-cap="معاينة صورة الدفعة" style="width:86px;height:86px;object-fit:cover;border-radius:12px;cursor:zoom-in;border:1px solid var(--border)" />`
+                    : `<div class="muted" style="font-size:12.5px">صوّر الصنف أو الكرتون الذي سيأخذه الموظف</div>`}
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <label class="file-btn primary">📷 تصوير بالكاميرا<input type="file" accept="image/*" capture="environment" id="ft-cam" /></label>
+                    <label class="file-btn">من المعرض<input type="file" accept="image/*" id="ft-file" /></label>
+                    ${floorTransferDraft.photo ? `<button type="button" class="btn btn-danger-outline btn-sm" id="ft-del-photo">حذف الصورة</button>` : ''}
+                  </div>
+                </div>
+              </div>
+              <div class="input-group form-full">
+                <label for="ft-note">ملاحظة (اختياري)</label>
+                <input id="ft-note" class="form-control" placeholder="مثال: انتبه قابل للكسر..." value="${esc(floorTransferDraft.note)}" />
+              </div>
+              <div class="form-full">
+                <button type="submit" class="btn btn-primary btn-lg" style="width:100%">📦 تسليم وإرسال للصالة</button>
+              </div>
+            </form>
+          </div>
+        </div>
+        <div class="panel" style="margin-bottom:10px">
+          <div class="panel-header"><h3 class="panel-title">الدفعات في الطريق حالياً (${fmtNum(pendAll.length)})</h3></div>
+        </div>
+        <div id="ft-pend-host"></div>
+      `;
+
+      bindZoom(body);
+      body.querySelector('#ft-carrier').oninput = (e) => { floorTransferDraft.carrierName = e.target.value; };
+      body.querySelector('#ft-qty').oninput = (e) => { floorTransferDraft.qtySent = e.target.value; };
+      body.querySelector('#ft-item').oninput = (e) => { floorTransferDraft.itemName = e.target.value; };
+      body.querySelector('#ft-grp').onchange = (e) => { floorTransferDraft.groupId = e.target.value; };
+      body.querySelector('#ft-note').oninput = (e) => { floorTransferDraft.note = e.target.value; };
+      const onPhoto = async (e) => {
+        const f = e.target.files?.[0]; if (!f) return;
+        floorTransferDraft.photo = await compressImg(f, 960, 0.78);
+        renderFloorTransfersScreen(mc);
+        toast('تم إرفاق صورة الصنف ✓', 'success');
+      };
+      body.querySelector('#ft-cam').onchange = onPhoto;
+      body.querySelector('#ft-file').onchange = onPhoto;
+      const dp = body.querySelector('#ft-del-photo');
+      if (dp) dp.onclick = () => { floorTransferDraft.photo = ''; renderFloorTransfersScreen(mc); };
+
+      body.querySelector('#ft-send-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const carrierName = (floorTransferDraft.carrierName || '').trim();
+        const qtySent = Math.floor(Number(floorTransferDraft.qtySent));
+        if (!carrierName) { toast('أدخل اسم الموظف الناقل', 'warning'); return body.querySelector('#ft-carrier').focus(); }
+        if (!qtySent || qtySent <= 0) { toast('أدخل الكمية بشكل صحيح', 'warning'); return body.querySelector('#ft-qty').focus(); }
+        if (!floorTransferDraft.photo) { toast('صورة الصنف إجبارية قبل تسليم الدفعة', 'warning'); return; }
+        const grp = floorTransferDraft.groupId ? getGroupById(floorTransferDraft.groupId) : null;
+        const now = new Date().toISOString();
+        state.floorTransfers.unshift({
+          id: uid('ft'),
+          date: todayISO(),
+          carrierName,
+          itemName: (floorTransferDraft.itemName || '').trim(),
+          groupId: grp ? grp.id : '',
+          groupName: grp ? `${grp.no} - ${grp.name}` : '',
+          qtySent,
+          photo: floorTransferDraft.photo,
+          note: (floorTransferDraft.note || '').trim(),
+          status: 'pending',
+          qtyReceived: null,
+          diffNote: '',
+          sentById: currentUser?.id || '',
+          sentByName: currentUser?.name || '',
+          sentAt: now,
+          receivedById: '',
+          receivedByName: '',
+          receivedAt: '',
+          updatedAt: now,
+        });
+        floorTransferDraft.itemName = '';
+        floorTransferDraft.qtySent = '1';
+        floorTransferDraft.note = '';
+        floorTransferDraft.photo = '';
+        queueOp(`تسليم نزول للصالة: ${carrierName} (${qtySent})`);
+        await persistState();
+        toast(`تم تسليم الدفعة للموظف «${carrierName}» وإرسالها لشاشة استلام الصالة ✓`, 'success');
+        renderFloorTransfersScreen(mc);
+      };
+
+      renderCards(pendAll, body.querySelector('#ft-pend-host'));
+      return;
+    }
+
+    // Receive / monitor tab
+    const f = floorTransferState.statusFilter || 'pending';
+    const recAllCnt = all.filter((x) => x.status === 'received').length;
+    const shortAllCnt = all.filter((x) => x.status === 'short').length;
+    let shown = all;
+    if (f === 'pending') shown = pendAll;
+    else if (f === 'received') shown = all.filter((x) => x.status === 'received');
+    else if (f === 'short') shown = all.filter((x) => x.status === 'short');
+    if (floorTransferState.date) shown = shown.filter((x) => String(x.date || '').slice(0, 10) === floorTransferState.date);
+    const q = (floorTransferState.q || '').trim().toLowerCase();
+    if (q) shown = shown.filter((x) => String(x.carrierName || '').toLowerCase().includes(q) || String(x.itemName || '').toLowerCase().includes(q) || String(x.groupName || '').toLowerCase().includes(q));
+
+    body.innerHTML = `
+      <div class="inv-status-tabs" style="margin-bottom:12px">
+        <button type="button" class="inv-status-tab ${f === 'pending' ? 'active-pending' : ''}" data-ft-f="pending">
+          <span>في الطريق</span><span class="inv-status-count tabular">${fmtNum(pendAll.length)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${f === 'received' ? 'active-received' : ''}" data-ft-f="received" style="${f === 'received' ? 'background:linear-gradient(135deg,#059669,#047857);' : ''}">
+          <span>مُستلمة كاملة</span><span class="inv-status-count tabular">${fmtNum(recAllCnt)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${f === 'short' ? 'active-pending' : ''}" data-ft-f="short" style="${f === 'short' ? 'background:linear-gradient(135deg,#dc2626,#991b1b);' : ''}">
+          <span>فروقات / نقص</span><span class="inv-status-count tabular">${fmtNum(shortAllCnt)}</span>
+        </button>
+        <button type="button" class="inv-status-tab ${f === 'all' ? 'active-received' : ''}" data-ft-f="all">
+          <span>الكل</span><span class="inv-status-count tabular">${fmtNum(all.length)}</span>
+        </button>
+      </div>
+      <div class="panel" style="margin-bottom:12px">
+        <div class="panel-body" style="padding:12px">
+          <div class="folder-search-bar">
+            <div class="input-group">
+              <label>بحث باسم الناقل أو الصنف أو القسم</label>
+              <input type="search" id="ft-q" class="form-control" placeholder="ابحث..." value="${esc(floorTransferState.q)}" />
+            </div>
+            <div class="input-group">
+              <label>التاريخ</label>
+              <input type="date" id="ft-date" class="form-control tabular" value="${esc(floorTransferState.date)}" />
+            </div>
+            <button type="button" class="btn btn-outline" id="ft-clear" style="height:44px">عرض الكل</button>
+          </div>
+        </div>
+      </div>
+      <div id="ft-list-host"></div>
+    `;
+
+    body.querySelectorAll('[data-ft-f]').forEach((b) => {
+      b.onclick = () => { floorTransferState.statusFilter = b.dataset.ftF; renderFloorTransfersScreen(mc); };
+    });
+    body.querySelector('#ft-q').oninput = (e) => { floorTransferState.q = e.target.value; clearTimeout(body._ftT); body._ftT = setTimeout(() => renderFloorTransfersScreen(mc), 220); };
+    body.querySelector('#ft-date').onchange = (e) => { floorTransferState.date = e.target.value; renderFloorTransfersScreen(mc); };
+    body.querySelector('#ft-clear').onclick = () => { floorTransferState.q = ''; floorTransferState.date = ''; renderFloorTransfersScreen(mc); };
+    renderCards(shown, body.querySelector('#ft-list-host'));
   }
 
   async function init() {

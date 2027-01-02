@@ -153,6 +153,7 @@ function mergeSnapshots(serverSnap, localSnap) {
   const deletedCashierNeedIds = unionIds('deletedCashierNeedIds');
   const deletedViolationIds = unionIds('deletedViolationIds');
   const deletedStaffRewardIds = unionIds('deletedStaffRewardIds');
+  const deletedFloorTransferIds = unionIds('deletedFloorTransferIds');
 
   const sClean = String(serverSnap.cleanStartAt || '');
   const lClean = String(localSnap.cleanStartAt || '');
@@ -203,6 +204,8 @@ function mergeSnapshots(serverSnap, localSnap) {
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
   const mergedStaffRewards = mergeById(serverSnap.staffRewards, localSnap.staffRewards, deletedStaffRewardIds)
     .sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')) || String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+  const mergedFloorTransfers = mergeById(serverSnap.floorTransfers, localSnap.floorTransfers, deletedFloorTransferIds)
+    .sort((x, y) => String(y.sentAt || '').localeCompare(String(x.sentAt || '')));
 
   const baseItems = mergeById(keepAfterClean(serverSnap.items), keepAfterClean(localSnap.items), deletedItemIds);
   const recTotals = new Map();
@@ -255,6 +258,7 @@ function mergeSnapshots(serverSnap, localSnap) {
     deletedCashierNeedIds,
     deletedViolationIds,
     deletedStaffRewardIds,
+    deletedFloorTransferIds,
     cleanStartAt,
     forceUpdateAt: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateAt || '') : (serverSnap.forceUpdateAt || ''),
     forceUpdateNonce: String(localSnap.forceUpdateAt || '') >= String(serverSnap.forceUpdateAt || '') ? (localSnap.forceUpdateNonce || '') : (serverSnap.forceUpdateNonce || ''),
@@ -282,6 +286,7 @@ function mergeSnapshots(serverSnap, localSnap) {
     cashierNeeds: mergedCashierNeeds,
     violations: mergedViolations,
     staffRewards: mergedStaffRewards,
+    floorTransfers: mergedFloorTransfers,
   };
 }
 
